@@ -1,0 +1,153 @@
+import React from 'react';
+import AlertPlus from './AlertPlus';
+import BootstrapInput from './BootstrapInput';
+import Button from 'react-bootstrap/Button';
+import {tx} from '../i18n.js';
+import { FaSearchPlus } from "react-icons/fa";
+import { FaSearchMinus } from "react-icons/fa";
+
+class YandexMapEmbed extends React.Component {
+  constructor(props) {
+    super(props);
+    this.setCurrentPosition = this.setCurrentPosition.bind(this);
+    this.checkPosition = this.checkPosition.bind(this);
+    this.state = {
+      lat: ((props.hasOwnProperty('obj')) && (props.obj.hasOwnProperty('lat')))?props.obj.lat:null, 
+      lon: ((props.hasOwnProperty('obj')) && (props.obj.hasOwnProperty('lon')))?props.obj.lon:null,
+      zoom: ((props.hasOwnProperty('obj')) && (props.obj.hasOwnProperty('zoom')))?props.obj.zoom:16,
+    };
+    this.refAlertPlus = React.createRef();
+    this.refInLat = React.createRef();
+    this.refInLon = React.createRef();
+    if ((props.hasOwnProperty('obj')) && (props.obj.hasOwnProperty('isSetCurrentPosition')) && props.obj.isSetCurrentPosition) {
+      this.setCurrentPosition();
+    }
+    this.inputsPosVis=((this.props.hasOwnProperty('obj')) && (this.props.obj.hasOwnProperty('inputsPosVis')) && (this.props.obj.inputsPosVis));
+  }
+  
+  setCurrentPosition() {
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          this.setState({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+          });
+          this.refInLat.current.setState({value:pos.coords.latitude});
+          this.refInLon.current.setState({value:pos.coords.longitude});
+        },
+        (err) => {
+          console.error('Ошибка геолокации:', err);
+          this.refAlertPlus.current.handleShow(tx('map.noCoords'));
+        },
+        { enableHighAccuracy: true }
+      );
+    } else {
+      this.refAlertPlus.current.handleShow(tx('map.noGeo'));
+    }
+  }
+
+  checkPosition() {
+    const res=((this.refInLat.current.getCheckValidity(this.refInLat.current.state)) && (this.refInLon.current.getCheckValidity(this.refInLon.current.state)));
+    return res;
+  }
+
+  render() {
+    const Map=()=>{
+      if ((this.state.lon!==null) && (this.state.lat!==null)) {
+        return <a href={`https://yandex.ru/maps/?pt=${this.state.lon},${this.state.lat},pm2rdl1&z=${this.state.zoom}&l=map`} title={tx('map.openYandex')} target="_blank">
+                  <img
+                    src={`https://static-maps.yandex.ru/1.x/?ll=${this.state.lon},${this.state.lat}&size=650,450&z=${this.state.zoom}&l=map&pt=${this.state.lon},${this.state.lat},pm2rdl`}
+                    loading="lazy"
+                  />
+                </a>
+      }
+      else {
+        return null;
+      }
+    }
+    const InputsPos=()=>{
+      if (this.inputsPosVis) {
+        return <div className='inputsPos'>
+          <BootstrapInput
+            ref={this.refInLat}
+            obj={{
+              label:tx('map.lat'),
+              type:'number',
+              min:-90,
+              max:90,
+              step:0.0000001,
+              checkText:true,
+              defaultValue:this.state.lat,
+              required:true,              
+              bootstrapInputContainerStyle:{display:'inline-block',verticalAlign: 'top'}
+            }}
+          />
+          <BootstrapInput
+            ref={this.refInLon}
+            obj={{
+              label:tx('map.lon'),
+              type:'number',
+              min:-180,
+              max:180,
+              step:0.0000001,
+              checkText:true,
+              defaultValue:this.state.lon,
+              required:true,
+              bootstrapInputContainerStyle:{display:'inline-block',verticalAlign: 'top'}
+            }}
+          />
+          <div className='actions'>
+            <Button 
+              onClick={()=>{
+                this.setCurrentPosition();
+              }}            
+            >
+              {tx('map.update')}
+            </Button>
+            <Button 
+              style={{marginTop:'0.1rem'}}
+              onClick={()=>{
+                if ((this.refInLat.current.getCheckValidity(this.refInLat.current.state)) && (this.refInLon.current.getCheckValidity(this.refInLon.current.state))) {
+                  this.setState({
+                    lat:this.refInLat.current.state.value,
+                    lon:this.refInLon.current.state.value
+                  })
+                }
+              }}            
+            >
+              {tx('map.apply')}
+            </Button>
+          </div>      
+        </div>;      
+      }
+      else {
+        return null;
+      }
+    }
+    return (
+      <div className='yandexMapRoot'>
+        <AlertPlus ref={this.refAlertPlus}/>
+        <InputsPos/>
+        <div className='zoom'>
+          <input 
+            type="range" 
+            id="zoom" 
+            name="zoom" 
+            min="0" 
+            max="18" 
+            value={this.state.zoom} 
+            step="1"
+            onChange={(e)=>{
+              this.setState({zoom:+e.target.value})
+            }} 
+          />
+          <label for="zoom">{tx('map.zoom')}</label>
+        </div>
+        <Map/>  
+      </div>
+    );
+  }
+}
+
+export default YandexMapEmbed;

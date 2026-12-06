@@ -1,0 +1,32 @@
+'use strict';
+const query = require('../../../../db_apis/query.js'),
+      database= require('../../../../services/database.js'),
+      common = require('../../../../services/common.js');
+
+module.exports=async (type,login,user_id,authKey)=> {
+    /*console.log('params',params);
+    console.log('authKey',authKey);*/
+    let result=[];
+    if ((typeof type==='string') & (typeof login==='string')  & (typeof authKey==='string')) {
+      try {
+        const user=await common.getUserRedis(authKey);
+        if (typeof user!=='boolean') {
+          const data1 = {
+            sql:`SELECT COUNT(1) ${database.getQuotes('COUNT')}
+                   FROM REP_USERS
+                  WHERE login=:login
+                    AND STATUS=4`,
+            params:{login}          
+          };
+          if (type==='edit') {
+            data1.params.user_id=user_id;
+            data1.sql+=` AND USER_ID!=:user_id`;
+          }
+          result = await query.find4(data1);
+        }
+      } catch (err) {
+        console.log(err);
+      }
+    }
+    return result;
+}

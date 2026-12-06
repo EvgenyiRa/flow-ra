@@ -1,0 +1,439 @@
+a {
+  cursor: pointer;
+}
+
+/* АНИМАЦИЯ, которая перебивает автозаполнение Chrome */
+  @keyframes autofill-fix {
+      to {
+          background-color: black;
+      }
+  }
+
+/* Перебиваем автозаполнение Chrome */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px rgba(0 0 0 0) inset !important;
+    box-shadow: 0 0 0 1000px rgba(0 0 0 0) inset !important;
+    -webkit-text-fill-color: #000 !important;
+    caret-color: #000 !important;
+    transition: background-color 5000s ease-in-out 0s;
+    animation: autofill-fix 0s forwards;
+}
+datalist {
+            display: none;
+        }
+
+div.loginContainer {
+  font-family: "Roboto", Arial, sans-serif;
+  font-weight: 400;
+  color: white;
+  background-image:url(../img/logo.png);
+  background-repeat:no-repeat;
+  background-attachment:fixed;
+  background-position:left bottom;
+  background-size: auto 50% ;
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: auto;
+  display: flex;
+  box-sizing: border-box;
+  padding: 7rem 1rem 2rem;
+}
+
+div.enterContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  width: min(100%, 46rem);
+  margin: auto;
+}
+
+div.loginContainer div.login {
+  position: relative;
+  top: auto;
+  left: auto;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+h1.enterTitle {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.6rem, 4vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+div.enterContacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.55rem;
+  max-width: 36rem;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+span.enterContactsLinks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.55rem;
+}
+
+.enterPersonalUse {
+  max-width: 36rem;
+  margin: 0;
+  color: #fff;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.enterPersonalUse small {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.enterPersonalUse p {
+  margin: 0.75rem 0 0;
+}
+
+div.enterContacts a,
+.enterPersonalUse a {
+  color: #bdf3fa;
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+
+div.enterContacts a:hover,
+div.enterContacts a:focus-visible,
+.enterPersonalUse a:hover,
+.enterPersonalUse a:focus-visible {
+  color: #fff;
+}
+
+div.backgroundContainer {
+  position: relative;
+  background: linear-gradient(#9561df,#0B161A);
+  width: 100%;
+  height:100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end; /* прижимает содержимое к низу */
+  align-items: center; /* центрирует по горизонтали */
+  padding-bottom: 20px; /* отступ от низа */
+}
+
+.login {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -10.5em 0 0 -10em;
+  width: 18.5em;
+  height: 15rem;
+  color: rgba(255, 255, 255, 0.85);
+  display: inline-block;
+  font-size: 16px;
+  padding: 8px 12px;
+  text-decoration: none;
+  border-radius: 10px;
+  -webkit-background-clip: padding;
+  -moz-background-clip: padding;
+  background-clip: padding-box;
+  -webkit-box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 1px 0px rgba(255, 255, 255, 0.3);
+  -moz-box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 1px 0px rgba(255, 255, 255, 0.3);
+  box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 1px 0px rgba(255, 255, 255, 0.3);
+  border: 1px solid #000;
+  background-color: rgba(0, 0, 0, 0.1);
+  background-image: -webkit-gradient(linear, 50% 0%, 50% 100%, color-stop(0%, rgba(0, 0, 0, 0.1)), color-stop(100%, rgba(0, 0, 0, 0.3)));
+  background-image: -webkit-linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.3));
+  background-image: -moz-linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.3));
+  background-image: -o-linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.3));
+  background-image: linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.3));
+  box-sizing: content-box;
+}
+.login h2 {
+  margin: .7rem;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  font-weight: 900;
+}
+.login input,
+.login label,
+.login .extra {
+  outline: none;
+  position: absolute;
+}
+
+.user,
+.password {
+  font-size: 1rem;
+  color: #fff;
+  -webkit-box-sizing: border-box;
+  -moz-box-sizing: border-box;
+  box-sizing: border-box;
+  height: 3rem;
+  padding: 0.3rem 0.5rem 0.3rem 3.5rem;
+  width: 18.3rem;
+  background: rgba(0, 0, 0, 0.3);
+  border: 0;
+  border-radius: 1rem;
+  box-shadow: 0 -1px 1px rgba(255, 255, 255, 0.8) inset;
+}
+
+.user::placeholder,
+.password::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
+  color: white;
+  opacity: 0.8; /* Firefox */
+}
+
+[for="user"],
+.user {
+  top: 0;
+}
+
+[for="password"],
+.password,
+input[type="submit"] {
+  top: 4rem;
+}
+
+[for="password"],
+[for="user"] {
+  text-indent: -9999px;
+}
+[for="password"]:before,
+[for="user"]:before {
+  text-indent: 0;
+  position: absolute;
+  top: 12px;
+  left: 15px;
+  font-size: 120%;
+  z-index: 1;
+}
+
+input[type="submit"] {
+  right: 0.2rem;
+  height: 2.901rem;
+  width: 7em;
+  background-color: #28E3FA;
+  background-image: -webkit-gradient(linear, to bottom, to top, color-stop(0%, #28E3FA), color-stop(100%, #0c3c58));
+  background-image: -webkit-linear-gradient(to bottom, #28E3FA, #0c3c58);
+  background-image: -moz-linear-gradient(to bottom, #28E3FA, #0c3c58);
+  background-image: -o-linear-gradient(to bottom, #28E3FA, #0c3c58);
+  background-image: linear-gradient(to bottom, #28E3FA, #0c3c58);
+  border: 0;
+  border-radius: 0 1rem 1rem 0;
+  box-shadow: 0 5px 2px #c3f6fc inset, 1px 1px 0 rgba(0, 0, 0, 0.5);
+  color: #fff;
+  text-transform: uppercase;
+  font-size: 14px;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+  text-align: center;
+  cursor:pointer;
+}
+
+input[type="submit"]:hover {
+  opacity:0.9;
+}
+
+label[for="remember"] {
+  top: 9rem;
+  left: 35%;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#remember {
+  visibility: hidden;
+}
+
+.remember:before, .remember:after {
+  visibility: visible;
+  content: '';
+  position: absolute;
+  left: -2.23em;
+  top: 0.1em;
+}
+.remember:before {
+  right: -2px;
+  width: 30px;
+  height: 15px;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+  background-image: -webkit-gradient(linear, 50% 0%, 50% 100%, color-stop(0%, rgba(0, 0, 0, 0.1)), color-stop(100%, rgba(0, 0, 0, 0.2)));
+  background-image: -webkit-linear-gradient(to right, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.2) 100%);
+  background-image: -moz-linear-gradient(to right, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.2) 100%);
+  background-image: -o-linear-gradient(to right, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.2) 100%);
+  background-image: linear-gradient(to right, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.2) 100%);
+}
+.remember:after {
+  top: 0.05em;
+  width: 1em;
+  height: 1em;
+  background-color: #fff;
+  background-image: -webkit-gradient(linear, 50% 0%, 50% 100%, color-stop(0%, #e5e5e5), color-stop(100%, #878787));
+  background-image: -webkit-linear-gradient(to right, #e5e5e5 0%, #878787 100%);
+  background-image: -moz-linear-gradient(to right, #e5e5e5 0%, #878787 100%);
+  background-image: -o-linear-gradient(to right, #e5e5e5 0%, #878787 100%);
+  background-image: linear-gradient(to right, #e5e5e5 0%, #878787 100%);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 50%;
+  box-shadow: inset 0px 1px 1px white, 0 1px 1px rgba(0, 0, 0, 0.8);
+  right: 11px;
+}
+
+#remember:checked + .remember:before {
+  background-image: -webkit-gradient(linear, 50% 0%, 50% 100%, color-stop(0%, #c25830), color-stop(100%, #f69c3c));
+  background-image: -webkit-linear-gradient(to right, #c25830 0%, #f69c3c 100%);
+  background-image: -moz-linear-gradient(to right, #c25830 0%, #f69c3c 100%);
+  background-image: -o-linear-gradient(to right, #c25830 0%, #f69c3c 100%);
+  background-image: linear-gradient(to right, #c25830 0%, #f69c3c 100%);
+}
+#remember:checked + .remember:after {
+  left: -21px;
+  font-family: FontAwesome;
+  content: '\f00c';
+  color: rgba(0, 0, 0, 0.4);
+}
+
+.extra {
+  bottom: 0;
+  width: 100%;
+  height: 50px;
+  background: rgba(0, 0, 0, 0.3);
+  left: 0;
+  border-radius: 0 0 10px 10px;
+  -webkit-box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 0 0px rgba(255, 255, 255, 0.3);
+  -moz-box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 0 0px rgba(255, 255, 255, 0.3);
+  box-shadow: inset -1px 1px 0px rgba(255, 255, 255, 0.3), inset 1px 0 0px rgba(255, 255, 255, 0.3);
+  border-top: 1px solid #000;
+  word-spacing: -1;
+}
+.extra a {
+  display: inline-block;
+  text-decoration: none;
+  height: 100%;
+}
+.extra a.facebook, .extra a.googlePlus {
+  top: 0;
+  background-position: left top;
+  background-repeat: no-repeat;
+  width: 49px;
+  text-indent: 9999px;
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.extra a.facebook:hover, .extra a.googlePlus:hover {
+  opacity:0.9;
+}
+
+.extra a.facebook:before, .extra a.googlePlus:before {
+  position: absolute;
+  top: 7px;
+  left: 12px;
+  text-indent: 0;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 180%;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.3);
+}
+.extra a.googlePlus {
+  border-radius: 0 0 10px 0;
+  right: 0;
+}
+.extra a.facebook {
+  right: 50px;
+}
+.extra a.facebook:before {
+  left: 19px;
+}
+.extra a.forgetPassword {
+  width: 200px;
+  color: #fff;
+  line-height: 45px;
+  text-align: left;
+  padding-left: 25px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+.extra a.forgetPassword:before {
+  font-family: FontAwesome;
+  content: '\f0e2';
+  padding-right: 5px;
+}
+
+.icon-user {
+    position: absolute;
+    height: 2.5rem;
+    width: auto;
+    margin: 0.2rem 0 0 0.9rem;
+    z-index: 500;
+    opacity: 1;
+}
+
+/* Стили бара vladmaxi, можно удалить */
+.vladmaxi-top{
+	line-height: 24px;
+	font-size: 11px;
+	background: #eee;
+	text-transform: uppercase;
+	z-index: 9999;
+	position: fixed;
+	top:0;
+	left:0;
+	width:100%;
+	font-family: calibri;
+	font-size: 13px;
+	box-shadow: 1px 0px 2px rgba(0,0,0,0.2);
+	-webkit-animation: slideOut 0.5s ease-in-out 0.3s backwards;
+}
+@-webkit-keyframes slideOut{
+	0%{top:-30px; opacity: 0;}
+	100%{top:0px; opacity: 1;}
+}
+
+.vladmaxi-top a{
+	padding: 0px 10px;
+	letter-spacing: 1px;
+	color: #333;
+	text-shadow: 0px 1px 1px #fff;
+	display: block;
+	float: left;
+}
+.vladmaxi-top a:hover{
+	background: #fff;
+}
+.vladmaxi-top span.right{
+	float: right;
+}
+.vladmaxi-top span.right a{
+	float: left;
+	display: block;
+}
+
+div.divSelectCity {
+    position: relative;
+    margin: 1rem 0;
+    text-align: center;
+}
+
+div.divSelectCity .MuiInputLabel-outlined.MuiInputLabel-shrink {
+    transform: translate(14px, 8px) scale(0.75);
+}
+
+div.divUsrPwd {
+    position: relative;
+}

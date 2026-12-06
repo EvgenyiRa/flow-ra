@@ -1,0 +1,21 @@
+{
+  "name": "messenger-e2e-tests",
+  "version": "1.0.0",
+  "description": "E2E tests for messenger",
+  "scripts": {
+    "test": "playwright test",
+    "test:auth": "playwright test tests/auth.spec.ts",
+    "test:videocall": "playwright test tests/videoCall.spec.ts --project=chromium",
+    "test:regoff": "playwright test tests/registrationOff.spec.ts --project=chromium",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0",
+    "@types/node": "^20.19.43",
+    "ldapts": "^9.2.0",
+    "pg": "^8.21.0",
+    "redis": "^6.0.0",
+    "typescript": "^5.4.5"
+  }
+}

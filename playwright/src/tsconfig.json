@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    // ... другие настройки
+    "types": ["node", "@playwright/test"], 
+    // Или, если вы хотите оставить авто-определение, убедитесь, что node не исключен:
+    // "typeRoots": ["./node_modules/@types"]
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ]
+}

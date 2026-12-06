@@ -1,0 +1,17 @@
+{
+  "features": {
+    "ghcr.io/helpers4/devcontainer/helpers4-common:1": {
+      "version": "1.2.4",
+      "resolved": "ghcr.io/helpers4/devcontainer/helpers4-common@sha256:0aec7c2d5d322a23c2b7a84fcfbfdb0be2fabae23238ca314579f7dc580dd066",
+      "integrity": "sha256:0aec7c2d5d322a23c2b7a84fcfbfdb0be2fabae23238ca314579f7dc580dd066"
+    },
+    "ghcr.io/helpers4/devcontainer/kimi-dev:1": {
+      "version": "1.0.0",
+      "resolved": "ghcr.io/helpers4/devcontainer/kimi-dev@sha256:5e6d6a1fcc7332b08722bb6b4a56c83d3e94761ac3bae67c07f37de7359568a8",
+      "integrity": "sha256:5e6d6a1fcc7332b08722bb6b4a56c83d3e94761ac3bae67c07f37de7359568a8",
+      "dependsOn": [
+        "ghcr.io/helpers4/devcontainer/helpers4-common:1"
+      ]
+    }
+  }
+}

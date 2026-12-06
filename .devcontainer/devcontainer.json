@@ -1,0 +1,25 @@
+{
+  "name": "Flow-ra · Codex + Kimi + Claude Code",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "openai.chatgpt"
+      ]
+    }
+  },
+  "mounts": [
+    "source=devcontainer-vscode-extensions,target=/home/vscode/.vscode-server/extensions,type=volume",
+    "source=devcontainer-codex-auth,target=/home/vscode/.codex,type=volume"
+  ],
+  "features": {
+    "ghcr.io/helpers4/devcontainer/kimi-dev:1": {
+      "installCli": true
+    }
+  }
+}

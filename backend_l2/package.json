@@ -1,0 +1,28 @@
+{
+  "name": "flow-ra-l2",
+  "version": "1.0.0",
+  "description": "Flow-ra backend level 2, API microservice",
+  "main": "index.js",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "ldapts": "^9.2.0",
+    "msgpackr": "^1.11.2",
+    "nodemailer": "^10.2.0",
+    "pg": "^8.11.0",
+    "redis": "^4.2.0",
+    "svg-captcha": "^1.4.0",
+    "websocket": "^1.0.34",
+    "xss": "^1.0.14"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "author": "Evgenyi Alekseyevich Rassadnikov",
+  "license": "AGPL-3.0-only",
+  "allowScripts": {
+    "bufferutil": true,
+    "utf-8-validate": true,
+    "msgpackr-extract": true,
+    "es5-ext": false
+  }
+}

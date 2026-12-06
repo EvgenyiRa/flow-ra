@@ -1,0 +1,7 @@
+local   all             all             trust
+# Разрешить подключения только с хостовой машины через проброшенный порт
+host    all             all             ip_host/32            scram-sha-256
+# Разрешить подключения только от контейнера с IP 172.18.0.12
+host    all             all             ip_backend_l2/32          scram-sha-256
+# Разрешить подключения только от контейнера тестирования
+host    all             all             ip_pw/32          scram-sha-256

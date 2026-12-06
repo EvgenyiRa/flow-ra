@@ -1,0 +1,29 @@
+ecosystem.config.js
+env.list
+backend_l1/configs/configs_*.js
+backend_l2/configs/configs_*.js
+backend_l2/sql/postgres/pg_hba.conf
+*/src-dev/*
+*/.npm-ci-done
+configs.json
+playwright/playwright-novnc-base-*
+# TLS-ключи и сертификаты не храним в git: dev-сертификаты создаёт nginx-dev/certs/gen_dev_certs.sh,
+# боевые кладутся на сервер вручную (см. README.md)
+nginx/certs/
+files/cert/
+playwright/cert.pem
+nginx-dev/certs/selfsigned.*
+nginx-dev/certs/ca/rootCA.crt
+.codex
+codex-session-*
+conversation-book-old-new.diff
+
+# Локальная история и экспорты ИИ-агентов
+.kimi/
+.kimi-code/
+.agent-exports/
+kimi-export-session*
+codex-session-*
+
+# Публичный пример конфигурации backend
+!backend_l2/configs/configs_example.js

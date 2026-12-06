@@ -1,0 +1,33 @@
+module.exports={
+  locale:'en_US',
+  title:'Multidimensional Thinking:',
+  subtitle:'An AI Perspective',
+  pageTitle:'Multidimensional Thinking: An AI Perspective — Evgeny Rassadnikov | English translation',
+  author:'Evgeny Alekseyevich Rassadnikov',
+  job:'Information Systems and Technology Engineer',
+  description:'The complete English text of Evgeny Rassadnikov’s Multidimensional Thinking: An AI Perspective. Dialogues with language models and an illustrated method for black-box modeling.',
+  summary:'Evgeny Rassadnikov’s dialogues with Claude, Kimi, and DeepSeek on multidimensional thinking.',
+  bookDescription:'Evgeny Rassadnikov’s dialogues with language models and his account of engineering thinking.',
+  navigation:'Book navigation',
+  languages:'Book language',
+  home:'Flow-ra home',
+  contents:'Contents',
+  download:'Save HTML',
+  downloadName:'Multidimensional Thinking — An AI Perspective.html',
+  toContents:'Back to contents ↑',
+  toTop:'Back to the beginning ↑',
+  reuseTerms:'When sharing the author’s text, translations of it, or the author’s illustrations, credit the author, link to the license, and indicate any changes.',
+  thirdPartyRights:'Third-party quotations, including the lyrics quoted from “Borders” and translations of those lyrics, are excluded from this license. Their respective owners retain the rights.',
+  technicalSections:'Technical section contents',
+  figureLabel:'Fig.',
+  enlargeFigure:'Enlarge figure',
+  reduceFigure:'Reduce figure',
+  figureCaptions:[
+    'Black box. Comparing the observed output with the prediction determines the error and the adjustment to the model.',
+    'Studying a language model. Four projections link functions, flows, scenarios, and data.',
+    'Orthogonality. Each projection answers a different question about the same object.',
+    'Testability. Each prediction is compared with observations and assigned a verification status.',
+    'Keeping projections distinct until a choice is required. At action time, name the selected projection and the ones set aside.'
+  ],
+  progress:''
+};

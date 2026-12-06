@@ -1,0 +1,10 @@
+FROM playwright-novnc-base:v1.0
+WORKDIR /output
+
+# Актуальный корневой CA nginx-dev (run_pw.sh копирует его в cert.pem перед сборкой).
+# Кладём здесь, а не только в базовом образе: базовый образ грузится из архива и при смене сертификата не пересобирается.
+# import-cert.sh из базового образа при старте контейнера импортирует этот файл в NSS (Chromium).
+COPY cert.pem /usr/local/share/ca-certificates/my-selfsigned.crt
+RUN update-ca-certificates
+# Для запросов из Node (фикстура request Playwright и т.п.)
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/my-selfsigned.crt

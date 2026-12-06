@@ -1,0 +1,33 @@
+module.exports={
+  locale:'zh_CN',
+  title:'多维思考：',
+  subtitle:'人工智能的视角',
+  pageTitle:'多维思考：人工智能的视角 — 叶夫根尼·拉萨德尼科夫 | 简体中文译本',
+  author:'叶夫根尼·阿列克谢耶维奇·拉萨德尼科夫',
+  job:'信息系统与技术工程师',
+  description:'叶夫根尼·拉萨德尼科夫《多维思考：人工智能的视角》简体中文全译本，收录与语言模型的对话，以及配有插图的黑箱建模方法。',
+  summary:'叶夫根尼·拉萨德尼科夫与 Claude、Kimi 和 DeepSeek 关于多维思考的对话。',
+  bookDescription:'叶夫根尼·拉萨德尼科夫与语言模型的对话，以及他对工程思维方法的阐释。',
+  navigation:'本书导航',
+  languages:'阅读语言',
+  home:'返回 Flow-ra 首页',
+  contents:'目录',
+  download:'保存 HTML',
+  downloadName:'多维思考 — 人工智能的视角.html',
+  toContents:'返回目录 ↑',
+  toTop:'返回本书开头 ↑',
+  reuseTerms:'分享本书作者的文字、译文或原创插图时，请注明作者、附上许可协议链接，并说明所作的更改。',
+  thirdPartyRights:'第三方引文（包括《Borders》的歌词节选及其译文）的权利归各自的权利人所有，不在本书的许可范围内。',
+  technicalSections:'技术篇目录',
+  figureLabel:'图',
+  enlargeFigure:'放大插图',
+  reduceFigure:'缩小插图',
+  figureCaptions:[
+    '黑箱。比较观察到的输出与预测，得出误差并确定如何修正模型。',
+    '研究语言模型。四种投影把功能、流、场景和数据联系起来。',
+    '正交性。不同投影分别回答关于同一对象的不同问题。',
+    '可检验性。把各项预测与观察比较，标出各自的验证状态。',
+    '选择前不化约。行动时，说明选了哪个投影、放下了哪些。'
+  ],
+  progress:''
+};

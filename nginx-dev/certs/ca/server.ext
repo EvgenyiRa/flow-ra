@@ -1,0 +1,4 @@
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:localhost,DNS:nginx-dev,IP:127.0.0.1,IP:172.18.0.12,IP:192.168.1.59,IP:192.168.0.102

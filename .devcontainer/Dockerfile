@@ -1,0 +1,44 @@
+FROM ghcr.io/fosawa/claudecode-devcontainer:latest
+
+# Версия Codex CLI: https://github.com/openai/codex/releases
+ARG CODEX_VERSION=0.174.0
+
+USER root
+
+RUN mkdir -p /home/vscode/.vscode-server/extensions \
+ && chown -R vscode:vscode /home/vscode/.vscode-server
+
+# Убираем неполные установки Codex, иначе они перехватывают запуск
+RUN rm -f /home/vscode/.local/bin/codex \
+          /home/vscode/.local/bin/codex-code-mode-host \
+          /home/vscode/.local/bin/codex-exec-server \
+          /usr/local/bin/codex \
+          /usr/local/bin/codex-code-mode-host \
+          /usr/local/bin/codex-exec-server
+
+# Полный пакет Codex: codex + codex-code-mode-host + codex-exec-server + ресурсы.
+# Одиночный codex-<arch>-unknown-linux-musl.tar.gz не подходит: без
+# codex-code-mode-host агент не может запускать команды (даже pwd).
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+      x86_64|amd64) codex_arch=x86_64 ;; \
+      aarch64|arm64) codex_arch=aarch64 ;; \
+      *) echo "codex: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /opt/codex; \
+    curl -fsSL --retry 3 --retry-delay 2 \
+      -o /tmp/codex-package.tar.gz \
+      "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-package-${codex_arch}-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/codex-package.tar.gz -C /opt/codex; \
+    rm -f /tmp/codex-package.tar.gz; \
+    chmod +x /opt/codex/bin/*; \
+    ln -sf /opt/codex/bin/codex /usr/local/bin/codex; \
+    ln -sf /opt/codex/bin/codex-code-mode-host /usr/local/bin/codex-code-mode-host; \
+    ln -sf /opt/codex/bin/codex-exec-server /usr/local/bin/codex-exec-server; \
+    test -x /usr/local/bin/codex-code-mode-host; \
+    codex --version
+
+RUN mkdir -p /home/vscode/.codex && chown vscode:vscode /home/vscode/.codex
+
+USER vscode

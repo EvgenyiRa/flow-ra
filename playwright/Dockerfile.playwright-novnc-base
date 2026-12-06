@@ -1,0 +1,45 @@
+FROM mcr.microsoft.com/playwright:v1.60.0-noble
+WORKDIR /output
+
+# Устанавливаем зависимости: xvfb, x11vnc, websockify, git (для загрузки noVNC)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        xvfb \
+        x11vnc \
+        websockify \
+        git \
+        libnss3-tools \
+        openbox \
+    && rm -rf /var/lib/apt/lists/*
+
+# Копируем наш самоподписанный сертификат в контейнер
+# Копирование сертификатов на следующем уровне, что при изменении сертификата не пересобирать этот базовый образ
+# COPY cert.pem /usr/local/share/ca-certificates/my-selfsigned.crt
+# Обновляем системные доверенные (не обязательно для Chromium, но не помешает)
+# RUN update-ca-certificates
+# Скрипт для импорта сертификата в NSS при старте контейнера
+# Скрипт для импорта сертификата в системные NSS-базы
+RUN printf '#!/bin/sh\n\
+# Системная NSS-база (общая для всех)\n\
+mkdir -p /etc/pki/nssdb\n\
+certutil -d sql:/etc/pki/nssdb -N --empty-password\n\
+certutil -d sql:/etc/pki/nssdb -A -t "C,," -n "My SelfSigned CA" -i /usr/local/share/ca-certificates/my-selfsigned.crt\n\
+\n\
+# Пользовательская база root (Chromium проверяет и её)\n\
+mkdir -p /root/.pki/nssdb\n\
+certutil -d sql:/root/.pki/nssdb -N --empty-password\n\
+certutil -d sql:/root/.pki/nssdb -A -t "C,," -n "My SelfSigned CA" -i /usr/local/share/ca-certificates/my-selfsigned.crt\n\
+\n\
+export NSS_STRICT_NOFORK=DISABLED\n\
+export HOME=/root' > /usr/local/bin/import-cert.sh && chmod +x /usr/local/bin/import-cert.sh    
+
+# Клонируем noVNC (веб-интерфейс для VNC) в /usr/share/novnc
+RUN git clone --depth 1 https://github.com/novnc/noVNC.git /usr/share/novnc && \
+    # Удаляем служебные файлы для уменьшения размера
+    rm -rf /usr/share/novnc/.git /usr/share/novnc/docs /usr/share/novnc/tests
+
+# Устанавливаем Playwright глобально, чтобы не тянуть npx каждый раз
+RUN npm install -g playwright@1.60.0 @playwright/test@1.60.0
+
+# Создаём папку для X-сокетов с правильными правами (до запуска Xvfb)
+RUN mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix

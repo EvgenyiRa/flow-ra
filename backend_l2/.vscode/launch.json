@@ -1,0 +1,31 @@
+{
+    // Используйте IntelliSense, чтобы узнать о возможных атрибутах.
+    // Наведите указатель мыши, чтобы просмотреть описания существующих атрибутов.
+    // Для получения дополнительной информации посетите: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "address": "127.0.0.1",
+            "localRoot": "${workspaceFolder}",
+            "name": "backaend_l2 to Remote",
+            "port": 9340,
+            "remoteRoot": "/app",
+            "request": "attach",
+            "skipFiles": [
+                "<node_internals>/**"
+            ],
+            "type": "node",
+            "sourceMapPathOverrides": {
+                "/app/*": "${workspaceFolder}/*"
+            },
+            // Отключаем всё, что может вызвать preload:
+            "autoAttachChildProcesses": false,
+            "smartStep": false,
+            "showAsyncStacks": true,
+            // Критически важно:
+            "env": {},
+            // И главное — отключаем "по умолчанию" preload:
+            "enableContentValidation": false
+        }
+    ]
+}
