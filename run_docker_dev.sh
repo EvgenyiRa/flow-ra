@@ -65,7 +65,7 @@ if [[ -e "$PROJECT_PATH_ROOT/.git" ]]; then
     fi
     git -C "$PROJECT_PATH_ROOT" pull origin "$BRANCH" || exit 1
 else
-    REPO_URL="${REPO_URL:-git@gitlab.com:EvgenyiRa/aeroponic-server.git}"
+    REPO_URL="${REPO_URL:-https://github.com/EvgenyiRa/flow-ra.git}"
     echo "Клонирование ветки $BRANCH в $PROJECT_PATH_ROOT..."
     git clone --branch "$BRANCH" -- "$REPO_URL" "$PROJECT_PATH_ROOT" || exit 1
 fi
@@ -95,18 +95,21 @@ if [ -z "$NODE_IMAGE" ]; then
 fi
 echo "Образ Node.js по умолчанию: $NODE_IMAGE"
 
+. "$PROJECT_PATH_ROOT/scripts/docker-container-names.sh" || exit 1
+
 # Локальный перехватчик почты Mailpit (блок "mailpit" в configs.json, запуск - run_docker_mailpit_dev.sh):
-# run=1 - контейнер d-mailpit (172.18.0.10), forBackendL2=1 - письма backend_l2 уходят в него, а не на настоящий SMTP
+# run=1 - контейнер flow-ra_d-mailpit (172.18.0.10), forBackendL2=1 - письма backend_l2 уходят в него, а не на настоящий SMTP
 # (подменяются только EMAIL_HOST/EMAIL_PORT, логин/пароль Mailpit принимает любые), uiPort - веб-интерфейс на 127.0.0.1
-MAILPIT_NAME="d-mailpit"
+MAILPIT_HOST="d-mailpit"
+MAILPIT_NAME="${FLOW_RA_CONTAINER_PREFIX}$MAILPIT_HOST"
 MAILPIT_RUN=$(jq -r '.mailpit.run // 0' "$CONFIG_FILE" 2>/dev/null)
 MAILPIT_FOR_L2=$(jq -r '.mailpit.forBackendL2 // 0' "$CONFIG_FILE" 2>/dev/null)
 MAILPIT_UI_PORT=$(jq -r '.mailpit.uiPort // 8025' "$CONFIG_FILE" 2>/dev/null)
 
 # Тестовый контроллер домена Samba AD (блок "ldap" в configs.json, запуск - run_docker_ldap_dev.sh):
-# run=1 - контейнер d-ldap (172.18.0.9), forBackendL2=1 - при LDAP_RUN=1 в env backend_l2 вход в приложение через
+# run=1 - контейнер flow-ra_d-ldap (172.18.0.9), forBackendL2=1 - при LDAP_RUN=1 в env backend_l2 вход в приложение через
 # этот каталог (его адрес и учетные записи заменяют LDAP_* из env); LDAP_RUN не 1 - вход обычный
-LDAP_NAME="d-ldap"
+LDAP_NAME="${FLOW_RA_CONTAINER_PREFIX}d-ldap"
 LDAP_RUN=$(jq -r '.ldap.run // 0' "$CONFIG_FILE" 2>/dev/null)
 LDAP_FOR_L2=$(jq -r '.ldap.forBackendL2 // 0' "$CONFIG_FILE" 2>/dev/null)
 
@@ -117,6 +120,15 @@ pwIp="${networkIpBeg}11";
 RESTART_ONE_PROJECT_IP="";
 
 currentIp=13;
+if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
+    if [[ "$RESTART_ONE_PROJECT" == 0 ]]; then
+        for oldName in d-redis d-pg d-mailpit d-ldap nginx-dev playwright "${PROJECT_NAMES[@]}"; do
+            adopt_dev_container_name "$oldName" "$networkName" || exit 1
+        done
+    else
+        adopt_dev_container_name "$RESTART_ONE_PROJECT" "$networkName" || exit 1
+    fi
+fi
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
     # Удаляем сеть, только если она существует
     if docker network inspect "$networkName" >/dev/null 2>&1; then
@@ -148,7 +160,7 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         exit 1
     fi    
 
-    redisName="d-redis";
+    redisName="${FLOW_RA_CONTAINER_PREFIX}d-redis";
     redisData="redis-data";    
     redisIp="${networkIpBeg}${currentIp}";
     if ! docker volume ls -q | grep -w "^$redisData$" > /dev/null; then
@@ -157,25 +169,25 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
     else
         echo "Volume $redisData уже существует"
     fi
-    if [ ! "$(docker ps -aq -f name=^${redisName}$)" ]; then
+    if ! docker container inspect "$redisName" >/dev/null 2>&1; then
         echo "Получение образа redis..."    
         docker pull redis
         echo "Контейнер $redisName не найден. Запускаем новый контейнер.";
-        #docker run --net $networkName --ip "${networkIpBeg}13" --name "$redisName" --restart unless-stopped -m 1000m --cpus 4 -v "${redisData}:/data" -d redis;
-        docker run --name $redisName \
-            --net $networkName --ip  $redisIp \
+        docker run --name "$redisName" \
+            --net "$networkName" --network-alias d-redis --ip "$redisIp" \
             --restart unless-stopped \
             -m 1000m --cpus 2 \
             -d redis;
     else
         echo "Контейнер $redisName уже существует.";
-        docker network connect --ip $redisIp $networkName $redisName;
+        docker network connect --alias d-redis --ip "$redisIp" "$networkName" "$redisName" || exit 1
+        docker start "$redisName" >/dev/null || exit 1
     fi
 
     # Mailpit - до backend_l2: сеть только что пересоздана, контейнер создаётся заново (письма - в volume mailpit-data)
     if [ "$MAILPIT_RUN" == "1" ]; then
-        CONFIG_FILE="$CONFIG_FILE" sh "$CURRENT_DIR/run_docker_mailpit_dev.sh" || echo "Ошибка запуска Mailpit"
-    elif [ "$(docker ps -aq -f name=^${MAILPIT_NAME}$)" ]; then
+        CONFIG_FILE="$CONFIG_FILE" sh "$PROJECT_PATH_ROOT/run_docker_mailpit_dev.sh" || echo "Ошибка запуска Mailpit"
+    elif docker container inspect "$MAILPIT_NAME" >/dev/null 2>&1; then
         echo "Mailpit выключен в configs.json (mailpit.run) - удаляем контейнер $MAILPIT_NAME..."
         docker stop "$MAILPIT_NAME" 2>/dev/null
         docker rm "$MAILPIT_NAME" 2>/dev/null
@@ -183,8 +195,8 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
 
     # тестовый каталог LDAP - тоже до backend_l2: контейнер создаётся заново, домен и пользователи - в volume ldap-data
     if [ "$LDAP_RUN" == "1" ]; then
-        CONFIG_FILE="$CONFIG_FILE" sh "$CURRENT_DIR/run_docker_ldap_dev.sh" || echo "Ошибка запуска тестового каталога LDAP"
-    elif [ "$(docker ps -aq -f name=^${LDAP_NAME}$)" ]; then
+        CONFIG_FILE="$CONFIG_FILE" sh "$PROJECT_PATH_ROOT/run_docker_ldap_dev.sh" || echo "Ошибка запуска тестового каталога LDAP"
+    elif docker container inspect "$LDAP_NAME" >/dev/null 2>&1; then
         echo "Тестовый каталог LDAP выключен в configs.json (ldap.run) - удаляем контейнер $LDAP_NAME..."
         docker stop "$LDAP_NAME" 2>/dev/null
         docker rm "$LDAP_NAME" 2>/dev/null
@@ -195,16 +207,14 @@ else
     fi
     if [ "$RESTART_ONE_PROJECT" != "0" ] && [ "$ONLY_CHANGE_BRANCH" != "1" ]; then
         # Проверяем, подключён ли контейнер к сети
-        if docker network inspect "$networkName" --format '{{range .Containers}}{{.Name}} {{end}}' | grep -q "\b$RESTART_ONE_PROJECT\b"; then
-            # Получаем IP-адрес контейнера в этой сети (если подключён)
-            RESTART_ONE_PROJECT_IP=$(docker network inspect "$networkName" \
-                --format='{{range .Containers}}{{if eq .Name "'$RESTART_ONE_PROJECT'"}}{{.IPv4Address}}{{end}}{{end}}' 2>/dev/null)
-            # Убираем возможный суффикс вроде "/24" (оставляем только IP)
-            RESTART_ONE_PROJECT_IP="${RESTART_ONE_PROJECT_IP%/*}"
-            echo "Контейнер '$RESTART_ONE_PROJECT' подключён к сети '$networkName' — отключаем..."
-            docker network disconnect "$networkName" "$RESTART_ONE_PROJECT" 2>/dev/null || true
+        restartContainer="${FLOW_RA_CONTAINER_PREFIX}$RESTART_ONE_PROJECT"
+        RESTART_ONE_PROJECT_IP=$(docker container inspect \
+            --format "{{with index .NetworkSettings.Networks \"$networkName\"}}{{.IPAddress}}{{end}}" "$restartContainer" 2>/dev/null)
+        if [ -n "$RESTART_ONE_PROJECT_IP" ]; then
+            echo "Контейнер '$restartContainer' подключён к сети '$networkName' — отключаем..."
+            docker network disconnect "$networkName" "$restartContainer" || exit 1
         else
-            echo "Контейнер '$RESTART_ONE_PROJECT' не подключён к сети '$networkName'";
+            echo "Контейнер '$restartContainer' не подключён к сети '$networkName'";
             # Получаем все IPv4-адреса контейнеров в сети (в формате 172.x.x.x/24)
             ip_list=$(docker network inspect "$networkName" \
                 --format='{{range .Containers}}{{.IPv4Address}} {{end}}' 2>/dev/null)
@@ -235,6 +245,7 @@ fi
 backL2Ip=""
 # Цикл по массиву
 for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
+    containerName="${FLOW_RA_CONTAINER_PREFIX}$PROJECT_NAME"
     if [ "$RESTART_ONE_PROJECT" != "0" ] && [ "$RESTART_ONE_PROJECT" != "$PROJECT_NAME" ]; then
         continue
     fi
@@ -310,16 +321,16 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
                 # письма backend_l2 - в локальный Mailpit (mailpit.run=1 и mailpit.forBackendL2=1 в configs.json):
                 # подменяются только адрес и порт SMTP, EMAIL_USER/EMAIL_PASS остаются (Mailpit принимает любые)
                 if [[ "$PROJECT_NAME" = "backend_l2" ]] && [ "$MAILPIT_RUN" == "1" ] && [ "$MAILPIT_FOR_L2" == "1" ]; then
-                    ENV_VARS=$(echo "$ENV_VARS" | jq --arg h "$MAILPIT_NAME" '.EMAIL_HOST=$h | .EMAIL_PORT=1025')
-                    echo "Почта backend_l2 - в Mailpit ($MAILPIT_NAME:1025), письма: http://127.0.0.1:${MAILPIT_UI_PORT}"
+                    ENV_VARS=$(echo "$ENV_VARS" | jq --arg h "$MAILPIT_HOST" '.EMAIL_HOST=$h | .EMAIL_PORT=1025')
+                    echo "Почта backend_l2 - в Mailpit ($MAILPIT_HOST:1025), письма: http://127.0.0.1:${MAILPIT_UI_PORT}"
                 fi
                 # вход backend_l2 - через тестовый каталог d-ldap (ldap.run=1 и ldap.forBackendL2=1 в configs.json,
                 # LDAP_RUN=1 в env backend_l2): переменные LDAP_* формирует run_docker_ldap_dev.sh, они заменяют заданные в env
                 if [[ "$PROJECT_NAME" = "backend_l2" ]] && [ "$LDAP_RUN" == "1" ] && [ "$LDAP_FOR_L2" == "1" ]; then
-                    LDAP_ENV=$(CONFIG_FILE="$CONFIG_FILE" sh "$CURRENT_DIR/run_docker_ldap_dev.sh" --env-l2)
+                    LDAP_ENV=$(CONFIG_FILE="$CONFIG_FILE" sh "$PROJECT_PATH_ROOT/run_docker_ldap_dev.sh" --env-l2)
                     if [ -n "$LDAP_ENV" ] && [ "$LDAP_ENV" != "{}" ]; then
                         ENV_VARS=$(echo "$ENV_VARS" | jq --argjson l "$LDAP_ENV" '. + $l')
-                        echo "Вход backend_l2 - через тестовый каталог $LDAP_NAME (ldap://$LDAP_NAME:389)"
+                        echo "Вход backend_l2 - через тестовый каталог $LDAP_NAME (ldap://d-ldap:389)"
                     else
                         echo "Вход backend_l2 - обычный: в его env LDAP_RUN не 1 (каталог $LDAP_NAME запущен, но не используется)"
                     fi
@@ -376,10 +387,10 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                     # Переходим в директорию проекта
                     cd "$PROJECT_PATH_SD" || continue
                     # Останавливаем и удаляем старый контейнер, если он существует
-                    if [ "$(docker ps -a -q -f name=$PROJECT_NAME)" ]; then
-                        echo "Остановка и удаление существующего контейнера $PROJECT_NAME..."
-                        docker stop "$PROJECT_NAME" 2>/dev/null
-                        docker rm "$PROJECT_NAME" 2>/dev/null
+                    if docker container inspect "$containerName" >/dev/null 2>&1; then
+                        echo "Остановка и удаление существующего контейнера $containerName..."
+                        docker stop "$containerName" 2>/dev/null
+                        docker rm "$containerName" 2>/dev/null
                     fi
                     # Удаляем старый образ, если он существует
                     if [ "$(docker images -q $PROJECT_NAME)" ]; then
@@ -392,7 +403,7 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                     docker build --pull -t "$PROJECT_NAME" .
                     if [ $? -eq 0 ]; then
                         # Запускаем контейнер
-                        echo "Запуск контейнера $PROJECT_NAME..."
+                        echo "Запуск контейнера $containerName..."
                         # Формируем команду для запуска с переменными окружения
                         ENV_PARAMS=""
                         if [ -f "$ENV_FILE" ] && [ -s "$ENV_FILE" ]; then
@@ -455,7 +466,7 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                         if [[ "$PROJECT_NAME" = "backend_l2" ]]; then
                             backL2Ip=$containerIp;
                         fi    
-                        docker run --name "$PROJECT_NAME" \
+                        docker run --name "$containerName" --network-alias "$PROJECT_NAME" \
                             --env NODE_OPTIONS= \
                             ${VOLUME_D:+$VOLUME_D} \
                             --net $networkName --ip $containerIp $HOSTS_PARAMS \
@@ -466,12 +477,12 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                             -d "$PROJECT_NAME";
 
                         if [ $? -eq 0 ]; then
-                            echo "Контейнер $PROJECT_NAME успешно запущен"
+                            echo "Контейнер $containerName успешно запущен"
                             # Показываем статус контейнера
                             echo "Статус контейнера:"
-                            docker ps -f name=$PROJECT_NAME
+                            docker ps -f "name=^/$containerName$"
                         else
-                            echo "Ошибка при запуске контейнера $PROJECT_NAME"
+                            echo "Ошибка при запуске контейнера $containerName"
                         fi
                     else
                         echo "Ошибка при сборке Docker образа для $PROJECT_NAME"
@@ -485,10 +496,10 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
         fi        
     else
         # Останавливаем и удаляем старый контейнер, если он существует
-        if [ "$(docker ps -a -q -f name=$PROJECT_NAME)" ]; then
-            echo "Остановка и удаление существующего контейнера $PROJECT_NAME..."
-            docker stop "$PROJECT_NAME" 2>/dev/null
-            docker rm "$PROJECT_NAME" 2>/dev/null
+        if docker container inspect "$containerName" >/dev/null 2>&1; then
+            echo "Остановка и удаление существующего контейнера $containerName..."
+            docker stop "$containerName" 2>/dev/null
+            docker rm "$containerName" 2>/dev/null
         fi
         # Удаляем старый образ, если он существует
         if [ "$(docker images -q $PROJECT_NAME)" ]; then
@@ -501,15 +512,15 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
 done
 
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
-    pgName="d-pg";
+    pgName="${FLOW_RA_CONTAINER_PREFIX}d-pg";
     ((currentIp++));
     pgIp="${networkIpBeg}${currentIp}";
     if [[ "$backL2Ip" = "" ]]; then
         echo "Не найден ip для backend_l2"
         exit 1
     fi
-    if [ ! "$(docker ps -aq -f name=^${pgName}$)" ]; then
-        pgData="${pgName}_data";
+    if ! docker container inspect "$pgName" >/dev/null 2>&1; then
+        pgData="d-pg_data";
         pgDir=$PROJECT_PATH_ROOT/backend_l2/sql/postgres;
         pgHba="pg_hba.conf";
         pgHbaTpl="${pgHba}.template"
@@ -529,9 +540,9 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
             echo "Volume $pgData уже существует"
         fi
         docker volume ls;
-        docker build -t $pgName -f "${pgDir}/Dockerfile" $pgDir; 
-        docker run --name $pgName \
-            --net $networkName --ip  $pgIp \
+        docker build -t d-pg -f "${pgDir}/Dockerfile" "$pgDir";
+        docker run --name "$pgName" \
+            --net "$networkName" --network-alias d-pg --ip "$pgIp" \
             --restart unless-stopped \
             -m 6000m --cpus 8 \
             -v $pgData:/var/lib/postgresql/data \
@@ -541,19 +552,20 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
             -v $pgDir/$pgHba:/tmp/$pgHba:ro \
             -p 127.0.0.1:5435:5432 \
             --env-file "./env.list" \
-            -d $pgName;
+            -d d-pg;
     else
         echo "Контейнер $pgName уже существует.";
-        docker network connect --ip $pgIp $networkName $pgName;
+        docker network connect --alias d-pg --ip "$pgIp" "$networkName" "$pgName" || exit 1
+        docker start "$pgName" >/dev/null || exit 1
     fi
 fi
 
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
-    nginxName="nginx-dev"
+    nginxName="${FLOW_RA_CONTAINER_PREFIX}nginx-dev"
     NGINX_CONF_DIR="${PROJECT_PATH_ROOT}/nginx-dev"
     sh "$NGINX_CONF_DIR/certs/gen_dev_certs.sh" || exit 1
-    docker build -t "$nginxName" "$NGINX_CONF_DIR" || exit 1
-    if [ "$(docker ps -a -q -f name=$nginxName)" ]; then
+    docker build -t nginx-dev "$NGINX_CONF_DIR" || exit 1
+    if docker container inspect "$nginxName" >/dev/null 2>&1; then
         echo "Остановка и удаление существующего контейнера $nginxName..."
         docker stop "$nginxName" 2>/dev/null
         docker rm "$nginxName" 2>/dev/null
@@ -563,11 +575,11 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
     # Запускаем nginx контейнер
     docker run \
         --restart unless-stopped \
-        --name $nginxName \
-        --net $networkName --ip $NGINX_IP\
+        --name "$nginxName" \
+        --net "$networkName" --network-alias nginx-dev --ip "$NGINX_IP" \
         --mount "type=bind,source=$NGINX_CONF_DIR/certs/selfsigned.crt,target=/etc/nginx/certs/selfsigned.crt,readonly" \
         --mount "type=bind,source=$NGINX_CONF_DIR/certs/selfsigned.key,target=/etc/nginx/certs/selfsigned.key,readonly" \
         -m 1000m --cpus 2 \
         -p 443:443 \
-        -d $nginxName
+        -d nginx-dev
 fi

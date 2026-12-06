@@ -3,6 +3,7 @@
   "build": {
     "dockerfile": "Dockerfile"
   },
+  "runArgs": ["--name=flow-ra_devcontainer-${devcontainerId}"],
   "remoteUser": "vscode",
   "containerUser": "vscode",
   "customizations": {

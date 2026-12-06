@@ -174,8 +174,8 @@ L1_IP="${NETWORK_PREFIX}10"
 L2_IP="${NETWORK_PREFIX}20"
 FILES_IP="${NETWORK_PREFIX}30"
 PG_IP="${NETWORK_PREFIX}40"
-REDIS_NAME='flow-ra-prod-redis'
-PG_NAME='flow-ra-prod-pg'
+REDIS_NAME='flow-ra_prod-redis'
+PG_NAME='flow-ra_prod-pg'
 REDIS_VOLUME='flow-ra-prod-redis-data'
 PG_VOLUME='flow-ra-prod-pg-data'
 
@@ -342,10 +342,21 @@ container_exists() {
   [[ -n "$(docker ps -aq --filter "name=^/$1$")" ]]
 }
 
-assert_our_container() {
+remove_previous_prod_container() {
   local name=$1
-  [[ "$(docker inspect -f '{{index .Config.Labels "flow-ra.environment"}}' "$name")" == 'production' ]] \
+  local timeout=$2
+  local legacy_name=${name/#flow-ra_/flow-ra-}
+  if container_exists "$legacy_name"; then
+    if container_exists "$name"; then
+      die "Найдены оба контейнера $legacy_name и $name. Проверьте развёртывание"
+    fi
+    name=$legacy_name
+  fi
+  container_exists "$name" || return 0
+  [[ "$(docker container inspect -f '{{index .Config.Labels "flow-ra.environment"}}' "$name")" == 'production' ]] \
     || die "Имя $name занято чужим контейнером"
+  docker stop --time "$timeout" "$name" >/dev/null
+  docker rm "$name" >/dev/null
 }
 
 wait_healthy() {
@@ -364,12 +375,8 @@ wait_healthy() {
 }
 
 ensure_redis() {
-  if container_exists "$REDIS_NAME"; then
-    assert_our_container "$REDIS_NAME"
-    docker stop --time 30 "$REDIS_NAME" >/dev/null || true
-    docker rm "$REDIS_NAME" >/dev/null
-  fi
-  docker run --name "$REDIS_NAME" --network "$NETWORK" --ip "$REDIS_IP" \
+  remove_previous_prod_container "$REDIS_NAME" 30
+  docker run --name "$REDIS_NAME" --network "$NETWORK" --network-alias flow-ra-prod-redis --ip "$REDIS_IP" \
     --label flow-ra.environment=production --restart unless-stopped -m 1g --cpus 2 \
     --user redis --cap-drop ALL --security-opt no-new-privileges:true \
     --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777 \
@@ -382,12 +389,8 @@ ensure_redis() {
 
 ensure_postgres() {
   local pg_dir="$PROJECT_ROOT/backend_l2/sql/postgres"
-  if container_exists "$PG_NAME"; then
-    assert_our_container "$PG_NAME"
-    docker stop --time 60 "$PG_NAME" >/dev/null || true
-    docker rm "$PG_NAME" >/dev/null
-  fi
-  docker run --name "$PG_NAME" --network "$NETWORK" --ip "$PG_IP" \
+  remove_previous_prod_container "$PG_NAME" 60
+  docker run --name "$PG_NAME" --network "$NETWORK" --network-alias flow-ra-prod-pg --ip "$PG_IP" \
     --label flow-ra.environment=production --restart unless-stopped -m 4g --cpus 4 \
     --mount "type=volume,source=$PG_VOLUME,target=/var/lib/postgresql/data" \
     --mount "type=bind,source=$pg_dir/01_add_user_db.sh,target=/docker-entrypoint-initdb.d/01_add_user_db.sh,readonly" \
@@ -409,12 +412,8 @@ replace_app() {
   local memory=$6
   local cpus=$7
   shift 7
-  if container_exists "$name"; then
-    assert_our_container "$name"
-    docker stop --time 30 "$name" >/dev/null || true
-    docker rm "$name" >/dev/null
-  fi
-  docker run --name "$name" --network "$NETWORK" --ip "$ip" --network-alias "$project" \
+  remove_previous_prod_container "$name" 30
+  docker run --name "$name" --network "$NETWORK" --ip "$ip" --network-alias "$project" --network-alias "${name/#flow-ra_/flow-ra-}" \
     --label flow-ra.environment=production --restart unless-stopped --init \
     --user "$CURRENT_UID:$CURRENT_GID" --cap-drop ALL --security-opt no-new-privileges:true \
     --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
@@ -434,7 +433,7 @@ if ((RTC_WORKERS>1)); then
 fi
 
 log 'Запуск backend_l1'
-replace_app backend_l1 flow-ra-prod-backend-l1 flow-ra-prod-backend-l1:latest "$RUNTIME_DIR/backend_l1.env" "$L1_IP" 12g 8 \
+replace_app backend_l1 flow-ra_prod-backend-l1 flow-ra-prod-backend-l1:latest "$RUNTIME_DIR/backend_l1.env" "$L1_IP" 12g 8 \
   --publish "127.0.0.1:$L1_PORT:$L1_PORT/tcp" \
   --publish "127.0.0.1:$FILES_PORT:$FILES_PORT/tcp" \
   --publish "127.0.0.1:$EXPORT_PORT:$EXPORT_PORT/tcp" \
@@ -442,15 +441,14 @@ replace_app backend_l1 flow-ra-prod-backend-l1 flow-ra-prod-backend-l1:latest "$
   --publish "$RTC_BIND_IP:$RTC_RANGE:$RTC_RANGE/tcp"
 
 log 'Запуск files'
-replace_app files flow-ra-prod-files flow-ra-prod-files:latest "$RUNTIME_DIR/files.env" "$FILES_IP" 2g 2 \
+replace_app files flow-ra_prod-files flow-ra-prod-files:latest "$RUNTIME_DIR/files.env" "$FILES_IP" 2g 2 \
   --mount "type=bind,source=$FILES_PATH,target=/data/files"
 
 log 'Запуск backend_l2'
-replace_app backend_l2 flow-ra-prod-backend-l2 flow-ra-prod-backend-l2:latest "$RUNTIME_DIR/backend_l2.env" "$L2_IP" 2g 2
+replace_app backend_l2 flow-ra_prod-backend-l2 flow-ra-prod-backend-l2:latest "$RUNTIME_DIR/backend_l2.env" "$L2_IP" 2g 2
 
 log 'Публикация production-сборки frontend'
-FRONTEND_CID="flow-ra-prod-frontend-export-$$"
-docker create --name "$FRONTEND_CID" flow-ra-prod-frontend:latest >/dev/null
+FRONTEND_CID=$(docker create --name "flow-ra_prod-frontend-export-$$" flow-ra-prod-frontend:latest)
 DOCROOT_PARENT=$(dirname "$DOCROOT")
 FRONTEND_STAGE=$(mktemp -d "$DOCROOT_PARENT/.flow-ra-new.XXXXXX")
 docker cp "$FRONTEND_CID:/dist/." "$FRONTEND_STAGE/"

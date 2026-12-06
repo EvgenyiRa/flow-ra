@@ -8,13 +8,14 @@
 #   saLogin/saPass - учетная запись сервиса ("" - без неё: bind пользователя по UPN), demoLogin/demoPass - демо-пользователь;
 #   port/portTls - публикация 389/636 на 127.0.0.1 хоста (0 - не публиковать), privileged - 1, если не хватает SYS_ADMIN.
 # Режимы:
-#   sh run_docker_ldap_dev.sh             - (пере)создать контейнер d-ldap (домен хранится в volume ldap-data)
+#   sh run_docker_ldap_dev.sh             - (пере)создать контейнер flow-ra_d-ldap (домен хранится в volume ldap-data)
 #   sh run_docker_ldap_dev.sh --env-l2    - JSON переменных LDAP_* для backend_l2
 #                                           ({} - если выключены ldap.run, forBackendL2 или LDAP_RUN в env backend_l2)
 #   sh run_docker_ldap_dev.sh --env-test  - то же и LDAP_TEST_* для автотестов (создание пользователей каталога по ldaps://)
 # Только для разработки: простой bind по ldap:// без шифрования разрешён, пароли - в configs.json.
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPT_DIR/scripts/docker-container-names.sh" || exit 1
 CURRENT_DIR=$(pwd)
 CONFIG_FILE=${CONFIG_FILE:-"$CURRENT_DIR/configs.json"}
 
@@ -23,7 +24,8 @@ networkName="nw-$aliasForD";
 networkIpBeg="172.18.0.";
 # фиксированный адрес: .10 - mailpit, .11 - playwright, .12 - nginx, с .13 адреса по порядку раздаёт run_docker_dev.sh
 ldapIp="${networkIpBeg}9";
-ldapName="d-ldap";
+ldapHost="d-ldap";
+ldapName="${FLOW_RA_CONTAINER_PREFIX}$ldapHost";
 ldapData="ldap-data";
 ldapImage="ldap-dev";
 
@@ -79,13 +81,13 @@ envJson() {
         return
     fi
     jq -nc \
-        --arg url "ldap://${ldapName}:389" \
+        --arg url "ldap://${ldapHost}:389" \
         --arg domain "$LDAP_REALM" \
         --arg base "$BASE_DN" \
         --arg sa "$LDAP_SA_LOGIN" \
         --arg saPass "$LDAP_SA_PASS" \
         --arg test "$1" \
-        --arg testUrl "ldaps://${ldapName}:636" \
+        --arg testUrl "ldaps://${ldapHost}:636" \
         --arg testAdmin "Administrator@${LDAP_REALM}" \
         --arg testPass "$LDAP_ADMIN_PASS" \
         --arg testUsers "CN=Users,${BASE_DN}" \
@@ -127,7 +129,8 @@ if ! docker network inspect "$networkName" >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ "$(docker ps -aq -f name=^${ldapName}$)" ]; then
+adopt_dev_container_name "$ldapHost" "$networkName" || exit 1
+if docker container inspect "$ldapName" >/dev/null 2>&1; then
     echo "Остановка и удаление существующего контейнера $ldapName..."
     docker stop "$ldapName" >/dev/null 2>&1
     docker rm "$ldapName" >/dev/null 2>&1
@@ -159,7 +162,7 @@ fi
 echo "Запуск $ldapName: $ldapIp, домен $LDAP_REALM ($LDAP_NETBIOS), база поиска $BASE_DN"
 docker run --name "$ldapName" \
     --hostname "dc.${LDAP_REALM}" \
-    --net "$networkName" --ip "$ldapIp" \
+    --net "$networkName" --network-alias "$ldapHost" --ip "$ldapIp" \
     --restart unless-stopped \
     -m 1000m --cpus 2 \
     $CAP_PARAMS \
@@ -183,7 +186,7 @@ echo "Ожидание готовности $ldapName..."
 i=0
 while [ $i -lt 90 ]; do
     if docker exec "$ldapName" ldapsearch -x -H ldap://127.0.0.1 -b "" -s base -LLL dn >/dev/null 2>&1; then
-        echo "Контейнер $ldapName запущен: ldap://${ldapName}:389 и ldaps://${ldapName}:636 в сети $networkName"
+        echo "Контейнер $ldapName запущен: ldap://${ldapHost}:389 и ldaps://${ldapHost}:636 в сети $networkName"
         if [ "$LDAP_PORT" != "0" ]; then
             echo "  с хоста: ldap://127.0.0.1:${LDAP_PORT} (Administrator@${LDAP_REALM})"
         fi

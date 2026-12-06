@@ -5,6 +5,7 @@ set -e
 
 CURRENT_USER=$(whoami)
 CURRENT_DIR=$(pwd)
+. "$(dirname "$0")/scripts/docker-container-names.sh" || exit 1
 PW_DIR="${CURRENT_DIR}/playwright"
 ENV_FILE="$PW_DIR/env.list"
 
@@ -134,10 +135,10 @@ PLAYWRIGHT_VERSION="1.60.0"   # фиксируем версию
 PW_LOCAL_VERSION=$(jq -r '.version // empty' "$PW_DIR/src/node_modules/@playwright/test/package.json" 2>/dev/null)
 if [ -n "$PW_LOCAL_VERSION" ] && [ "$PW_LOCAL_VERSION" != "$PLAYWRIGHT_VERSION" ]; then
     echo "⚠️ В playwright/src/node_modules @playwright/test $PW_LOCAL_VERSION, а образ - для $PLAYWRIGHT_VERSION."
-    echo "   В контейнере playwright выполните: cd /output && npm ci  (npm update и npm install ...@latest не запускайте)"
+    echo "   В контейнере ${FLOW_RA_CONTAINER_PREFIX}playwright выполните: cd /output && npm ci  (npm update и npm install ...@latest не запускайте)"
 fi
 
-CONTAINER_NAME="playwright"
+CONTAINER_NAME="${FLOW_RA_CONTAINER_PREFIX}playwright"
 VNC_PORT=7900
 
 # --------------------------------------------------
@@ -176,13 +177,7 @@ else
     echo "   Том playwright-cache уже существует."
 fi
 
-docker build -t "$CONTAINER_NAME" -f Dockerfile.playwright-novnc .
-
-# 5. Остановка предыдущего контейнера codegen (если запущен)
-if docker ps -q -f name="$CONTAINER_NAME" | grep -q .; then
-    echo "⚠️ Найден запущенный контейнер $CONTAINER_NAME, останавливаю..."
-    docker stop "$CONTAINER_NAME" || true
-fi
+docker build -t playwright -f Dockerfile.playwright-novnc .
 
 # 6. Запуск контейнера с Playwright Codegen
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -200,7 +195,8 @@ echo "   или выполните:  docker stop $CONTAINER_NAME"
 echo "   Сгенерированный скрипт будет сохранён в $(realpath "$OUTPUT_DIR")"
 echo ""
 
-if [ "$(docker ps -a -q -f name=$CONTAINER_NAME)" ]; then
+adopt_dev_container_name playwright "$NETWORK_NAME" || exit 1
+if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
     echo "Остановка и удаление существующего контейнера $CONTAINER_NAME..."
     docker stop "$CONTAINER_NAME" 2>/dev/null
     docker rm "$CONTAINER_NAME" 2>/dev/null
@@ -218,7 +214,7 @@ fi
 docker run \
     -d \
     --name "$CONTAINER_NAME" \
-    --net $NETWORK_NAME --ip "${pwIp}"\
+    --net "$NETWORK_NAME" --network-alias playwright --ip "${pwIp}" \
     --add-host="localhost:172.18.0.12" \
     --shm-size=2gb \
     --ipc=host \
@@ -230,7 +226,7 @@ docker run \
     -v vscode-server-cache:/root/.vscode-server \
     -v playwright-cache:/root/.cache/ms-playwright \
     --env-file $ENV_FILE \
-    "$CONTAINER_NAME" \
+    playwright \
     bash -c "
         export NODE_PATH=/usr/lib/node_modules
         Xvfb :99 -screen 0 1920x1080x24 & \

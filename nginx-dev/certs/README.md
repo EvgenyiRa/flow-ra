@@ -31,7 +31,7 @@ selfsigned.crt  CN=localhost  (CA:FALSE, 825 дней, все имена и IP �
 
 ## Где используются
 
-- `run_docker_dev.sh` подключает к контейнеру nginx-dev два файла в режиме чтения — `selfsigned.crt` и `selfsigned.key`. Корневой ключ CA остаётся на машине разработчика.
+- `run_docker_dev.sh` подключает к контейнеру `flow-ra_nginx-dev` два файла в режиме чтения — `selfsigned.crt` и `selfsigned.key`. Корневой ключ CA остаётся на машине разработчика.
 - **Тесты Playwright**: `run_pw.sh` копирует `ca/rootCA.crt` в `playwright/cert.pem`, а `Dockerfile.playwright-novnc` делает его доверенным в контейнере. Туда должен попадать именно CA, а не `selfsigned.crt`: серверный сертификат не может быть доверенным корнем, и без CA браузер выдаёт ошибку (например, не регистрируется Service Worker).
 - **Ваши браузеры и устройства**: на них установлен `ca/rootCA.crt` (см. ниже).
 

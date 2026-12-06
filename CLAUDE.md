@@ -12,9 +12,9 @@ backend_l1 = gateway: ws server for browsers AND l2; redis(d-redis); web push (p
 backend_l2 = microservice, ws CLIENT of l1 (services/webSocketClient.js); exposes api/**/*.js; PostgreSQL16 (d-pg, host port 5435); shares redis.
 files = storage (express :3778, PATH_FILES_SERVER); primary: patchModules.js (exceljs) + cleanupUserFiles.js (hourly, USER_FILES_TTL_DAYS=30, 0=off; msgs stay → 404).
 Node 26 (`node:26-trixie`, glibc≥2.38 for mediasoup-worker); mediasoup 3.32.x; `allowScripts` keeps mediasoup postinstall (npm 12).
-run_docker_dev.sh: update current project checkout via origin before Docker; config-only dir → ~/nodejs/flow-ra (clone: REPO_URL or GitLab SSH). configs.json `projects.N.<svc>.env`; ports fixed at create. Fresh PG: 01_add_user_db.sh→02_createtable.sql (one DO $$; EXECUTE quotes doubled); existing DB: manual idempotent 03_*.sql as PG_USER.
+run_docker_dev.sh: update current project checkout via origin before Docker; config-only dir → ~/nodejs/flow-ra (clone: REPO_URL or public GitHub HTTPS). configs.json `projects.N.<svc>.env`; ports fixed at create. Fresh PG: 01_add_user_db.sh→02_createtable.sql (one DO $$; EXECUTE quotes doubled); existing DB: manual idempotent 03_*.sql as PG_USER.
 Prod run_docker_prod.sh: no nginx/ldap/mailpit/frontend container; clean branch/no pull; npm ci/NODE_ENV=production images, Vite→frontend.docroot; flow-ra-prod-* net172.20.0.0/24, PG/Redis recreated (volumes kept), REDIS_PASSWORD→l1/l2 redis.password, PG HBA only l2; l1 HTTP 127.0.0.1:7777-7779, RTC public. Hestia flow-ra.{tpl,stpl}: %docroot%, HTTP→HTTPS.
-Network nw-r-chat 172.18.0.x: .9 d-ldap,.10 mailpit,.11 playwright,.12 nginx-dev (run_docker_dev.sh).
+Docker names: dev flow-ra_<service>, prod flow-ra_prod-<service>, VS Code flow-ra_devcontainer-${devcontainerId}. Old names remain network aliases; dev adopts old nw-r-chat containers, prod replaces labeled predecessors using existing volumes. Network nw-r-chat 172.18.0.x: .9 d-ldap,.10 d-mailpit,.11 playwright,.12 nginx-dev.
 d-ldap(Samba AD,SYS_ADMIN,TLS): ldap{run,forBackendL2}+LDAP_RUN=1→LDAP_*/LDAP_TEST_*; d-mailpit:1025/UI8025(forBackendL2→EMAIL_*); "email sent"=isEmailSent accepted.length>0.
 Code AGPL-3.0-only + commercial → CLA (CONTRIBUTING.md). Book/translation/author’s figures CC BY 4.0, third-party excerpts excluded. README.md = public docs.
 

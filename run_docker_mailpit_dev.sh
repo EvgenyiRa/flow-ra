@@ -7,6 +7,7 @@
 # при создании контейнера (после переключения флага backend_l2 нужно пересоздать)
 
 CURRENT_DIR=$(pwd)
+. "$(dirname "$0")/scripts/docker-container-names.sh" || exit 1
 CONFIG_FILE=${CONFIG_FILE:-"$CURRENT_DIR/configs.json"}
 
 aliasForD="r-chat";
@@ -14,7 +15,8 @@ networkName="nw-$aliasForD";
 networkIpBeg="172.18.0.";
 # фиксированный адрес (как у nginx): .11 - playwright, .12 - nginx, с .13 адреса по порядку раздаёт run_docker_dev.sh
 mailpitIp="${networkIpBeg}10";
-mailpitName="d-mailpit";
+mailpitHost="d-mailpit";
+mailpitName="${FLOW_RA_CONTAINER_PREFIX}$mailpitHost";
 mailpitData="mailpit-data";
 
 # значение из configs.json (если есть jq и файл), иначе значение по умолчанию
@@ -37,7 +39,8 @@ if ! docker network inspect "$networkName" >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ "$(docker ps -aq -f name=^${mailpitName}$)" ]; then
+adopt_dev_container_name "$mailpitHost" "$networkName" || exit 1
+if docker container inspect "$mailpitName" >/dev/null 2>&1; then
     echo "Остановка и удаление существующего контейнера $mailpitName..."
     docker stop "$mailpitName" >/dev/null 2>&1
     docker rm "$mailpitName" >/dev/null 2>&1
@@ -49,12 +52,12 @@ if ! docker volume ls -q | grep -qx "$mailpitData"; then
     docker volume create "$mailpitData" >/dev/null
 fi
 
-echo "Запуск $mailpitName: $mailpitIp, SMTP $mailpitName:1025, веб-интерфейс http://127.0.0.1:${MAILPIT_UI_PORT}"
+echo "Запуск $mailpitName: $mailpitIp, SMTP $mailpitHost:1025, веб-интерфейс http://127.0.0.1:${MAILPIT_UI_PORT}"
 # MP_SMTP_AUTH_ACCEPT_ANY + MP_SMTP_AUTH_ALLOW_INSECURE: любой логин/пароль без TLS - backend_l2 подключается
 # со своими EMAIL_USER/EMAIL_PASS так же, как к настоящему серверу.
 # Веб-интерфейс - только на 127.0.0.1 хоста: в письмах коды входа
 docker run --name "$mailpitName" \
-    --net "$networkName" --ip "$mailpitIp" \
+    --net "$networkName" --network-alias "$mailpitHost" --ip "$mailpitIp" \
     --restart unless-stopped \
     -m 256m --cpus 1 \
     -v "${mailpitData}:/data" \
