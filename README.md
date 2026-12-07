@@ -72,6 +72,8 @@ files       файловое хранилище (express)
 
 Для Windows 11 сначала подготовьте Ubuntu 26.04 и Docker по [инструкции для WSL 2](docs/windows-11-wsl.md).
 
+Для развёртывания на сервере см. [установку HestiaCP на Ubuntu 26.04 LTS](#установка-hestiacp-на-ubuntu-2604-lts).
+
 Нужны Linux, Docker, bash, `jq` и `openssl`. Запускайте скрипт из корня рабочей копии проекта. Он обновляет ветку из `configs.json` через настроенный в этой копии `origin` до запуска контейнеров.
 
 ```bash
@@ -119,11 +121,61 @@ E2E-тесты: `./run_pw.sh` (Playwright в контейнере, см. [playwr
 
 `run_docker_prod.sh` запускает пять сервисов в Docker: `backend_l1`, `backend_l2`, `files`, PostgreSQL и Redis. Скрипт собирает фронтенд и публикует статические файлы в `frontend.docroot`. Установленный на сервере Nginx отдаёт эти файлы, принимает HTTPS и проксирует запросы к приложению.
 
+### Установка HestiaCP на Ubuntu 26.04 LTS
+
+Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и доступ пользователя к Docker, затем настройте домен Flow-ra.
+
+1. Подготовьте VDS или собственный сервер с чистой Ubuntu Server 26.04 LTS. Выполняйте команды через SSH или в консоли сервера. Flow-ra можно разместить на основном домене `example.com` или на поддомене `chat.example.com`. В этой инструкции сайт открывается по `https://example.com`. У DNS-провайдера направьте запись `A` выбранного имени на публичный IP сервера. В редакторе DNS основной домен часто обозначается как `@`. Если размещаете SMTP на этом сервере, добавьте запись для `mail.example.com`, а для веб-почты — ещё и `webmail.example.com`. [Требования HestiaCP](https://hestiacp.com/docs/introduction/getting-started)
+2. Укажите полное имя сервера в `--hostname` и замените email администратора в командах ниже. Установщик включает Nginx в режиме прокси с Apache, которому соответствует каталог шаблонов из этой инструкции, и почтовые службы Exim и Dovecot. DNS в примере обслуживает внешний провайдер. [Параметры установщика HestiaCP](https://hestiacp.com/docs/introduction/getting-started#list-of-installation-options)
+
+   ```bash
+   sudo apt update
+   sudo apt install -y ca-certificates wget lsb-release
+   wget -O hst-install.sh https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh
+   sudo bash hst-install.sh \
+     --hostname panel.example.com --email admin@example.net \
+     --apache yes --exim yes --dovecot yes --named no --postgresql no
+   ```
+
+3. Следуйте подсказкам установщика. Обеспечьте доступ к TCP-порту `8083` с компьютера администратора. Для публичного сайта откройте TCP-порты `80` и `443`, а при работе через SSH — порт SSH.
+   - **Вход по IP.** Откройте `https://<IP-адрес-сервера>:8083`. В локальной сети подставьте локальный IP сервера. Отдельная DNS-запись для входа в панель по IP не нужна.
+   - **Вход по имени.** Если хотите открывать панель по адресу `https://panel.example.com:8083` и получить сертификат Let’s Encrypt для этого имени, направьте запись `A` имени панели на публичный IP сервера. Когда запись заработает, выполните `sudo /usr/local/hestia/bin/v-add-letsencrypt-host`. [Сертификаты HestiaCP](https://hestiacp.com/docs/server-administration/ssl-certificates)
+4. Создайте в HestiaCP пользователя для домена Flow-ra, например `flowra`, с доступом к оболочке Bash в **Advanced Options → SSH Access**. После установки панели установите Docker Engine и выполните `sudo apt install -y git jq openssl` на сервере. Дайте доверенному пользователю право запускать Docker командой `sudo usermod -aG docker flowra`. Откройте новый сеанс под этим пользователем и проверьте `docker info`. Группа `docker` даёт полномочия уровня root. [Пользователи HestiaCP](https://hestiacp.com/docs/user-guide/users) · [Установка Docker Engine](https://docs.docker.com/engine/install/ubuntu/) · [Доступ к Docker без sudo](https://docs.docker.com/engine/install/linux-postinstall/)
+
+### Настройка почтового сервера в HestiaCP
+
+Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к шагу 4. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.
+
+Запись `A` домена `example.com` ведёт на сайт, а запись `MX` того же домена направляет почту на `mail.example.com`. Адрес ящика — `noreply@example.com`. Его можно использовать и при размещении сайта на `chat.example.com`.
+
+1. В разделе **Mail → Add Mail Domain** добавьте почтовый домен `example.com`. Включите **DKIM**, SSL и **Use Let's Encrypt** для почтового домена. Откройте домен в разделе **Mail**, нажмите **Add Mail Account** и создайте ящик `noreply@example.com` с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. [Настройка почты в HestiaCP](https://hestiacp.com/docs/user-guide/mail-domains)
+2. Добавьте у DNS-провайдера `MX` для `example.com` с приоритетом `10` и целью `mail.example.com`. По значку **DNS** рядом с почтовым доменом возьмите записи SPF и DKIM. Для начальной проверки DMARC можно опубликовать TXT-запись `v=DMARC1; p=none` для `_dmarc.example.com`. У провайдера IP задайте обратную запись `PTR` на имя исходящего SMTP-сервера. Для этого имени нужна запись `A` или `AAAA` с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. [Почтовые записи DNS в HestiaCP](https://hestiacp.com/docs/server-administration/email) · [Требования к прямому и обратному DNS](https://support.google.com/mail/answer/81126)
+3. Для прямого обмена почтой с другими серверами нужен TCP-порт `25` на вход и выход. Проверьте, что провайдер VPS разрешает его. TCP-порт `587` нужен для SMTP с авторизацией из контейнера `backend_l2`. Если читаете почту через IMAP-клиент, откройте ему TCP-порт `993`. При блокировке исходящего `25` можно настроить внешний **SMTP Relay** в параметрах почтового домена. [Порты и SMTP Relay в HestiaCP](https://hestiacp.com/docs/user-guide/mail-domains)
+4. В `configs.json` добавьте следующие поля в уже существующий `env` сервиса `backend_l2`. Подставьте данные своего ящика или SMTP-сервиса хостера. Используйте имя SMTP-сервера из сертификата. В примере указан порт `587` с STARTTLS. [SMTP и STARTTLS в Nodemailer](https://nodemailer.com/smtp)
+
+   ```json
+   {
+     "EMAIL_HOST": "mail.example.com",
+     "EMAIL_PORT": 587,
+     "EMAIL_USER": "noreply@example.com",
+     "EMAIL_PASS": "ПАРОЛЬ_ПОЧТОВОГО_ЯЩИКА",
+     "HOST_NAME": "example.com"
+   }
+   ```
+
+5. Проверьте SMTP и сертификат со своего сервера, подставив имя из `EMAIL_HOST`. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес.
+
+   ```bash
+   openssl s_client -starttls smtp -connect mail.example.com:587 \
+     -servername mail.example.com -verify_hostname mail.example.com \
+     -verify_return_error -brief </dev/null
+   ```
+
 ### Пример настройки Nginx в HestiaCP
 
 В репозитории есть два примера для HestiaCP с Nginx в режиме прокси: [HTTP-шаблон](nginx/flow-ra.tpl) и [HTTPS-шаблон](nginx/flow-ra.stpl). HestiaCP подставляет в них адрес домена, каталог сайта и пути к сертификату. [Шаблоны HestiaCP](https://hestiacp.com/docs/server-administration/web-templates)
 
-1. Создайте домен в HestiaCP под тем же пользователем, который будет запускать сценарий. В `configs.json` заполните `frontend.docroot`: `/home/<user>/web/<domain>/public_html`.
+1. Добавьте веб-домен `example.com` в разделе **Web** под пользователем, который будет запускать сценарий. Если выбрали поддомен, добавьте его. В `configs.json` укажите выбранное имя сайта в `backend_l2.env.HOST_NAME`, а в `frontend.docroot` — соответствующий каталог `/home/<user>/web/<domain>/public_html`.
 2. Скопируйте шаблоны в каталог Nginx Proxy в HestiaCP.
 
    ```bash
@@ -132,9 +184,28 @@ E2E-тесты: `./run_pw.sh` (Playwright в контейнере, см. [playwr
    ```
 
    Выберите для домена proxy-шаблон `flow-ra` и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. Шаблон `.tpl` перенаправляет HTTP на HTTPS и оставляет доступ к проверке Let’s Encrypt. Шаблон `.stpl` отдаёт `public_html` и проксирует API на `127.0.0.1:7777`, файлы на `127.0.0.1:7778`, выгрузки на `127.0.0.1:7779`. Если изменили эти порты в `configs.json`, обновите соответствующие адреса в `.stpl`. [Настройка домена в HestiaCP](https://hestiacp.com/docs/user-guide/web-domains)
-3. В `configs.json` задайте `ANNOUNCED_IP` (публичный IP или домен), пару `VAPID_*`, `HOST_NAME` и настоящий SMTP в `EMAIL_*`. Для обоих паролей в блоке `postgres` требуется не менее 12 символов. Для `appPassword` используйте пароль без одинарной кавычки. Для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-`. Подходящее значение можно получить командой `openssl rand -hex 32`.
+3. В `configs.json` задайте `ANNOUNCED_IP` (публичный IP или домен), пару `VAPID_*` и проверьте [настройки почты](#настройка-почтового-сервера-в-hestiacp). Для обоих паролей в блоке `postgres` требуется не менее 12 символов. Для `appPassword` используйте пароль без одинарной кавычки. Для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-`. Подходящее значение можно получить командой `openssl rand -hex 32`.
 4. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов. Сценарий сам не переключает ветку и не выполняет `git pull`. Запустите от пользователя HestiaCP с доступом к Docker: `./run_docker_prod.sh`.
-5. Для сайта откройте порты HTTP и HTTPS. Для звонков откройте диапазон `RTC_PORT`…`RTC_PORT+RTC_WORKERS-1` по UDP и TCP. HTTP-порты backend опубликованы на `127.0.0.1`, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.
+5. Для сайта откройте порты HTTP и HTTPS. Для звонков разрешите [порты mediasoup](#порты-mediasoup-для-звонков). HTTP-порты backend опубликованы на `127.0.0.1`, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.
+
+### Порты mediasoup для звонков
+
+По умолчанию в `backend_l1.env` задано `RTC_PORT=44444` и `RTC_WORKERS=2`. Разрешите **44444–44445 по UDP и по TCP**. Каждый воркер использует один порт для обоих протоколов. Браузеры подключаются к этим портам напрямую. В `backend_l1.env.ANNOUNCED_IP` укажите публичный IP медиасервера.
+
+В HestiaCP войдите как администратор и откройте **настройки сервера (шестерёнка) → Firewall → Add Rule**. Для публичных звонков создайте два правила **ACCEPT** с источником `0.0.0.0/0` и портами `44444-44445`. В одном правиле выберите **UDP**, во втором — **TCP**. Сохраните оба. [Правила файрвола HestiaCP](https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip)
+
+Те же правила можно добавить из терминала сервера.
+
+```bash
+sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 UDP 'Flow-ra WebRTC UDP'
+sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 'Flow-ra WebRTC TCP'
+```
+
+Для другого числа воркеров используйте диапазон от `RTC_PORT` до `RTC_PORT + RTC_WORKERS - 1` включительно. Например, при `RTC_WORKERS=4` это **44444–44447**. `run_docker_prod.sh` публикует фактический диапазон контейнера по обоим протоколам и печатает его в строке `WebRTC:`.
+
+Если у хостера есть внешний файрвол, разрешите тот же диапазон и в нём. Если сервер за NAT, пробросьте эти порты по UDP и TCP на сервер. Правила панели применяются к цепочке `INPUT`, а опубликованные порты Docker используют переадресацию через `FORWARD`. [Фильтрация трафика Docker](https://docs.docker.com/engine/network/firewall-iptables/)
+
+### Обновление и администрирование
 
 При переходе со старой установки перенесите действующие значения `POSTGRES_PASSWORD`, `PG_USER`, `PG_PWD` и `PG_DB` из локального `env.list` в поля `adminPassword`, `appUser`, `appPassword` и `database` блока `postgres`. Перенесите `REDIS_PASSWORD` в `redis.password`. Пока соответствующий блок отсутствует, скрипты поддерживают прежнюю настройку. Пустое поле в новом блоке требует заполнения.
 
