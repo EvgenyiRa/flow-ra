@@ -8,7 +8,8 @@ server {
     # Разовые ключи выгрузок и старые параметры файлов не должны попадать в access-log.
     access_log  off;
 
-    location ^~ /.well-known/acme-challenge/ {
+    # Regexp из nginx.conf_letsencrypt имеет приоритет над файловым fallback.
+    location /.well-known/acme-challenge/ {
         try_files $uri =404;
     }
 
@@ -18,5 +19,5 @@ server {
 
     disable_symlinks if_not_owner from=%docroot%;
 
-    include %home%/%user%/conf/web/nginx.%domain%.conf*;
+    include %home%/%user%/conf/web/%domain%/nginx.conf_*;
 }

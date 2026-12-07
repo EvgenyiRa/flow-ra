@@ -1,7 +1,7 @@
 const cluster=require('cluster');
 
-//количество воркеров (процессов веб-сервера): CLUSTER_COUNT, по умолчанию 4
-const numWorkers=Math.max(1,parseInt(process.env.CLUSTER_COUNT,10) || 8);
+//количество воркеров (процессов веб-сервера): CLUSTER_COUNT, по умолчанию 2
+const numWorkers=Math.max(1,parseInt(process.env.CLUSTER_COUNT,10) || 2);
 //сколько ждать завершения воркеров при остановке, прежде чем завершить их принудительно, мс
 const shutdownTimeout=+process.env.CLUSTER_SHUTDOWN_TIMEOUT || 5000;
 

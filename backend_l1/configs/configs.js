@@ -4,7 +4,7 @@ const configs={
   //порт процессов загрузки/скачивания файлов (/files), отдельно от порта вебсокетов/mediasoup (см. index.js)
   webServerFilesPort:+process.env.SERVER_FILES_PORT || 7778,
   //количество процессов загрузки/скачивания файлов
-  filesClusterCount:Math.max(1,parseInt(process.env.FILES_CLUSTER_COUNT,10) || 8),
+  filesClusterCount:Math.max(1,parseInt(process.env.FILES_CLUSTER_COUNT,10) || 2),
   //порт процесса выгрузок (/export: поток файла из l2 в скачивание браузера), отдельно от main и files (см. index.js);
   //тот же порт - в l2 (env L1_EXPORT_PORT)
   webServerExportPort:+process.env.SERVER_EXPORT_PORT || 7779,
@@ -36,7 +36,7 @@ const configs={
     port:(process.env.RTC_PORT!==undefined)?+process.env.RTC_PORT:44444,
     //количество воркеров mediasoup (процессы mediasoup-worker, каждый загружает одно ядро процессора);
     //комната целиком обслуживается одним воркером, новая комната - на наименее загруженном
-    workers:Math.max(1,parseInt(process.env.RTC_WORKERS,10) || 4)
+    workers:Math.max(1,parseInt(process.env.RTC_WORKERS,10) || 2)
   },
   //REGISTRATION_OFF=1 - самостоятельная регистрация на странице входа выключена (/auth/gen setUser отклоняется,
   //ссылка скрыта по /auth/getconfig); пользователей добавляет администратор (forms.admin.users.setUser по вебсокету)

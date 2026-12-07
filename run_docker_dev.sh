@@ -121,6 +121,7 @@ RESTART_ONE_PROJECT_IP="";
 
 currentIp=13;
 pgName="${FLOW_RA_CONTAINER_PREFIX}d-pg"
+RESOURCES_FILTER="$PROJECT_PATH_ROOT/scripts/docker-service-resources.jq"
 if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
     RUNTIME_DIR=$(mktemp -d) || exit 1
     trap 'rm -rf -- "$RUNTIME_DIR"' EXIT
@@ -128,15 +129,18 @@ if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
         bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" client "$CONFIG_FILE" > "$RUNTIME_DIR/pg-client.json" || exit 1
     fi
     if [[ "$RESTART_ONE_PROJECT" == 0 ]]; then
+        PG_CPUS=$(jq -er --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE" | jq -er '.cpus') || exit 1
         for oldName in d-redis d-pg d-mailpit d-ldap nginx-dev playwright "${PROJECT_NAMES[@]}"; do
             adopt_dev_container_name "$oldName" "$networkName" || exit 1
         done
+        if docker container inspect "$pgName" >/dev/null 2>&1; then
+            docker update --cpus "$PG_CPUS" "$pgName" >/dev/null || exit 1
+        else
+            postgres_env=$(bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" postgres "$CONFIG_FILE") || exit 1
+            jq -er 'to_entries[] | .key + "=" + .value' <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
+        fi
     else
         adopt_dev_container_name "$RESTART_ONE_PROJECT" "$networkName" || exit 1
-    fi
-    if [[ "$RESTART_ONE_PROJECT" == 0 ]] && ! docker container inspect "$pgName" >/dev/null 2>&1; then
-        postgres_env=$(bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" postgres "$CONFIG_FILE") || exit 1
-        jq -er 'to_entries[] | .key + "=" + .value' <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
     fi
 fi
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
@@ -283,6 +287,9 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
             if [ -d "$PROJECT_PATH" ]; then
                 # Получаем переменные окружения
                 ENV_VARS=$(jq -c '(.env // {}) | del(.POSTGRES_PASSWORD)' <<< "$PROJECT_CONFIG") || exit 1
+                PROJECT_RESOURCES=$(jq -c --arg project "$PROJECT_NAME" -f "$RESOURCES_FILTER" <<< "$PROJECT_CONFIG") || exit 1
+                ENV_VARS=$(jq -c --argjson resources "$PROJECT_RESOURCES" '. + $resources.workers' <<< "$ENV_VARS") || exit 1
+                cpusCount=$(jq -r '.cpus' <<< "$PROJECT_RESOURCES") || exit 1
                 if [[ "$PROJECT_NAME" == backend_l2 ]]; then
                     ENV_VARS=$(jq -c --slurpfile pg "$RUNTIME_DIR/pg-client.json" '. + $pg[0]' <<< "$ENV_VARS") || exit 1
                 fi
@@ -435,10 +442,7 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                             #у каждого воркера свой порт RTC_PORT..RTC_PORT+RTC_WORKERS-1 (как в backend_l1/configs/configs.js)
                             rtcPort=$(grep -E '^RTC_PORT=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2)
                             rtcPort=${rtcPort:-44444}
-                            rtcWorkers=$(grep -E '^RTC_WORKERS=' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2)
-                            if ! [[ "$rtcWorkers" =~ ^[0-9]+$ ]] || [ "$rtcWorkers" -lt 1 ]; then
-                                rtcWorkers=4
-                            fi
+                            rtcWorkers=$(jq -r '.workers.RTC_WORKERS' <<< "$PROJECT_RESOURCES") || exit 1
                             if [ "$rtcPort" != "0" ]; then
                                 rtcPorts="$rtcPort"
                                 if [ "$rtcWorkers" -gt 1 ]; then
@@ -451,11 +455,9 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                         ((currentIp++));
                         VOLUME_D="--mount type=bind,source=${PROJECT_PATH},target=/app"
                         opSize=2000;
-                        cpusCount=4;
                         if [[ "$PROJECT_NAME" = "backend_l1" ]]; then
                             #запас на случай сборки mediasoup-worker из исходников (если готовый бинарник не подошёл)
                             opSize=12000;
-                            cpusCount=8;
                         fi
                         if [[ "$PROJECT_NAME" = "frontend" ]]; then
                             opSize=6000;
@@ -548,7 +550,7 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         docker run --name "$pgName" \
             --net "$networkName" --network-alias d-pg --ip "$pgIp" \
             --restart unless-stopped \
-            -m 6000m --cpus 8 \
+            -m 6000m --cpus "$PG_CPUS" \
             -v $pgData:/var/lib/postgresql/data \
             -v $pgDir/01_add_user_db.sh:/docker-entrypoint-initdb.d/01_add_user_db.sh \
             -v $pgDir/02_createtable.sql:/tmp/02_createtable.sql:ro \

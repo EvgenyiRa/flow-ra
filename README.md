@@ -44,6 +44,8 @@ Flow-ra ставится на ваш собственный сервер: для
 
 ## Архитектура
 
+Схема локальной разработки с Nginx в Docker.
+
 ```
 браузер (React SPA, PWA)
    │ HTTPS / WebSocket
@@ -61,12 +63,14 @@ files       файловое хранилище (express)
 | `backend_l1/` | шлюз: ws, звонки и комнаты, mediasoup, web push, загрузка файлов |
 | `backend_l2/` | API (`api/**`), SQL-схема (`sql/postgres`), работа с PostgreSQL и почтой |
 | `files/` | сервер файлов, очистка старых вложений |
-| `nginx-dev/`, `nginx/` | Nginx для локальной разработки через `run_docker_dev.sh` и шаблоны домена HestiaCP для `run_docker_prod.sh` |
+| `nginx-dev/`, `nginx/` | Конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx для HestiaCP |
 | `playwright/` | E2E-тесты |
 
 Подробная карта модулей и протоколов — в [CLAUDE.md](CLAUDE.md).
 
 ## Быстрый старт (разработка)
+
+Для Windows 11 сначала подготовьте Ubuntu 26.04 и Docker по [инструкции для WSL 2](docs/windows-11-wsl.md).
 
 Нужны Linux, Docker, bash, `jq` и `openssl`. Запускайте скрипт из корня рабочей копии проекта. Он обновляет ветку из `configs.json` через настроенный в этой копии `origin` до запуска контейнеров.
 
@@ -84,6 +88,20 @@ install -m 600 configs_example.json configs.json
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — ключи для push-уведомлений (`npx web-push generate-vapid-keys`);
 - `mailpit.run: 1` — письма (коды входа) попадут в локальный Mailpit: http://127.0.0.1:8025.
 
+### Лимиты CPU и число воркеров
+
+Для разработки и production лимиты CPU вычисляются по числу воркеров. Чтобы их изменить, задайте поля в `env` соответствующего сервиса внутри массива `projects` в `configs.json`. Изменения применяются при пересоздании контейнера.
+
+| Сервис | Расчёт лимита CPU | По умолчанию |
+|---|---|---|
+| `backend_l1` | `FILES_CLUSTER_COUNT + RTC_WORKERS + 1`. Воркеры файлов и звонков плюс процесс WebSocket | `2 + 2 + 1 = 5` |
+| `backend_l2` | `EXPORT_WORKERS + 1`. Потоки выгрузки плюс основной процесс | `2 + 1 = 3` |
+| `files` | `CLUSTER_COUNT`. Воркеры файлового сервиса | `2` |
+
+Указывайте целые положительные значения. Пул выгрузки ограничен 8 потоками. `RTC_WORKERS` также определяет число публикуемых портов WebRTC, начиная с `RTC_PORT`.
+
+PostgreSQL по умолчанию получает лимит **4 CPU** в dev и production. Для переопределения задайте `postgres.cpus` положительным числом в `configs.json`. При полном dev-запуске скрипт применяет лимит и к существующему контейнеру PostgreSQL.
+
 При первом запуске `nginx-dev/certs/gen_dev_certs.sh` создаёт локальный центр сертификации и HTTPS-сертификат. Установите `nginx-dev/certs/ca/rootCA.crt` доверенным в браузере (инструкция — [nginx-dev/certs/README.md](nginx-dev/certs/README.md)) и откройте https://localhost.
 
 Имена Docker-контейнеров начинаются с `flow-ra_`, например `flow-ra_backend_l1` и `flow-ra_nginx-dev`. В сети Docker сервисы доступны по привычным адресам, поэтому существующие `configs.json` и сертификаты подходят и после обновления.
@@ -99,20 +117,24 @@ E2E-тесты: `./run_pw.sh` (Playwright в контейнере, см. [playwr
 
 ## Запуск на сервере
 
-Production-сценарий `run_docker_prod.sh` запускает только backend_l1, backend_l2, files, PostgreSQL и Redis. Nginx, тестовый LDAP и Mailpit не создаются; frontend собирается через `vite build` с `NODE_ENV=production` и публикуется как статические файлы, без frontend-контейнера.
+`run_docker_prod.sh` запускает пять сервисов в Docker: `backend_l1`, `backend_l2`, `files`, PostgreSQL и Redis. Скрипт собирает фронтенд и публикует статические файлы в `frontend.docroot`. Установленный на сервере Nginx отдаёт эти файлы, принимает HTTPS и проксирует запросы к приложению.
+
+### Пример настройки Nginx в HestiaCP
+
+В репозитории есть два примера для HestiaCP с Nginx в режиме прокси: [HTTP-шаблон](nginx/flow-ra.tpl) и [HTTPS-шаблон](nginx/flow-ra.stpl). HestiaCP подставляет в них адрес домена, каталог сайта и пути к сертификату. [Шаблоны HestiaCP](https://hestiacp.com/docs/server-administration/web-templates)
 
 1. Создайте домен в HestiaCP под тем же пользователем, который будет запускать сценарий. В `configs.json` заполните `frontend.docroot`: `/home/<user>/web/<domain>/public_html`.
-2. Установите шаблоны HestiaCP:
+2. Скопируйте шаблоны в каталог Nginx Proxy в HestiaCP.
 
    ```bash
    sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
    sudo install -m 644 nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl
    ```
 
-   Выберите для домена proxy-шаблон `flow-ra` и включите SSL/Let's Encrypt. Шаблон отдаёт `public_html`, перенаправляет HTTP на HTTPS и проксирует API на `127.0.0.1:7777`, файлы на `:7778`, выгрузки на `:7779`. Если меняете эти порты в `configs.json`, измените их и в обоих шаблонах до установки.
+   Выберите для домена proxy-шаблон `flow-ra` и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. Шаблон `.tpl` перенаправляет HTTP на HTTPS и оставляет доступ к проверке Let’s Encrypt. Шаблон `.stpl` отдаёт `public_html` и проксирует API на `127.0.0.1:7777`, файлы на `127.0.0.1:7778`, выгрузки на `127.0.0.1:7779`. Если изменили эти порты в `configs.json`, обновите соответствующие адреса в `.stpl`. [Настройка домена в HestiaCP](https://hestiacp.com/docs/user-guide/web-domains)
 3. В `configs.json` задайте `ANNOUNCED_IP` (публичный IP или домен), пару `VAPID_*`, `HOST_NAME` и настоящий SMTP в `EMAIL_*`. Для обоих паролей в блоке `postgres` требуется не менее 12 символов. Для `appPassword` используйте пароль без одинарной кавычки. Для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-`. Подходящее значение можно получить командой `openssl rand -hex 32`.
 4. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов. Сценарий сам не переключает ветку и не выполняет `git pull`. Запустите от пользователя HestiaCP с доступом к Docker: `./run_docker_prod.sh`.
-5. Откройте в межсетевом экране только `RTC_PORT`…`RTC_PORT+RTC_WORKERS-1` по UDP и TCP. PostgreSQL, Redis и файловый сервис доступны только во внутренней Docker-сети; HTTP-порты backend опубликованы только на `127.0.0.1`.
+5. Для сайта откройте порты HTTP и HTTPS. Для звонков откройте диапазон `RTC_PORT`…`RTC_PORT+RTC_WORKERS-1` по UDP и TCP. HTTP-порты backend опубликованы на `127.0.0.1`, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.
 
 При переходе со старой установки перенесите действующие значения `POSTGRES_PASSWORD`, `PG_USER`, `PG_PWD` и `PG_DB` из локального `env.list` в поля `adminPassword`, `appUser`, `appPassword` и `database` блока `postgres`. Перенесите `REDIS_PASSWORD` в `redis.password`. Пока соответствующий блок отсутствует, скрипты поддерживают прежнюю настройку. Пустое поле в новом блоке требует заполнения.
 

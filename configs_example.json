@@ -7,6 +7,7 @@
     "onlyChangeBranch":0,
     "restartOneProject":0,
     "postgres":{
+        "cpus":4,
         "adminPassword":"",
         "appUser":"flow_ra",
         "appPassword":"",
@@ -39,16 +40,16 @@
             "backend_l1":{
                 "run":1,
                 "debugPort":9330,
-                "debugPortCount":12,
+                "debugPortCount":6,
                 "env": {
                     "FILES_SERVER":"http://files:3778",
                     "REDISHOST":"d-redis",
                     "APPLICATION_ENV":"dev",
                     "SERVER_IP":"0.0.0.0",
-                    "FILES_CLUSTER_COUNT":8,
+                    "FILES_CLUSTER_COUNT":2,
                     "ANNOUNCED_IP":"192.168.1.10",
                     "RTC_PORT":44444,
-                    "RTC_WORKERS":4,
+                    "RTC_WORKERS":2,
                     "VAPID_PUBLIC_KEY":"your_public_key",
                     "VAPID_PRIVATE_KEY":"your_private_key",
                     "VAPID_SUBJECT":"mailto:your-email@example.com",
@@ -97,10 +98,10 @@
             "files":{
                 "run":1,
                 "debugPort":9490,
-                "debugPortCount":2,
+                "debugPortCount":3,
                 "pathFilesMount":"/home/ra/Документы/видеочат/files",
                 "env": {
-                    "CLUSTER_COUNT":1,
+                    "CLUSTER_COUNT":2,
                     "HTTP_BIND_IP":"0.0.0.0",
                     "PATH_FILES_SERVER":"/data/files",
                     "USER_FILES_TTL_DAYS":30

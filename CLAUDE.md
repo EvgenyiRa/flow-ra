@@ -6,18 +6,19 @@ CRLF files (Edit keeps CRLF; verify `grep -c $'\r$' f` == `wc -l`): backend_l1/*
 
 ## Topology
 SPA: React17 (ReactDOM.render+StrictMode), react-router-dom5 HashRouter, Vite, zustand4, react-bootstrap1/Bootstrap4, mediasoup-client3, jQuery plugins.
-nginx(443): /api(ws) /auth → backend_l1:7777 (main); /files → :7778; /export/get → :7779 (export); / → frontend:3000.
-backend_l1 = gateway: ws server for browsers AND l2; redis(d-redis); web push (pwaPush.js). index.js cluster: slot 0 main (ws+calls+/auth :7777); slot 1 media (services/media.js: mediasoup3 SFU, RTC_WORKERS(4), WebRtcServer udp+tcp RTC_PORT+i, ANNOUNCED_IP); slots 2.. files (FILES_CLUSTER_COUNT(8), :7778); last slot export (1 proc, :7779); primary: patchModules.js (web-push), restart w/ backoff.
+Dev Nginx(443): /api(ws) /auth → backend_l1:7777; /files → :7778; /export/get → :7779; / → frontend:3000.
+backend_l1 gateway: ws (browsers+l2), redis, web push. index.js slots: 0 main (ws/calls/auth :7777), 1 media (mediasoup3), 2.. files (:7778), last export (:7779). Primary patches modules + restarts workers w/ backoff.
 - services/apiRelay.js: abstract Unix socket `\0${L1_RELAY_NAME}-<role>`, [u32 len][msgpack]; serve(role,trees[],{onPeerClose}), connect(role)→{api,call,notify,onClose}; call→false if peer down/120s. main serves webSocket.relayApi+api (files → l2); media serves mediaApi.
-backend_l2 = microservice, ws CLIENT of l1 (services/webSocketClient.js); exposes api/**/*.js; PostgreSQL16 (d-pg, host port 5435); shares redis.
-configs.json postgres.{adminPassword,appUser,appPassword,database}, prod redis.password. scripts/database-env.sh emits allowlisted credentials for postgres/client/redis; backend_l2 + Playwright receive only app PG credentials. Legacy env.list fallback per missing block. Existing PG roles require SQL password rotation.
-files = storage (express :3778, PATH_FILES_SERVER); primary: patchModules.js (exceljs) + cleanupUserFiles.js (hourly, USER_FILES_TTL_DAYS=30, 0=off; msgs stay → 404).
-Node 26 (`node:26-trixie`, glibc≥2.38 for mediasoup-worker); mediasoup 3.32.x; `allowScripts` keeps mediasoup postinstall (npm 12).
-run_docker_dev.sh: update current project checkout via origin before Docker; config-only dir → ~/nodejs/flow-ra (clone: REPO_URL or public GitHub HTTPS). configs.json `projects.N.<svc>.env`; ports fixed at create. Fresh PG: 01_add_user_db.sh→02_createtable.sql (one DO $$; EXECUTE quotes doubled); existing DB: manual idempotent 03_*.sql as PG_USER.
-Prod run_docker_prod.sh: no nginx/ldap/mailpit/frontend container; clean branch/no pull; npm ci/NODE_ENV=production images, Vite→frontend.docroot; flow-ra-prod-* net172.20.0.0/24, PG/Redis recreated (volumes kept), REDIS_PASSWORD→l1/l2 redis.password, PG HBA only l2; l1 HTTP 127.0.0.1:7777-7779, RTC public. Hestia flow-ra.{tpl,stpl}: %docroot%, HTTP→HTTPS.
-Docker names: dev flow-ra_<service>, prod flow-ra_prod-<service>, VS Code flow-ra_devcontainer-${devcontainerId}. Old names remain network aliases; dev adopts old nw-r-chat containers, prod replaces labeled predecessors using existing volumes. Network nw-r-chat 172.18.0.x: .9 d-ldap,.10 d-mailpit,.11 playwright,.12 nginx-dev.
-d-ldap(Samba AD,SYS_ADMIN,TLS): ldap{run,forBackendL2}+LDAP_RUN=1→LDAP_*/LDAP_TEST_*; d-mailpit:1025/UI8025(forBackendL2→EMAIL_*); "email sent"=isEmailSent accepted.length>0.
-Code AGPL-3.0-only + commercial → CLA (CONTRIBUTING.md). Book/translation/author’s figures CC BY 4.0, third-party excerpts excluded. README.md = public docs.
+backend_l2: ws client of l1 (services/webSocketClient.js), api/**/*.js, PG16 (d-pg, host :5435), shared Redis.
+configs.json postgres.{adminPassword,appUser,appPassword,database,cpus=4}, prod redis.password. scripts/database-env.sh → postgres/client/redis env, legacy env.list if block missing. PG password rotation via SQL.
+files: Express :3778, PATH_FILES_SERVER. Primary patches exceljs + hourly cleanupUserFiles.js (USER_FILES_TTL_DAYS=30, 0 off; msgs stay → 404).
+Dev/prod: scripts/docker-service-resources.jq → worker env + --cpus. l1 FILES_CLUSTER_COUNT(2)+RTC_WORKERS(2)+1, l2 EXPORT_WORKERS(2)+1 (max 8 threads), files CLUSTER_COUNT(2).
+Node 26 (`node:26-trixie`, glibc≥2.38), mediasoup 3.32.x (npm 12 `allowScripts` for postinstall).
+Dev: origin pull, config-only → ~/nodejs/flow-ra (REPO_URL). Ports fixed on create. PG init 01→02; existing DB manual 03_*.sql as PG_USER.
+Prod clean/no pull: Vite→docroot, host Nginx (Hestia nginx/*tpl). Net 172.20.0.0/24; l1 HTTP loopback, RTC public, PG l2-only. PG/Redis vols kept.
+Names flow-ra_<service>, flow-ra_prod-<service>, flow-ra_devcontainer-${devcontainerId}; old names kept as aliases. Dev adopts legacy containers, prod replaces labeled predecessors. nw-r-chat 172.18.0.x: .9 LDAP,.10 Mailpit,.11 Playwright,.12 nginx-dev.
+LDAP (Samba AD,SYS_ADMIN,TLS): ldap{run,forBackendL2}+LDAP_RUN=1→LDAP_*/LDAP_TEST_*. Mailpit :1025/UI8025, forBackendL2→EMAIL_*; isEmailSent=accepted.length>0.
+AGPL-3.0-only + commercial (CONTRIBUTING.md). Book/translations/original figures CC BY 4.0.
 
 ## RPC (critical)
 - l2 method key = path under backend_l2/api minus .js, dotted (api/chat/getRoomKey.js → `chat.getRoomKey`); module.exports=async(...params,authKey). Dev hot-reload re-requires ONLY the changed api file (configs/services/forApi cached) → new config key undefined until l2 restart → api code must default it.

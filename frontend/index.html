@@ -510,6 +510,7 @@
             <li><a href="#docs-ldap">LDAP / Active Directory</a></li>
             <li><a href="#docs-legal">Юридическое замечание</a></li>
             <li><a href="#docs-license">Лицензия</a></li>
+            <li><a href="#docs-windows-wsl">Windows 11 и WSL 2</a></li>
           </ul>
 
           <h2 id="docs-features">Возможности</h2>
@@ -563,7 +564,7 @@
           <p>В любом случае главная защита — доверие к тому, кто держит сервер. Лучше всего, если это вы сами.</p>
 
           <h2 id="docs-architecture">Архитектура</h2>
-          <pre aria-label="Схема компонентов Flow-ra"><code>браузер (React SPA, PWA)
+          <pre aria-label="Схема локальной разработки Flow-ra"><code>браузер (React SPA, PWA)
    │ HTTPS / WebSocket
 nginx :443 ── /api, /auth ──► backend_l1  шлюз: WebSocket для браузеров и backend_l2, звонки, web push
            ├─ /files ──────► backend_l1  отдельные процессы для загрузки и выдачи файлов
@@ -581,7 +582,7 @@ files       файловое хранилище (express)</code></pre>
                 <tr><td><code>backend_l1/</code></td><td>шлюз: ws, звонки и комнаты, mediasoup, web push, загрузка файлов</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), SQL-схема (<code>sql/postgres</code>), работа с PostgreSQL и почтой</td></tr>
                 <tr><td><code>files/</code></td><td>сервер файлов, очистка старых вложений</td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурации nginx для разработки и для сервера</td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx для HestiaCP</td></tr>
                 <tr><td><code>playwright/</code></td><td>E2E-тесты</td></tr>
               </tbody>
             </table>
@@ -605,6 +606,15 @@ install -m 600 configs_example.json configs.json
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — ключи для push-уведомлений (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — письма (коды входа) попадут в локальный Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
           </ul>
+          <h3 id="docs-cpu">Лимиты CPU и число воркеров</h3>
+          <p>В режиме разработки и в production лимиты CPU рассчитываются по числу воркеров. Чтобы их изменить, задайте поля в <code>env</code> соответствующего сервиса внутри массива <code>projects</code> в <code>configs.json</code>. Изменения применяются при пересоздании контейнера.</p>
+          <ul>
+            <li><code>backend_l1</code> получает <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code> CPU для воркеров файлов, воркеров звонков и процесса WebSocket. По умолчанию <code>2 + 2 + 1 = 5</code>.</li>
+            <li><code>backend_l2</code> получает <code>EXPORT_WORKERS + 1</code> CPU для потоков выгрузки и основного процесса. По умолчанию <code>2 + 1 = 3</code>.</li>
+            <li><code>files</code> получает <code>CLUSTER_COUNT</code> CPU по числу воркеров файлового сервиса. По умолчанию <code>2</code>.</li>
+          </ul>
+          <p>Указывайте целые положительные значения. Пул выгрузки ограничен 8 потоками. <code>RTC_WORKERS</code> также определяет число публикуемых портов WebRTC, начиная с <code>RTC_PORT</code>.</p>
+          <p>PostgreSQL по умолчанию получает лимит 4 CPU в dev и production. Для переопределения задайте <code>postgres.cpus</code> положительным числом в <code>configs.json</code>. При полном dev-запуске скрипт применяет лимит и к существующему контейнеру PostgreSQL.</p>
           <p>
             При первом запуске <code>nginx-dev/certs/gen_dev_certs.sh</code> создаёт локальный центр сертификации и HTTPS-сертификат.
             Установите <code>nginx-dev/certs/ca/rootCA.crt</code> доверенным в браузере
@@ -617,9 +627,16 @@ install -m 600 configs_example.json configs.json
           <p>E2E-тесты: <code>./run_pw.sh</code> (Playwright в контейнере, см. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="docs-production">Запуск на сервере</h2>
+          <p><code>run_docker_prod.sh</code> запускает в Docker <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL и Redis. Фронтенд публикуется как статические файлы. Установленный на сервере Nginx отдаёт их, принимает HTTPS и проксирует запросы к приложению.</p>
+          <h3>Пример настройки Nginx в HestiaCP</h3>
+          <ol>
+            <li>Создайте домен в HestiaCP. В <code>configs.json</code> задайте <code>frontend.docroot</code> равным каталогу сайта <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>Скопируйте примеры <code>nginx/flow-ra.tpl</code> (HTTP) и <code>nginx/flow-ra.stpl</code> (HTTPS) в <code>/usr/local/hestia/data/templates/web/nginx/</code>. Примеры рассчитаны на Nginx в режиме прокси. <a href="https://hestiacp.com/docs/server-administration/web-templates">Шаблоны HestiaCP</a></li>
+            <li>Выберите для домена proxy-шаблон <code>flow-ra</code> и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. <a href="https://hestiacp.com/docs/user-guide/web-domains">Настройка домена в HestiaCP</a></li>
+          </ol>
+          <p>В примере HTTPS-шаблон проксирует API на <code>127.0.0.1:7777</code>, файлы на <code>127.0.0.1:7778</code> и выгрузки на <code>127.0.0.1:7779</code>. Если изменили порты в <code>configs.json</code>, обновите адреса в <code>flow-ra.stpl</code>. Запускайте <code>./run_docker_prod.sh</code> от пользователя HestiaCP, которому принадлежит домен и доступен Docker. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">Полная инструкция в README</a></p>
           <ul>
             <li>Для production укажите <code>redis.password</code> в <code>configs.json</code>.</li>
-            <li><strong>HTTPS:</strong> положите сертификат и ключ своего домена в <code>nginx/certs/selfsigned.crt</code> и <code>nginx/certs/selfsigned.key</code> (имена оставлены ради конфига) и укажите домен в <code>server_name</code> в <code>nginx/*.conf</code>. Ключи в git не хранятся.</li>
             <li><strong>Звонки:</strong> <code>ANNOUNCED_IP</code> — публичный IP сервера. Откройте в файрволе порты <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> по UDP и TCP.</li>
             <li><strong>Почта:</strong> реальный SMTP в переменных <code>EMAIL_*</code> backend_l2.</li>
             <li><strong>Администратор:</strong> сразу задайте <code>admin</code> свой email и смените пароль (см. выше).</li>
@@ -677,6 +694,62 @@ install -m 600 configs_example.json configs.json
           <p><strong>Коммерческая лицензия.</strong> Компаниям, которым условия AGPL не подходят (закрытые доработки, встраивание в собственный продукт), доступна коммерческая лицензия. Напишите автору через Issues репозитория.</p>
           <p>Авторский текст книги Евгения Рассадникова, его переводы и авторские иллюстрации распространяются по <a href="/book.html#book-license">CC BY 4.0 с указанием автора</a>.</p>
           <p>Как предложить изменения — <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>. Как сообщить об уязвимости — <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
+          <h2 id="docs-windows-wsl">Подготовка Windows 11 для Flow-ra</h2>
+          <p>Эта инструкция готовит компьютер к локальному запуску Flow-ra. В Windows будет работать Docker Desktop, а в Ubuntu 26.04 LTS под WSL 2 вы будете выполнять команды Git и скрипты проекта. Для первоначальной настройки понадобятся права администратора Windows и доступ в интернет.</p>
+
+          <h3>1. Установите WSL 2 и Ubuntu 26.04 LTS</h3>
+          <p>В Windows откройте <strong>Диспетчер задач → Производительность → ЦП</strong>. Убедитесь, что указано «Виртуализация: включено». Если она отключена, включите аппаратную виртуализацию в UEFI/BIOS компьютера. В том же окне видно число логических процессоров. <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Системные требования Docker Desktop</a></p>
+          <p>При первой установке WSL откройте <strong>PowerShell от имени администратора</strong>, выполните команду и перезагрузите компьютер. Если WSL уже установлен, переходите сразу к обновлению.</p>
+          <pre><code>wsl --install --no-distribution</code></pre>
+          <p>После перезагрузки откройте <strong>PowerShell</strong> под своей обычной учётной записью Windows. Обновите WSL и проверьте список дистрибутивов. Для образа Ubuntu 26.04 требуется WSL версии 2.4.10 или новее. <a href="https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/">Установка Ubuntu в WSL</a></p>
+          <pre><code>wsl --update
+wsl --version
+wsl --list --online</code></pre>
+          <p>В столбце <code>NAME</code> найдите <code>Ubuntu-26.04</code>. Установите её следующей командой. Если эта Ubuntu уже установлена, откройте её командой <code>wsl -d Ubuntu-26.04</code>.</p>
+          <pre><code>wsl --install -d Ubuntu-26.04</code></pre>
+          <p>При первом открытии Ubuntu создайте пользователя Linux и задайте ему пароль. Он понадобится для команд с <code>sudo</code>. При вводе пароля символы на экране скрыты.</p>
+          <p>Откройте <strong>новую вкладку PowerShell</strong> и проверьте режим дистрибутива. В строке <code>Ubuntu-26.04</code> в столбце <code>VERSION</code> должно быть <code>2</code>. Если там <code>1</code>, закройте сеанс Ubuntu и выполните <code>wsl --set-version Ubuntu-26.04 2</code> в PowerShell. <a href="https://learn.microsoft.com/ru-ru/windows/wsl/basic-commands">Команды WSL</a></p>
+          <pre><code>wsl --list --verbose</code></pre>
+
+          <h3>2. Подключите Docker Desktop к Ubuntu</h3>
+          <ol>
+            <li>Скачайте <strong>Docker Desktop for Windows</strong> для своего процессора. Для обычного ПК с Intel или AMD выберите <strong>x86_64</strong>. Установите Docker Desktop и запустите его из меню «Пуск». <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Скачать Docker Desktop</a></li>
+            <li>В <strong>Settings → General</strong> выберите <strong>Use the WSL 2 based engine</strong>, если настройка доступна.</li>
+            <li>В <strong>Settings → Resources → WSL Integration</strong> включите <strong>Ubuntu-26.04</strong> и нажмите <strong>Apply</strong> или <strong>Apply &amp; restart</strong>. Если раздел интеграции отсутствует, проверьте режим Linux-контейнеров в меню значка Docker возле часов. <a href="https://docs.docker.com/desktop/features/wsl/">Интеграция Docker Desktop с WSL</a></li>
+          </ol>
+          <p>Дождитесь запуска движка. Откройте <strong>Ubuntu</strong> из PowerShell. Эта же команда пригодится при следующем входе.</p>
+          <pre><code>wsl -d Ubuntu-26.04 --cd ~</code></pre>
+          <p>Дальнейшие команды выполняйте <strong>в Ubuntu</strong> от созданного пользователя. Проверьте Docker без <code>sudo</code>.</p>
+          <pre><code>docker info --format 'Тип контейнеров: {{.OSType}}, доступно процессоров: {{.NCPU}}'
+docker run --rm hello-world</code></pre>
+          <p>Ожидается тип <code>linux</code> и сообщение <code>Hello from Docker!</code>. Если команда <code>docker</code> не найдена или клиент не может подключиться к серверу, проверьте, что Docker Desktop запущен и интеграция включена именно для <code>Ubuntu-26.04</code>, затем заново откройте Ubuntu. Команду <code>docker</code> в этой схеме предоставляет Docker Desktop.</p>
+          <p>По умолчанию dev-контейнеры <code>backend_l1</code>, <code>backend_l2</code> и <code>files</code> получают лимиты 5, 3 и 2 CPU соответственно. Они рассчитываются по числу воркеров из <code>configs.json</code>. <a href="#docs-cpu">Лимиты CPU и число воркеров</a></p>
+          <p>Для PostgreSQL лимит по умолчанию составляет 4 CPU. Его можно изменить в поле <code>postgres.cpus</code> в <code>configs.json</code>. Для <code>frontend</code> лимит 4 CPU задан в <code>run_docker_dev.sh</code>.</p>
+          <p>Если Docker видит меньше 5 CPU, сравните это число с показанием в Диспетчере задач и проверьте параметр <strong>Processors</strong> в настройках WSL. Подберите лимиты так, чтобы каждый контейнер укладывался в число доступных Docker CPU. <a href="https://learn.microsoft.com/ru-ru/windows/wsl/wsl-config">Настройки ресурсов WSL</a></p>
+
+          <h3>3. Установите Git и утилиты проекта</h3>
+          <p>В <strong>Ubuntu</strong> установите Git для скачивания и обновления репозитория, <code>jq</code> для чтения конфигурации и OpenSSL для создания локальных HTTPS-сертификатов.</p>
+          <pre><code>sudo apt update
+sudo apt install -y git jq openssl ca-certificates
+git --version
+jq --version
+openssl version</code></pre>
+          <p>Проверьте доступ к публичному репозиторию. Команда запрашивает идентификатор последнего коммита. В ответ должна появиться строка с хешем и словом <code>HEAD</code>. Для чтения по HTTPS учётная запись GitHub и SSH-ключ не требуются.</p>
+          <pre><code>git ls-remote --exit-code https://github.com/EvgenyiRa/flow-ra.git HEAD</code></pre>
+
+          <h3>4. Подключитесь к Ubuntu из VS Code (необязательно)</h3>
+          <p>Установите Visual Studio Code в Windows и добавьте в редактор официальное расширение <strong>WSL</strong> от Microsoft. <a href="https://code.visualstudio.com/download">Скачать Visual Studio Code</a> · <a href="https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl">Расширение WSL</a></p>
+          <p>В VS Code нажмите <strong>F1</strong>, выберите <strong>WSL: Connect to WSL using Distro</strong> и укажите <strong>Ubuntu-26.04</strong>. Проверьте, что в левом нижнем углу окна появилось <strong>WSL: Ubuntu-26.04</strong>.</p>
+          <p>Теперь встроенный терминал, Git и скрипты работают непосредственно в Ubuntu 26.04 LTS. Следующие команды можно выполнить в терминале VS Code, а после клонирования открыть папку <code>~/nodejs/flow-ra</code> через <strong>File → Open Folder</strong> в этом же окне. <a href="https://code.visualstudio.com/docs/remote/wsl">Работа с WSL в Visual Studio Code</a></p>
+
+          <h3>5. Подготовьте каталоги и перейдите к установке</h3>
+          <p>В каталоге <code>~/flow-ra-data/files</code> файловый сервер Flow-ra будет хранить вложения из чатов. Каталог <code>~/nodejs</code> нужен для исходного кода проекта, который будет скачан в <code>~/nodejs/flow-ra</code>.</p>
+          <p>Создайте оба каталога в домашней папке <strong>Ubuntu</strong>. При работе через WSL здесь быстрее выполняются операции с большим количеством файлов. <a href="https://learn.microsoft.com/ru-ru/windows/wsl/filesystems">Работа с файлами в WSL</a></p>
+          <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
+realpath "$HOME/flow-ra-data/files"</code></pre>
+          <p>Сохраните абсолютный путь к каталогу вложений, который выведет <code>realpath</code>. Позже при заполнении <code>configs.json</code> укажите его в поле <code>pathFilesMount</code> сервиса <code>files</code>. Например, для пользователя <code>ivan</code> это будет <code>/home/ivan/flow-ra-data/files</code>.</p>
+          <p>Репозиторий появится в <code>~/nodejs/flow-ra</code>. Выполните <code>git clone</code> и следующие команды в этой же Ubuntu. <a href="#docs-development">Быстрый старт (разработка)</a></p>
+
           <a class="public-top-link" href="#root">Вернуться к форме входа ↑</a>
           </article>
 
@@ -697,6 +770,7 @@ install -m 600 configs_example.json configs.json
             <li><a href="#en-docs-ldap">LDAP / Active Directory</a></li>
             <li><a href="#en-docs-legal">Legal notice</a></li>
             <li><a href="#en-docs-license">License</a></li>
+            <li><a href="#en-docs-windows-wsl">Windows 11 and WSL 2</a></li>
           </ul>
 
           <h2 id="en-docs-features">Features</h2>
@@ -750,7 +824,7 @@ install -m 600 configs_example.json configs.json
           <p>In either case, the main protection is trusting whoever runs the server. Ideally, that person is you.</p>
 
           <h2 id="en-docs-architecture">Architecture</h2>
-          <pre aria-label="Flow-ra component diagram"><code>browser (React SPA, PWA)
+          <pre aria-label="Flow-ra local development diagram"><code>browser (React SPA, PWA)
    │ HTTPS / WebSocket
 nginx :443 ── /api, /auth ──► backend_l1  gateway: WebSocket for browsers and backend_l2, calls, web push
            ├─ /files ──────► backend_l1  separate file upload and download processes
@@ -768,7 +842,7 @@ files       file storage (Express)</code></pre>
                 <tr><td><code>backend_l1/</code></td><td>gateway: WebSocket, calls and rooms, mediasoup, web push, file uploads</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), SQL schema (<code>sql/postgres</code>), PostgreSQL and email integration</td></tr>
                 <tr><td><code>files/</code></td><td>file server and cleanup of old attachments</td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>nginx configurations for development and production servers</td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>Nginx container configuration for development and example Nginx templates for HestiaCP</td></tr>
                 <tr><td><code>playwright/</code></td><td>end-to-end tests</td></tr>
               </tbody>
             </table>
@@ -792,6 +866,15 @@ install -m 600 configs_example.json configs.json
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — push notification keys (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — email messages (sign-in codes) go to local Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
           </ul>
+          <h3 id="en-docs-cpu">CPU limits and worker counts</h3>
+          <p>Development and production both calculate CPU limits from worker counts. To change the limits, set the fields under the relevant service’s <code>env</code> in the <code>projects</code> array in <code>configs.json</code>. Changes take effect when the container is recreated.</p>
+          <ul>
+            <li><code>backend_l1</code> gets <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code> CPUs for file workers, call workers, and the WebSocket process. The default is <code>2 + 2 + 1 = 5</code>.</li>
+            <li><code>backend_l2</code> gets <code>EXPORT_WORKERS + 1</code> CPUs for export threads and the main process. The default is <code>2 + 1 = 3</code>.</li>
+            <li><code>files</code> gets <code>CLUSTER_COUNT</code> CPUs, one per file service worker. The default is <code>2</code>.</li>
+          </ul>
+          <p>Use positive integers. The export pool is capped at 8 threads. <code>RTC_WORKERS</code> also determines how many WebRTC ports are published, starting at <code>RTC_PORT</code>.</p>
+          <p>PostgreSQL has a default limit of 4 CPUs in both development and production. To override it, set <code>postgres.cpus</code> to a positive number in <code>configs.json</code>. A full development launch also applies the limit to an existing PostgreSQL container.</p>
           <p>
             On the first launch, <code>nginx-dev/certs/gen_dev_certs.sh</code> creates a local certificate authority and an HTTPS certificate.
             Add <code>nginx-dev/certs/ca/rootCA.crt</code> as a trusted certificate in your browser
@@ -804,9 +887,16 @@ install -m 600 configs_example.json configs.json
           <p>End-to-end tests: <code>./run_pw.sh</code> (Playwright in a container; see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="en-docs-production">Server deployment</h2>
+          <p><code>run_docker_prod.sh</code> runs <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL, and Redis in Docker. It publishes the frontend as static files. The Nginx installation on the host serves these files, handles HTTPS, and proxies requests to the application.</p>
+          <h3>Example Nginx setup in HestiaCP</h3>
+          <ol>
+            <li>Create a domain in HestiaCP and set <code>frontend.docroot</code> in <code>configs.json</code> to the site’s directory, <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>Copy the example templates <code>nginx/flow-ra.tpl</code> (HTTP) and <code>nginx/flow-ra.stpl</code> (HTTPS) to <code>/usr/local/hestia/data/templates/web/nginx/</code>. These templates are for Nginx in proxy mode. <a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP web templates</a></li>
+            <li>Select the <code>flow-ra</code> proxy template for the domain and enable HTTPS in HestiaCP. You can obtain a certificate through Let's Encrypt. <a href="https://hestiacp.com/docs/user-guide/web-domains">Configure a domain in HestiaCP</a></li>
+          </ol>
+          <p>The example HTTPS template proxies API requests to <code>127.0.0.1:7777</code>, files to <code>127.0.0.1:7778</code>, and exports to <code>127.0.0.1:7779</code>. If you change these ports in <code>configs.json</code>, update the addresses in <code>flow-ra.stpl</code>. Run <code>./run_docker_prod.sh</code> as the HestiaCP user who owns the domain and has Docker access. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">Full deployment guide in the README (Russian)</a></p>
           <ul>
             <li>For production, set <code>redis.password</code> in <code>configs.json</code>.</li>
-            <li><strong>HTTPS:</strong> place your domain certificate and key at <code>nginx/certs/selfsigned.crt</code> and <code>nginx/certs/selfsigned.key</code> (the names are retained for the configuration) and set the domain in <code>server_name</code> in <code>nginx/*.conf</code>. Do not store keys in git.</li>
             <li><strong>Calls:</strong> set <code>ANNOUNCED_IP</code> to the server's public IP address. Open ports <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> for UDP and TCP in the firewall.</li>
             <li><strong>Email:</strong> configure a real SMTP server in the backend_l2 <code>EMAIL_*</code> variables.</li>
             <li><strong>Administrator:</strong> immediately set your own email address for <code>admin</code> and change the password (see above).</li>
@@ -864,6 +954,62 @@ install -m 600 configs_example.json configs.json
           <p><strong>Commercial license.</strong> A commercial license is available to companies for which AGPL is unsuitable (proprietary modifications or integration into a proprietary product). Contact the author through the repository's Issues.</p>
           <p>Evgeny Rassadnikov’s original book text, its translations, and his illustrations are available under <a href="/book-en.html#book-license">CC BY 4.0 with attribution</a>.</p>
           <p>To propose changes, see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>. To report a vulnerability, see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
+          <h2 id="en-docs-windows-wsl">Prepare Windows 11 for Flow-ra</h2>
+          <p>This guide prepares your computer to run Flow-ra locally. Docker Desktop runs on Windows, and you’ll run Git commands and project scripts in Ubuntu 26.04 LTS under WSL 2. Initial setup requires Windows administrator access and an internet connection.</p>
+
+          <h3>1. Install WSL 2 and Ubuntu 26.04 LTS</h3>
+          <p>In Windows, open <strong>Task Manager → Performance → CPU</strong> and check that virtualization is enabled. If it’s disabled, enable hardware virtualization in your computer’s UEFI or BIOS. Task Manager also shows the number of logical processors. <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Docker Desktop system requirements</a></p>
+          <p>If you’re installing WSL for the first time, open <strong>PowerShell as administrator</strong>, run the command below, and restart your computer. If WSL is already installed, go straight to the update.</p>
+          <pre><code>wsl --install --no-distribution</code></pre>
+          <p>After restarting, open <strong>PowerShell</strong> under your regular Windows account. Update WSL and check the list of available distributions. The Ubuntu 26.04 image requires WSL 2.4.10 or later. <a href="https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/">Install Ubuntu on WSL</a></p>
+          <pre><code>wsl --update
+wsl --version
+wsl --list --online</code></pre>
+          <p>Find <code>Ubuntu-26.04</code> in the <code>NAME</code> column and install it with the following command. If it’s already installed, open it with <code>wsl -d Ubuntu-26.04</code>.</p>
+          <pre><code>wsl --install -d Ubuntu-26.04</code></pre>
+          <p>When you first open Ubuntu, create a Linux user and choose a password. You’ll use this password for <code>sudo</code> commands. The terminal hides the characters as you type them.</p>
+          <p>Open a <strong>new PowerShell tab</strong> and check the distribution’s WSL mode. The <code>VERSION</code> column should show <code>2</code> for <code>Ubuntu-26.04</code>. If it shows <code>1</code>, close the Ubuntu session and run <code>wsl --set-version Ubuntu-26.04 2</code> in PowerShell. <a href="https://learn.microsoft.com/en-us/windows/wsl/basic-commands">WSL commands</a></p>
+          <pre><code>wsl --list --verbose</code></pre>
+
+          <h3>2. Connect Docker Desktop to Ubuntu</h3>
+          <ol>
+            <li>Download <strong>Docker Desktop for Windows</strong> for your processor. For a typical PC with an Intel or AMD processor, choose <strong>x86_64</strong>. Install Docker Desktop and open it from the Start menu. <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Download Docker Desktop</a></li>
+            <li>In <strong>Settings → General</strong>, select <strong>Use the WSL 2 based engine</strong> if the option is available.</li>
+            <li>In <strong>Settings → Resources → WSL Integration</strong>, enable <strong>Ubuntu-26.04</strong> and select <strong>Apply</strong> or <strong>Apply &amp; restart</strong>. If the integration section is missing, check that Docker is in Linux container mode using the Docker icon in the system tray. <a href="https://docs.docker.com/desktop/features/wsl/">Docker Desktop integration with WSL</a></li>
+          </ol>
+          <p>Wait for the engine to start. Open <strong>Ubuntu</strong> from PowerShell. You can use the same command whenever you want to open Ubuntu again.</p>
+          <pre><code>wsl -d Ubuntu-26.04 --cd ~</code></pre>
+          <p>Run the remaining commands <strong>in Ubuntu</strong> as the Linux user you created. Check Docker without <code>sudo</code>.</p>
+          <pre><code>docker info --format 'Container type: {{.OSType}}, available CPUs: {{.NCPU}}'
+docker run --rm hello-world</code></pre>
+          <p>You should see <code>linux</code> and the message <code>Hello from Docker!</code>. If the <code>docker</code> command is missing or the client can’t connect to the server, check that Docker Desktop is running and integration is enabled for <code>Ubuntu-26.04</code>, then reopen Ubuntu. Docker Desktop provides the <code>docker</code> command in this setup.</p>
+          <p>By default, the development CPU limits for <code>backend_l1</code>, <code>backend_l2</code>, and <code>files</code> are 5, 3, and 2, respectively. They are calculated from the worker counts in <code>configs.json</code>. <a href="#en-docs-cpu">CPU limits and worker counts</a></p>
+          <p>PostgreSQL has a default limit of 4 CPUs. You can change it with <code>postgres.cpus</code> in <code>configs.json</code>. The <code>run_docker_dev.sh</code> script sets a 4-CPU limit for <code>frontend</code>.</p>
+          <p>If Docker sees fewer than 5 CPUs, compare that number with the count in Task Manager and check <strong>Processors</strong> in your WSL settings. Set each container’s limit within the CPU count available to Docker. <a href="https://learn.microsoft.com/en-us/windows/wsl/wsl-config">WSL resource settings</a></p>
+
+          <h3>3. Install Git and the project utilities</h3>
+          <p>In <strong>Ubuntu</strong>, install Git to download and update the repository, <code>jq</code> to read the configuration, and OpenSSL to create local HTTPS certificates.</p>
+          <pre><code>sudo apt update
+sudo apt install -y git jq openssl ca-certificates
+git --version
+jq --version
+openssl version</code></pre>
+          <p>Check that you can reach the public repository. This command queries the latest commit and should return a line containing a commit hash and <code>HEAD</code>. You can read the repository over HTTPS without a GitHub account or an SSH key.</p>
+          <pre><code>git ls-remote --exit-code https://github.com/EvgenyiRa/flow-ra.git HEAD</code></pre>
+
+          <h3>4. Connect to Ubuntu from VS Code (optional)</h3>
+          <p>Install Visual Studio Code on Windows and add Microsoft’s official <strong>WSL</strong> extension in the editor. <a href="https://code.visualstudio.com/download">Download Visual Studio Code</a> · <a href="https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl">WSL extension</a></p>
+          <p>In VS Code, press <strong>F1</strong>, choose <strong>WSL: Connect to WSL using Distro</strong>, then select <strong>Ubuntu-26.04</strong>. Check that the lower-left corner of the window shows <strong>WSL: Ubuntu-26.04</strong>.</p>
+          <p>The integrated terminal, Git, and project scripts now run directly in Ubuntu 26.04 LTS. You can run the remaining commands in the VS Code terminal. After cloning, use <strong>File → Open Folder</strong> in the same window to open <code>~/nodejs/flow-ra</code>. <a href="https://code.visualstudio.com/docs/remote/wsl">Developing in WSL with Visual Studio Code</a></p>
+
+          <h3>5. Prepare the directories and continue to installation</h3>
+          <p>The Flow-ra file server will store chat attachments in <code>~/flow-ra-data/files</code>. The <code>~/nodejs</code> directory is for the project’s source code, which you’ll clone into <code>~/nodejs/flow-ra</code>.</p>
+          <p>Create both directories in your <strong>Ubuntu</strong> home directory. File operations involving many files are faster there when working in WSL. <a href="https://learn.microsoft.com/en-us/windows/wsl/filesystems">Work with files in WSL</a></p>
+          <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
+realpath "$HOME/flow-ra-data/files"</code></pre>
+          <p>Save the absolute path to the attachments directory printed by <code>realpath</code>. When you fill in <code>configs.json</code>, use it as the <code>pathFilesMount</code> value for the <code>files</code> service. For example, the path for the user <code>ivan</code> would be <code>/home/ivan/flow-ra-data/files</code>.</p>
+          <p>The repository will be cloned to <code>~/nodejs/flow-ra</code>. Run <code>git clone</code> and the subsequent commands in the same Ubuntu environment. <a href="#en-docs-development">Quick start (development)</a></p>
+
           <a class="public-top-link" href="#root">Back to the sign-in form ↑</a>
           </article>
           <article lang="zh" data-public-lang="zh" hidden>
@@ -882,6 +1028,7 @@ install -m 600 configs_example.json configs.json
             <li><a href="#zh-docs-ldap">LDAP / Active Directory</a></li>
             <li><a href="#zh-docs-legal">法律声明</a></li>
             <li><a href="#zh-docs-license">许可证</a></li>
+            <li><a href="#zh-docs-windows-wsl">Windows 11 和 WSL 2</a></li>
           </ul>
 
           <h2 id="zh-docs-features">功能</h2>
@@ -935,7 +1082,7 @@ install -m 600 configs_example.json configs.json
           <p>无论选择哪种方式，最主要的保护都是信任服务器管理者。最理想的情况是，这个人就是您自己。</p>
 
           <h2 id="zh-docs-architecture">架构</h2>
-          <pre aria-label="Flow-ra 组件示意图"><code>浏览器（React SPA、PWA）
+          <pre aria-label="Flow-ra 本地开发架构图"><code>浏览器（React SPA、PWA）
    │ HTTPS / WebSocket
 nginx :443 ── /api、/auth ──► backend_l1  网关：浏览器和 backend_l2 的 WebSocket、通话、Web 推送
            ├─ /files ──────► backend_l1  独立的文件上传和下载进程
@@ -953,7 +1100,7 @@ files       文件存储（Express）</code></pre>
                 <tr><td><code>backend_l1/</code></td><td>网关：WebSocket、通话和房间、mediasoup、Web 推送、文件上传</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API（<code>api/**</code>）、SQL 架构（<code>sql/postgres</code>）、PostgreSQL 和邮件集成</td></tr>
                 <tr><td><code>files/</code></td><td>文件服务器和旧附件清理</td></tr>
-                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发环境和生产服务器的 nginx 配置</td></tr>
+                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发用的 Nginx 容器配置和适用于 HestiaCP 的 Nginx 示例模板</td></tr>
                 <tr><td><code>playwright/</code></td><td>端到端测试</td></tr>
               </tbody>
             </table>
@@ -977,6 +1124,15 @@ install -m 600 configs_example.json configs.json
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code>——推送通知密钥（<code>npx web-push generate-vapid-keys</code>）；</li>
             <li><code>mailpit.run: 1</code>——邮件（登录验证码）将发送到本地 Mailpit：<a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>。</li>
           </ul>
+          <h3 id="zh-docs-cpu">CPU 限额与工作进程数</h3>
+          <p>开发环境和生产环境都按工作进程或线程的数量计算 CPU 限额。要调整限额，请在 <code>configs.json</code> 的 <code>projects</code> 数组中设置各服务的 <code>env</code> 字段。重新创建容器后，配置即生效。</p>
+          <ul>
+            <li><code>backend_l1</code> 的 CPU 限额为 <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code>，分别对应文件工作进程、通话工作进程和一个 WebSocket 进程。默认值为 <code>2 + 2 + 1 = 5</code>。</li>
+            <li><code>backend_l2</code> 的 CPU 限额为 <code>EXPORT_WORKERS + 1</code>，对应导出线程和一个主进程。默认值为 <code>2 + 1 = 3</code>。</li>
+            <li><code>files</code> 的 CPU 限额为 <code>CLUSTER_COUNT</code>，等于文件服务的工作进程数。默认值为 <code>2</code>。</li>
+          </ul>
+          <p>请使用正整数。导出线程池最多使用 8 个线程。<code>RTC_WORKERS</code> 还决定从 <code>RTC_PORT</code> 开始发布多少个 WebRTC 端口。</p>
+          <p>在开发环境和生产环境中，PostgreSQL 的默认 CPU 限额均为 4。要修改限额，请在 <code>configs.json</code> 中将 <code>postgres.cpus</code> 设为正数。完整启动开发环境时，脚本也会更新现有 PostgreSQL 容器的 CPU 限额。</p>
           <p>
             首次启动时，<code>nginx-dev/certs/gen_dev_certs.sh</code> 会创建本地证书颁发机构和 HTTPS 证书。
             请在浏览器中将 <code>nginx-dev/certs/ca/rootCA.crt</code> 添加为受信任证书
@@ -989,9 +1145,16 @@ install -m 600 configs_example.json configs.json
           <p>端到端测试：<code>./run_pw.sh</code>（在容器中运行 Playwright，参见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>）。</p>
 
           <h2 id="zh-docs-production">服务器部署</h2>
+          <p><code>run_docker_prod.sh</code> 在 Docker 中启动 <code>backend_l1</code>、<code>backend_l2</code>、<code>files</code>、PostgreSQL 和 Redis，并将前端发布为静态文件。服务器上已安装的 Nginx 提供这些静态文件、处理 HTTPS，并将请求转发给应用。</p>
+          <h3>在 HestiaCP 中配置 Nginx 的示例</h3>
+          <ol>
+            <li>在 HestiaCP 中创建站点。将 <code>configs.json</code> 中的 <code>frontend.docroot</code> 设为该站点的目录 <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>。</li>
+            <li>将两个示例模板 <code>nginx/flow-ra.tpl</code>（HTTP）和 <code>nginx/flow-ra.stpl</code>（HTTPS）复制到 <code>/usr/local/hestia/data/templates/web/nginx/</code>。这些模板适用于以代理模式运行的 Nginx。<a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP 站点模板</a></li>
+            <li>为该站点选择 <code>flow-ra</code> 代理模板，并在 HestiaCP 中启用 HTTPS。您可以通过 Let's Encrypt 申请证书。<a href="https://hestiacp.com/docs/user-guide/web-domains">在 HestiaCP 中配置站点</a></li>
+          </ol>
+          <p>HTTPS 示例模板将 API 请求转发到 <code>127.0.0.1:7777</code>，将文件请求转发到 <code>127.0.0.1:7778</code>，将导出请求转发到 <code>127.0.0.1:7779</code>。如果在 <code>configs.json</code> 中修改了这些端口，请同步更新 <code>flow-ra.stpl</code> 中的地址。请使用拥有该站点且可访问 Docker 的 HestiaCP 用户运行 <code>./run_docker_prod.sh</code>。<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">README 中的完整部署指南（俄语）</a></p>
           <ul>
             <li>在生产环境中，请在 <code>configs.json</code> 中设置 <code>redis.password</code>。</li>
-            <li><strong>HTTPS：</strong>将域名证书和密钥放入 <code>nginx/certs/selfsigned.crt</code> 和 <code>nginx/certs/selfsigned.key</code>（保留这些名称以匹配配置），并在 <code>nginx/*.conf</code> 的 <code>server_name</code> 中指定域名。不要将密钥存入 git。</li>
             <li><strong>通话：</strong>将 <code>ANNOUNCED_IP</code> 设置为服务器的公网 IP 地址。在防火墙中开放 <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> 端口的 UDP 和 TCP。</li>
             <li><strong>邮件：</strong>在 backend_l2 的 <code>EMAIL_*</code> 变量中配置实际使用的 SMTP 服务。</li>
             <li><strong>管理员：</strong>立即为 <code>admin</code> 设置您自己的邮箱地址并更改密码（见上文）。</li>
@@ -1049,6 +1212,62 @@ install -m 600 configs_example.json configs.json
           <p><strong>商业许可证。</strong>对于 AGPL 不适用的公司（闭源修改或集成到闭源产品中），可提供商业许可证。请通过仓库的 Issues 联系作者。</p>
           <p>叶夫根尼·拉萨德尼科夫的著作原文、译文及原创插图均采用<a href="/book-zh.html#book-license">知识共享署名 4.0 国际许可协议（CC BY 4.0）</a>。</p>
           <p>如何提交更改，请参阅 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>。如何报告漏洞，请参阅 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>。</p>
+          <h2 id="zh-docs-windows-wsl">在 Windows 11 上准备 Flow-ra 运行环境</h2>
+          <p>本指南将帮助您准备在本机运行 Flow-ra 所需的环境。Docker Desktop 在 Windows 中运行，Git 命令和项目脚本在 WSL 2 的 Ubuntu 26.04 LTS 中执行。初次设置需要 Windows 管理员权限和互联网连接。</p>
+
+          <h3>1. 安装 WSL 2 和 Ubuntu 26.04 LTS</h3>
+          <p>在 Windows 中打开<strong>任务管理器 → 性能 → CPU</strong>，确认虚拟化已启用。如果尚未启用，请在电脑的 UEFI 或 BIOS 中开启硬件虚拟化。任务管理器还会显示逻辑处理器数量。<a href="https://docs.docker.com/desktop/setup/install/windows-install/">Docker Desktop 系统要求</a></p>
+          <p>如果是首次安装 WSL，请<strong>以管理员身份打开 PowerShell</strong>，执行下面的命令，然后重启电脑。如果已经安装了 WSL，请直接进行更新。</p>
+          <pre><code>wsl --install --no-distribution</code></pre>
+          <p>重启后，用您的日常 Windows 账户打开 <strong>PowerShell</strong>。更新 WSL 并查看可用的发行版。Ubuntu 26.04 镜像需要 WSL 2.4.10 或更高版本。<a href="https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/">在 WSL 中安装 Ubuntu</a></p>
+          <pre><code>wsl --update
+wsl --version
+wsl --list --online</code></pre>
+          <p>在 <code>NAME</code> 列中找到 <code>Ubuntu-26.04</code>，然后执行下面的命令进行安装。如果已经安装，可用 <code>wsl -d Ubuntu-26.04</code> 打开。</p>
+          <pre><code>wsl --install -d Ubuntu-26.04</code></pre>
+          <p>首次打开 Ubuntu 时，请创建一个 Linux 用户并设置密码。执行 <code>sudo</code> 命令时会用到该密码。输入密码时，终端不会显示您键入的字符。</p>
+          <p>打开<strong>新的 PowerShell 标签页</strong>，检查发行版使用的 WSL 模式。<code>Ubuntu-26.04</code> 所在行的 <code>VERSION</code> 列应显示 <code>2</code>。如果显示 <code>1</code>，请关闭 Ubuntu 会话，然后在 PowerShell 中执行 <code>wsl --set-version Ubuntu-26.04 2</code>。<a href="https://learn.microsoft.com/zh-cn/windows/wsl/basic-commands">WSL 基本命令</a></p>
+          <pre><code>wsl --list --verbose</code></pre>
+
+          <h3>2. 将 Docker Desktop 与 Ubuntu 集成</h3>
+          <ol>
+            <li>根据电脑的处理器架构下载 <strong>Docker Desktop for Windows</strong>。一般配备 Intel 或 AMD 处理器的电脑请选择 <strong>x86_64</strong>。安装完成后，从“开始”菜单启动 Docker Desktop。<a href="https://docs.docker.com/desktop/setup/install/windows-install/">下载 Docker Desktop</a></li>
+            <li>在 <strong>Settings → General</strong> 中，如果有 <strong>Use the WSL 2 based engine</strong> 选项，请启用它。</li>
+            <li>在 <strong>Settings → Resources → WSL Integration</strong> 中启用 <strong>Ubuntu-26.04</strong>，然后点击 <strong>Apply</strong> 或 <strong>Apply &amp; restart</strong>。如果找不到集成设置，请在任务栏通知区域的 Docker 图标菜单中确认已切换到 Linux 容器模式。<a href="https://docs.docker.com/desktop/features/wsl/">Docker Desktop 的 WSL 集成</a></li>
+          </ol>
+          <p>等待 Docker 引擎启动。在 PowerShell 中打开 <strong>Ubuntu</strong>。以后也可以用同一条命令打开 Ubuntu。</p>
+          <pre><code>wsl -d Ubuntu-26.04 --cd ~</code></pre>
+          <p>接下来请用刚创建的 Linux 用户<strong>在 Ubuntu 中</strong>执行命令。直接用以下命令检查 Docker，无需 <code>sudo</code>。</p>
+          <pre><code>docker info --format '容器类型：{{.OSType}}，可用 CPU 数量：{{.NCPU}}'
+docker run --rm hello-world</code></pre>
+          <p>您应看到容器类型 <code>linux</code> 和消息 <code>Hello from Docker!</code>。如果找不到 <code>docker</code> 命令，或客户端无法连接到服务端，请确认 Docker Desktop 已启动，并为 <code>Ubuntu-26.04</code> 启用了集成，然后重新打开 Ubuntu。此设置下的 <code>docker</code> 命令由 Docker Desktop 提供。</p>
+          <p>在开发环境中，<code>backend_l1</code>、<code>backend_l2</code> 和 <code>files</code> 的默认 CPU 限额分别为 5、3 和 2。这些限额根据 <code>configs.json</code> 中的工作进程或线程数量计算。<a href="#zh-docs-cpu">CPU 限额与工作进程数</a></p>
+          <p>PostgreSQL 的默认 CPU 限额为 4。您可以在 <code>configs.json</code> 中通过 <code>postgres.cpus</code> 修改。<code>frontend</code> 的 4 个 CPU 限额在 <code>run_docker_dev.sh</code> 中设置。</p>
+          <p>如果 Docker 显示的 CPU 少于 5 个，请与任务管理器中的数量对照，并检查 WSL 设置中的 <strong>Processors</strong> 参数。请将每个容器的限额设在 Docker 的可用 CPU 数量以内。<a href="https://learn.microsoft.com/zh-cn/windows/wsl/wsl-config">WSL 资源设置</a></p>
+
+          <h3>3. 安装 Git 和项目所需工具</h3>
+          <p>在 <strong>Ubuntu</strong> 中安装 Git、<code>jq</code> 和 OpenSSL，分别用于下载和更新仓库、读取配置及生成本地 HTTPS 证书。</p>
+          <pre><code>sudo apt update
+sudo apt install -y git jq openssl ca-certificates
+git --version
+jq --version
+openssl version</code></pre>
+          <p>检查能否访问公开仓库。下面的命令会查询最新提交，正常情况下会返回一行包含提交哈希和 <code>HEAD</code> 的文本。通过 HTTPS 读取仓库无需 GitHub 账户或 SSH 密钥。</p>
+          <pre><code>git ls-remote --exit-code https://github.com/EvgenyiRa/flow-ra.git HEAD</code></pre>
+
+          <h3>4. 在 VS Code 中连接 Ubuntu（可选）</h3>
+          <p>在 Windows 中安装 Visual Studio Code，并在编辑器中安装 Microsoft 官方的 <strong>WSL</strong> 扩展。<a href="https://code.visualstudio.com/download">下载 Visual Studio Code</a> · <a href="https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl">WSL 扩展</a></p>
+          <p>在 VS Code 中按 <strong>F1</strong>，选择 <strong>WSL: Connect to WSL using Distro</strong>，然后选择 <strong>Ubuntu-26.04</strong>。确认窗口左下角显示 <strong>WSL: Ubuntu-26.04</strong>。</p>
+          <p>连接后，集成终端、Git 和项目脚本都直接在 Ubuntu 26.04 LTS 中运行。您可以在 VS Code 的终端中执行后续命令。克隆仓库后，在同一窗口中通过 <strong>文件 → 打开文件夹</strong> 打开 <code>~/nodejs/flow-ra</code>。<a href="https://code.visualstudio.com/docs/remote/wsl">在 Visual Studio Code 中使用 WSL 开发</a></p>
+
+          <h3>5. 准备目录并继续安装</h3>
+          <p>Flow-ra 文件服务会将聊天附件保存在 <code>~/flow-ra-data/files</code> 中。<code>~/nodejs</code> 用于存放项目源代码，仓库将克隆到其中的 <code>~/nodejs/flow-ra</code> 目录。</p>
+          <p>请在 <strong>Ubuntu</strong> 主目录下创建这两个目录。使用 WSL 时，在此位置处理大量文件速度更快。<a href="https://learn.microsoft.com/zh-cn/windows/wsl/filesystems">在 WSL 中使用文件系统</a></p>
+          <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
+realpath "$HOME/flow-ra-data/files"</code></pre>
+          <p>记下 <code>realpath</code> 输出的附件目录绝对路径。稍后填写 <code>configs.json</code> 时，将它设为 <code>files</code> 服务的 <code>pathFilesMount</code> 值。例如，用户名为 <code>ivan</code> 时，路径为 <code>/home/ivan/flow-ra-data/files</code>。</p>
+          <p>仓库将被克隆到 <code>~/nodejs/flow-ra</code>。请在当前 Ubuntu 环境中执行 <code>git clone</code> 和后续命令。<a href="#zh-docs-development">快速开始（开发）</a></p>
+
           <a class="public-top-link" href="#root">返回登录表单 ↑</a>
           </article>
         </section>

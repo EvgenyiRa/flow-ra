@@ -83,6 +83,15 @@ L2_CONFIG=$(project_config backend_l2)
 FILES_CONFIG=$(project_config files)
 FRONTEND_CONFIG=$(project_config frontend)
 
+RESOURCES_FILTER="$SCRIPT_DIR/scripts/docker-service-resources.jq"
+PG_CPUS=$(jq -er --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE" | jq -er '.cpus')
+L1_RESOURCES=$(jq -c --arg project backend_l1 -f "$RESOURCES_FILTER" <<< "$L1_CONFIG")
+L2_RESOURCES=$(jq -c --arg project backend_l2 -f "$RESOURCES_FILTER" <<< "$L2_CONFIG")
+FILES_RESOURCES=$(jq -c --arg project files -f "$RESOURCES_FILTER" <<< "$FILES_CONFIG")
+L1_CPUS=$(jq -r '.cpus' <<< "$L1_RESOURCES")
+L2_CPUS=$(jq -r '.cpus' <<< "$L2_RESOURCES")
+FILES_CPUS=$(jq -r '.cpus' <<< "$FILES_RESOURCES")
+
 ANNOUNCED_IP=$(jq -r '.env.ANNOUNCED_IP // empty' <<< "$L1_CONFIG")
 [[ -n "$ANNOUNCED_IP" && "$ANNOUNCED_IP" != '0.0.0.0' && "$ANNOUNCED_IP" != '192.168.1.10' ]] \
   || die 'Задайте публичный IP или домен сервера в backend_l1.env.ANNOUNCED_IP'
@@ -111,8 +120,10 @@ EXPORT_PORT=$(get_port "$L1_CONFIG" SERVER_EXPORT_PORT 7779)
 [[ "$L1_PORT" != "$FILES_PORT" && "$L1_PORT" != "$EXPORT_PORT" && "$FILES_PORT" != "$EXPORT_PORT" ]] \
   || die 'Порты SERVER_PORT, SERVER_FILES_PORT и SERVER_EXPORT_PORT должны различаться'
 RTC_PORT=$(get_port "$L1_CONFIG" RTC_PORT 44444)
-RTC_WORKERS=$(jq -r '.env.RTC_WORKERS // 4' <<< "$L1_CONFIG")
-[[ "$RTC_WORKERS" =~ ^[0-9]+$ && "$RTC_WORKERS" -ge 1 && "$RTC_WORKERS" -le 64 ]] || die 'RTC_WORKERS: нужно целое от 1 до 64'
+RTC_WORKERS=$(jq -er --argjson resources "$L1_RESOURCES" '
+  (.env.RTC_WORKERS // $resources.workers.RTC_WORKERS)
+  | tostring | select(test("^[0-9]+$")) | tonumber | select(. >= 1 and . <= 64)
+' <<< "$L1_CONFIG") || die 'RTC_WORKERS: нужно целое от 1 до 64'
 ((RTC_PORT+RTC_WORKERS-1<=65535)) || die 'Диапазон RTC-портов выходит за 65535'
 RTC_BIND_IP=$(jq -r '.rtcBindIp // "0.0.0.0"' <<< "$L1_CONFIG")
 [[ "$RTC_BIND_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die 'rtcBindIp должен быть IPv4-адресом'
@@ -195,22 +206,23 @@ write_env() {
 }
 
 jq -n --arg announced "$ANNOUNCED_IP" --arg gateway "$GATEWAY_IP" --arg l1Port "$L1_PORT" \
-  --arg filesPort "$FILES_PORT" --arg exportPort "$EXPORT_PORT" --arg rtcPort "$RTC_PORT" --arg rtcWorkers "$RTC_WORKERS" \
+  --arg filesPort "$FILES_PORT" --arg exportPort "$EXPORT_PORT" --arg rtcPort "$RTC_PORT" --argjson resources "$L1_RESOURCES" \
   '{APPLICATION_ENV:"prod",FILES_SERVER:"http://files:3778",REDISHOST:"flow-ra-prod-redis",REDISPORT:"6379",SERVER_IP:"0.0.0.0",
     CLIENT_IP:"172.20.0.",TRUSTED_PROXY_IPS:$gateway,ANNOUNCED_IP:$announced,SERVER_PORT:$l1Port,
-    SERVER_FILES_PORT:$filesPort,SERVER_EXPORT_PORT:$exportPort,RTC_PORT:$rtcPort,RTC_WORKERS:$rtcWorkers}' \
+    SERVER_FILES_PORT:$filesPort,SERVER_EXPORT_PORT:$exportPort,RTC_PORT:$rtcPort} + $resources.workers' \
   > "$RUNTIME_DIR/backend_l1.overrides.json"
 write_env backend_l1 "$L1_CONFIG" "$RUNTIME_DIR/backend_l1.overrides.json" "$RUNTIME_DIR/backend_l1.env"
 printf 'REDIS_PASSWORD=%s\n' "$REDIS_PASSWORD" >> "$RUNTIME_DIR/backend_l1.env"
 
-jq -n --arg l1Port "$L1_PORT" --arg exportPort "$EXPORT_PORT" --arg hostName "$HOST_NAME" \
+jq -n --arg l1Port "$L1_PORT" --arg exportPort "$EXPORT_PORT" --arg hostName "$HOST_NAME" --argjson resources "$L2_RESOURCES" \
   '{APPLICATION_ENV:"prod",FILES_SERVER:"http://files:3778",REDISHOST:"flow-ra-prod-redis",REDISPORT:"6379",L1_ADDRESS:"backend_l1",
-    L1_ADDRESS_PORT:$l1Port,L1_EXPORT_PORT:$exportPort,PG_HOST:"flow-ra-prod-pg",HOST_NAME:$hostName}' \
+    L1_ADDRESS_PORT:$l1Port,L1_EXPORT_PORT:$exportPort,PG_HOST:"flow-ra-prod-pg",HOST_NAME:$hostName} + $resources.workers' \
   > "$RUNTIME_DIR/backend_l2.overrides.json"
 write_env backend_l2 "$L2_CONFIG" "$RUNTIME_DIR/backend_l2.overrides.json" "$RUNTIME_DIR/backend_l2.env" 1
 printf 'REDIS_PASSWORD=%s\n' "$REDIS_PASSWORD" >> "$RUNTIME_DIR/backend_l2.env"
 
-jq -n '{HTTP_BIND_IP:"0.0.0.0",PATH_FILES_SERVER:"/data/files"}' > "$RUNTIME_DIR/files.overrides.json"
+jq -n --argjson resources "$FILES_RESOURCES" \
+  '{HTTP_BIND_IP:"0.0.0.0",PATH_FILES_SERVER:"/data/files"} + $resources.workers' > "$RUNTIME_DIR/files.overrides.json"
 write_env files "$FILES_CONFIG" "$RUNTIME_DIR/files.overrides.json" "$RUNTIME_DIR/files.env"
 
 cat > "$RUNTIME_DIR/Dockerfile.backend_l1" <<'EOF'
@@ -382,7 +394,7 @@ ensure_postgres() {
   local pg_dir="$PROJECT_ROOT/backend_l2/sql/postgres"
   remove_previous_prod_container "$PG_NAME" 60
   docker run --name "$PG_NAME" --network "$NETWORK" --network-alias flow-ra-prod-pg --ip "$PG_IP" \
-    --label flow-ra.environment=production --restart unless-stopped -m 4g --cpus 4 \
+    --label flow-ra.environment=production --restart unless-stopped -m 4g --cpus "$PG_CPUS" \
     --mount "type=volume,source=$PG_VOLUME,target=/var/lib/postgresql/data" \
     --mount "type=bind,source=$pg_dir/01_add_user_db.sh,target=/docker-entrypoint-initdb.d/01_add_user_db.sh,readonly" \
     --mount "type=bind,source=$pg_dir/02_createtable.sql,target=/tmp/02_createtable.sql,readonly" \
@@ -424,7 +436,7 @@ if ((RTC_WORKERS>1)); then
 fi
 
 log 'Запуск backend_l1'
-replace_app backend_l1 flow-ra_prod-backend-l1 flow-ra-prod-backend-l1:latest "$RUNTIME_DIR/backend_l1.env" "$L1_IP" 12g 8 \
+replace_app backend_l1 flow-ra_prod-backend-l1 flow-ra-prod-backend-l1:latest "$RUNTIME_DIR/backend_l1.env" "$L1_IP" 12g "$L1_CPUS" \
   --publish "127.0.0.1:$L1_PORT:$L1_PORT/tcp" \
   --publish "127.0.0.1:$FILES_PORT:$FILES_PORT/tcp" \
   --publish "127.0.0.1:$EXPORT_PORT:$EXPORT_PORT/tcp" \
@@ -432,11 +444,11 @@ replace_app backend_l1 flow-ra_prod-backend-l1 flow-ra-prod-backend-l1:latest "$
   --publish "$RTC_BIND_IP:$RTC_RANGE:$RTC_RANGE/tcp"
 
 log 'Запуск files'
-replace_app files flow-ra_prod-files flow-ra-prod-files:latest "$RUNTIME_DIR/files.env" "$FILES_IP" 2g 2 \
+replace_app files flow-ra_prod-files flow-ra-prod-files:latest "$RUNTIME_DIR/files.env" "$FILES_IP" 2g "$FILES_CPUS" \
   --mount "type=bind,source=$FILES_PATH,target=/data/files"
 
 log 'Запуск backend_l2'
-replace_app backend_l2 flow-ra_prod-backend-l2 flow-ra-prod-backend-l2:latest "$RUNTIME_DIR/backend_l2.env" "$L2_IP" 2g 2
+replace_app backend_l2 flow-ra_prod-backend-l2 flow-ra-prod-backend-l2:latest "$RUNTIME_DIR/backend_l2.env" "$L2_IP" 2g "$L2_CPUS"
 
 log 'Публикация production-сборки frontend'
 FRONTEND_CID=$(docker create --name "flow-ra_prod-frontend-export-$$" flow-ra-prod-frontend:latest)
