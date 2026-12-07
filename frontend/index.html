@@ -595,11 +595,12 @@ files       файловое хранилище (express)</code></pre>
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
-cp configs_example.json configs.json   # ветка и переменные окружения сервисов
-cp env_example.list env.list           # пароли PostgreSQL
+install -m 600 configs_example.json configs.json
+# Заполните configs.json перед первым запуском.
 ./run_docker_dev.sh</code></pre>
           <p>В <code>configs.json</code> обязательно заполните:</p>
           <ul>
+            <li>В блоке <code>postgres</code> задайте <code>adminPassword</code> для администратора <code>postgres</code>, а также <code>appUser</code>, <code>appPassword</code> и <code>database</code> для приложения.</li>
             <li><code>ANNOUNCED_IP</code> — IP вашей машины в локальной сети: по нему браузеры подключаются к медиасерверу;</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — ключи для push-уведомлений (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — письма (коды входа) попадут в локальный Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
@@ -611,12 +612,13 @@ cp env_example.list env.list           # пароли PostgreSQL
             и откройте <a href="https://localhost">https://localhost</a>.
           </p>
           <p><strong>Первый вход администратора.</strong> В новой базе есть пользователь <code>admin</code> без email, а вход всегда подтверждается кодом на почту. Задайте ему email и установите пароль через «Забыли пароль?» на странице входа:</p>
-          <pre><code>docker exec -it d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
+          <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>E2E-тесты: <code>./run_pw.sh</code> (Playwright в контейнере, см. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="docs-production">Запуск на сервере</h2>
           <ul>
+            <li>Для production укажите <code>redis.password</code> в <code>configs.json</code>.</li>
             <li><strong>HTTPS:</strong> положите сертификат и ключ своего домена в <code>nginx/certs/selfsigned.crt</code> и <code>nginx/certs/selfsigned.key</code> (имена оставлены ради конфига) и укажите домен в <code>server_name</code> в <code>nginx/*.conf</code>. Ключи в git не хранятся.</li>
             <li><strong>Звонки:</strong> <code>ANNOUNCED_IP</code> — публичный IP сервера. Откройте в файрволе порты <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> по UDP и TCP.</li>
             <li><strong>Почта:</strong> реальный SMTP в переменных <code>EMAIL_*</code> backend_l2.</li>
@@ -780,11 +782,12 @@ files       file storage (Express)</code></pre>
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
-cp configs_example.json configs.json   # branch and service environment variables
-cp env_example.list env.list           # PostgreSQL passwords
+install -m 600 configs_example.json configs.json
+# Fill in configs.json before the first launch.
 ./run_docker_dev.sh</code></pre>
           <p>Be sure to fill in the following values in <code>configs.json</code>:</p>
           <ul>
+            <li>In <code>postgres</code>, set <code>adminPassword</code> for the <code>postgres</code> administrator. Set <code>appUser</code>, <code>appPassword</code> and <code>database</code> for the application.</li>
             <li><code>ANNOUNCED_IP</code> — your machine's LAN IP address used by browsers to connect to the media server;</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — push notification keys (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — email messages (sign-in codes) go to local Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
@@ -796,12 +799,13 @@ cp env_example.list env.list           # PostgreSQL passwords
             and open <a href="https://localhost">https://localhost</a>.
           </p>
           <p><strong>First administrator sign-in.</strong> A new database contains an <code>admin</code> user without an email address, while every sign-in requires an email confirmation code. Set the user's email address and then set a password using “Forgot password?” on the sign-in page:</p>
-          <pre><code>docker exec -it d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
+          <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>End-to-end tests: <code>./run_pw.sh</code> (Playwright in a container; see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="en-docs-production">Server deployment</h2>
           <ul>
+            <li>For production, set <code>redis.password</code> in <code>configs.json</code>.</li>
             <li><strong>HTTPS:</strong> place your domain certificate and key at <code>nginx/certs/selfsigned.crt</code> and <code>nginx/certs/selfsigned.key</code> (the names are retained for the configuration) and set the domain in <code>server_name</code> in <code>nginx/*.conf</code>. Do not store keys in git.</li>
             <li><strong>Calls:</strong> set <code>ANNOUNCED_IP</code> to the server's public IP address. Open ports <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> for UDP and TCP in the firewall.</li>
             <li><strong>Email:</strong> configure a real SMTP server in the backend_l2 <code>EMAIL_*</code> variables.</li>
@@ -963,11 +967,12 @@ files       文件存储（Express）</code></pre>
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
-cp configs_example.json configs.json   # 分支和服务环境变量
-cp env_example.list env.list           # PostgreSQL 密码
+install -m 600 configs_example.json configs.json
+# 首次启动前请填写 configs.json。
 ./run_docker_dev.sh</code></pre>
           <p>请务必在 <code>configs.json</code> 中填写：</p>
           <ul>
+            <li>在 <code>postgres</code> 中，将管理员 <code>postgres</code> 的密码填入 <code>adminPassword</code>，并用 <code>appUser</code>、<code>appPassword</code> 和 <code>database</code> 指定应用的用户名、密码和数据库名。</li>
             <li><code>ANNOUNCED_IP</code>——您的机器在局域网中的 IP 地址，浏览器通过它连接媒体服务器；</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code>——推送通知密钥（<code>npx web-push generate-vapid-keys</code>）；</li>
             <li><code>mailpit.run: 1</code>——邮件（登录验证码）将发送到本地 Mailpit：<a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>。</li>
@@ -979,12 +984,13 @@ cp env_example.list env.list           # PostgreSQL 密码
             然后打开 <a href="https://localhost">https://localhost</a>。
           </p>
           <p><strong>管理员首次登录。</strong>新数据库中有一个没有邮箱地址的 <code>admin</code> 用户，但每次登录都需要邮箱验证码。请设置该用户的邮箱地址，然后通过登录页面的“忘记密码？”设置密码：</p>
-          <pre><code>docker exec -it d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
+          <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>端到端测试：<code>./run_pw.sh</code>（在容器中运行 Playwright，参见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>）。</p>
 
           <h2 id="zh-docs-production">服务器部署</h2>
           <ul>
+            <li>在生产环境中，请在 <code>configs.json</code> 中设置 <code>redis.password</code>。</li>
             <li><strong>HTTPS：</strong>将域名证书和密钥放入 <code>nginx/certs/selfsigned.crt</code> 和 <code>nginx/certs/selfsigned.key</code>（保留这些名称以匹配配置），并在 <code>nginx/*.conf</code> 的 <code>server_name</code> 中指定域名。不要将密钥存入 git。</li>
             <li><strong>通话：</strong>将 <code>ANNOUNCED_IP</code> 设置为服务器的公网 IP 地址。在防火墙中开放 <code>RTC_PORT</code>…<code>RTC_PORT+RTC_WORKERS-1</code> 端口的 UDP 和 TCP。</li>
             <li><strong>邮件：</strong>在 backend_l2 的 <code>EMAIL_*</code> 变量中配置实际使用的 SMTP 服务。</li>

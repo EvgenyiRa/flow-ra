@@ -1,8 +1,0 @@
-#используем для запуска контейнеров PostgreSQL и production Redis
-POSTGRES_PASSWORD=postgres_pwd
-PG_PORT=5432
-PG_USER=user
-PG_PWD=user_pwd
-PG_DB=db_name
-#В production обязателен новый случайный пароль длиной не менее 32 символов
-REDIS_PASSWORD=redis_pwd

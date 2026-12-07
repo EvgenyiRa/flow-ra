@@ -6,6 +6,15 @@
     "nmpCiRun":0,
     "onlyChangeBranch":0,
     "restartOneProject":0,
+    "postgres":{
+        "adminPassword":"",
+        "appUser":"flow_ra",
+        "appPassword":"",
+        "database":"flow_ra"
+    },
+    "redis":{
+        "password":""
+    },
     "mailpit":{
         "run":1,
         "forBackendL2":1,
@@ -59,9 +68,6 @@
                     "L1_ADDRESS":"backend_l1",
                     "PG_HOST":"d-pg",
                     "PG_PORT":5432,
-                    "PG_USER":"",
-                    "PG_PWD":"",
-                    "PG_DB":"",
                     "EMAIL_HOST":"",
                     "EMAIL_PORT":25,
                     "EMAIL_USER":"",

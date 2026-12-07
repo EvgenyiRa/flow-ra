@@ -7,7 +7,6 @@ CURRENT_USER=$(whoami)
 CURRENT_DIR=$(pwd)
 . "$(dirname "$0")/scripts/docker-container-names.sh" || exit 1
 PW_DIR="${CURRENT_DIR}/playwright"
-ENV_FILE="$PW_DIR/env.list"
 
 BASE_ARCHIVE="$PW_DIR/playwright-novnc-base-v1.0.tar.gz"
 BASE_IMAGE="playwright-novnc-base:v1.0"
@@ -45,6 +44,10 @@ if [ ! -f "$CONFIG_FILE" ] || [ ! -r "$CONFIG_FILE" ]; then
 fi
 # 4) Чтение значений из configs.json
 echo "Чтение конфигурации из $CONFIG_FILE..."
+RUNTIME_DIR=$(mktemp -d)
+trap 'rm -rf -- "$RUNTIME_DIR"' EXIT
+ENV_FILE="$RUNTIME_DIR/playwright.env"
+bash "$CURRENT_DIR/scripts/database-env.sh" client "$CONFIG_FILE" > "$RUNTIME_DIR/pg-client.json"
 # Считываем имена проектов в массив
 mapfile -t PROJECT_NAMES < <(jq -r '.projects[] | keys[]' "$CONFIG_FILE")
 # 5) Запускаем цикл по проектам
@@ -64,7 +67,7 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
     fi
     if [[ "$PROJECT_NAME" = "backend_l2" ]]; then        
         # Получаем переменные окружения
-        ENV_VARS=$(echo "$PROJECT_CONFIG" | jq -r '.env // "{}"')
+        ENV_VARS=$(jq -c --slurpfile pg "$RUNTIME_DIR/pg-client.json" '(.env // {}) | del(.POSTGRES_PASSWORD) | . + $pg[0]' <<< "$PROJECT_CONFIG")
         # тесты понимают режим входа по тем же LDAP_*, что у backend_l2 (run_docker_dev.sh): включает его только LDAP_RUN=1
         # в env backend_l2. Тестовый каталог d-ldap (configs.json ldap.run=1 и ldap.forBackendL2=1) заменяет адрес
         # и добавляет LDAP_TEST_* - администратора каталога для создания пользователей тестов
@@ -79,20 +82,7 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
         fi
         # Создаем файл с переменными окружения
         echo "Создание файла переменных окружения: $ENV_FILE"
-        # Преобразуем JSON объект env в формат KEY=VALUE
-        if [ "$ENV_VARS" != "{}" ] && [ "$ENV_VARS" != "null" ]; then
-            ENV_VARS=$(echo "$ENV_VARS" | jq -r 'to_entries|map("\(.key)=\(.value|tostring)")|.[]')                    
-            if [[ "$PROJECT_NAME" = "backend_l1" ]]; then
-                ENV_VARS="$ENV_VARS"$'\n'"CLIENT_IP=$networkIpBeg"
-            fi
-            echo "$ENV_VARS" > "$ENV_FILE"                    
-            echo "Файл env.list создан с переменными:"
-            cat "$ENV_FILE"
-        else
-            # Создаем пустой файл, если переменных нет
-            echo "# Файл переменных окружения для $PROJECT_NAME" > "$ENV_FILE"
-            echo "Файл env.list создан (без переменных окружения)"
-        fi
+        jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_VARS" > "$ENV_FILE"
     fi
 done        
 
@@ -225,7 +215,7 @@ docker run \
     -v "$(pwd)/$OUTPUT_DIR:/output" \
     -v vscode-server-cache:/root/.vscode-server \
     -v playwright-cache:/root/.cache/ms-playwright \
-    --env-file $ENV_FILE \
+    --env-file "$ENV_FILE" \
     playwright \
     bash -c "
         export NODE_PATH=/usr/lib/node_modules

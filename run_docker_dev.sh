@@ -120,13 +120,23 @@ pwIp="${networkIpBeg}11";
 RESTART_ONE_PROJECT_IP="";
 
 currentIp=13;
+pgName="${FLOW_RA_CONTAINER_PREFIX}d-pg"
 if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
+    RUNTIME_DIR=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "$RUNTIME_DIR"' EXIT
+    if [[ "$RESTART_ONE_PROJECT" == 0 || "$RESTART_ONE_PROJECT" == backend_l2 ]]; then
+        bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" client "$CONFIG_FILE" > "$RUNTIME_DIR/pg-client.json" || exit 1
+    fi
     if [[ "$RESTART_ONE_PROJECT" == 0 ]]; then
         for oldName in d-redis d-pg d-mailpit d-ldap nginx-dev playwright "${PROJECT_NAMES[@]}"; do
             adopt_dev_container_name "$oldName" "$networkName" || exit 1
         done
     else
         adopt_dev_container_name "$RESTART_ONE_PROJECT" "$networkName" || exit 1
+    fi
+    if [[ "$RESTART_ONE_PROJECT" == 0 ]] && ! docker container inspect "$pgName" >/dev/null 2>&1; then
+        postgres_env=$(bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" postgres "$CONFIG_FILE") || exit 1
+        jq -er 'to_entries[] | .key + "=" + .value' <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
     fi
 fi
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
@@ -272,7 +282,10 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
             # Проверяем существование проекта
             if [ -d "$PROJECT_PATH" ]; then
                 # Получаем переменные окружения
-                ENV_VARS=$(echo "$PROJECT_CONFIG" | jq -r '.env // "{}"')
+                ENV_VARS=$(jq -c '(.env // {}) | del(.POSTGRES_PASSWORD)' <<< "$PROJECT_CONFIG") || exit 1
+                if [[ "$PROJECT_NAME" == backend_l2 ]]; then
+                    ENV_VARS=$(jq -c --slurpfile pg "$RUNTIME_DIR/pg-client.json" '. + $pg[0]' <<< "$ENV_VARS") || exit 1
+                fi
                 DEBUG_PORT=$(echo "$PROJECT_CONFIG" | jq -r '.debugPort // "9229"')
                 DEBUG_PORT_COUNT=$(echo "$PROJECT_CONFIG" | jq -r '.debugPortCount // "2"')
                 NODE_IMAGE_PROJECT=$(echo "$PROJECT_CONFIG" | jq -r '.nodeImage // empty')
@@ -316,7 +329,7 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
                 fi
 
                 # Создаем файл с переменными окружения
-                ENV_FILE="$PROJECT_PATH_SD/env.list"
+                ENV_FILE="$RUNTIME_DIR/$PROJECT_NAME.env"
                 echo "Создание файла переменных окружения: $ENV_FILE"
                 # письма backend_l2 - в локальный Mailpit (mailpit.run=1 и mailpit.forBackendL2=1 в configs.json):
                 # подменяются только адрес и порт SMTP, EMAIL_USER/EMAIL_PASS остаются (Mailpit принимает любые)
@@ -337,17 +350,15 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
                 fi
                 # Преобразуем JSON объект env в формат KEY=VALUE
                 if [ "$ENV_VARS" != "{}" ] && [ "$ENV_VARS" != "null" ]; then
-                    ENV_VARS=$(echo "$ENV_VARS" | jq -r 'to_entries|map("\(.key)=\(.value|tostring)")|.[]')                    
+                    ENV_VARS=$(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_VARS") || exit 1
                     if [[ "$PROJECT_NAME" = "backend_l1" ]]; then
                         ENV_VARS="$ENV_VARS"$'\n'"CLIENT_IP=$networkIpBeg"
                     fi
-                    echo "$ENV_VARS" > "$ENV_FILE"                    
-                    echo "Файл env.list создан с переменными:"
-                    cat "$ENV_FILE"
+                    printf '%s\n' "$ENV_VARS" > "$ENV_FILE" || exit 1
                 else
                     # Создаем пустой файл, если переменных нет
                     echo "# Файл переменных окружения для $PROJECT_NAME" > "$ENV_FILE"
-                    echo "Файл env.list создан (без переменных окружения)"
+                    echo "У проекта $PROJECT_NAME нет переменных окружения"
                 fi
                 
                 # Начинаем с базового содержимого
@@ -404,11 +415,6 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                     if [ $? -eq 0 ]; then
                         # Запускаем контейнер
                         echo "Запуск контейнера $containerName..."
-                        # Формируем команду для запуска с переменными окружения
-                        ENV_PARAMS=""
-                        if [ -f "$ENV_FILE" ] && [ -s "$ENV_FILE" ]; then
-                            ENV_PARAMS="--env-file $ENV_FILE"
-                        fi
                         # Добавляем порт для отладки
                         # только на 127.0.0.1: инспектор node (--inspect) выполняет любой код,
                         # на всех интерфейсах хоста это удалённое выполнение кода для всей сети (отладчик VS Code подключается к 127.0.0.1)
@@ -473,7 +479,7 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                             --restart unless-stopped \
                             -m ${opSize}m --cpus ${cpusCount} \
                             ${PORT_PARAMS:+$PORT_PARAMS} \
-                            ${ENV_PARAMS:+$ENV_PARAMS} \
+                            --env-file "$ENV_FILE" \
                             -d "$PROJECT_NAME";
 
                         if [ $? -eq 0 ]; then
@@ -512,7 +518,6 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
 done
 
 if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
-    pgName="${FLOW_RA_CONTAINER_PREFIX}d-pg";
     ((currentIp++));
     pgIp="${networkIpBeg}${currentIp}";
     if [[ "$backL2Ip" = "" ]]; then
@@ -524,7 +529,6 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         pgDir=$PROJECT_PATH_ROOT/backend_l2/sql/postgres;
         pgHba="pg_hba.conf";
         pgHbaTpl="${pgHba}.template"
-        chmod 600 ./env.list;
         # Замена текста ip_cackend_l2 на значение переменной backL2Ip
         sed "s/ip_backend_l2/${backL2Ip}/; s/ip_host/${networkIpBeg}1/; s/ip_pw/${pwIp}/" $pgDir/$pgHbaTpl > $pgDir/$pgHba;
         chmod +x $pgDir/01_add_user_db.sh;
@@ -551,7 +555,7 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
             -v $pgDir/postgresql.conf:/tmp/postgresql.conf:ro \
             -v $pgDir/$pgHba:/tmp/$pgHba:ro \
             -p 127.0.0.1:5435:5432 \
-            --env-file "./env.list" \
+            --env-file "$RUNTIME_DIR/postgres.env" \
             -d d-pg;
     else
         echo "Контейнер $pgName уже существует.";

@@ -73,12 +73,13 @@ files       файловое хранилище (express)
 ```bash
 git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
-cp configs_example.json configs.json   # ветка и переменные окружения сервисов
-cp env_example.list env.list           # пароли PostgreSQL
+install -m 600 configs_example.json configs.json
+# Заполните configs.json перед первым запуском.
 ./run_docker_dev.sh
 ```
 
 В `configs.json` обязательно заполните:
+- `postgres.adminPassword` — пароль администратора базы `postgres`. В `postgres.appUser`, `postgres.appPassword` и `postgres.database` задаются отдельный пользователь приложения, его пароль и имя базы. Этими данными пользуются backend_l2 и Playwright.
 - `ANNOUNCED_IP` — IP вашей машины в локальной сети: по нему браузеры подключаются к медиасерверу;
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — ключи для push-уведомлений (`npx web-push generate-vapid-keys`);
 - `mailpit.run: 1` — письма (коды входа) попадут в локальный Mailpit: http://127.0.0.1:8025.
@@ -109,11 +110,13 @@ Production-сценарий `run_docker_prod.sh` запускает только
    ```
 
    Выберите для домена proxy-шаблон `flow-ra` и включите SSL/Let's Encrypt. Шаблон отдаёт `public_html`, перенаправляет HTTP на HTTPS и проксирует API на `127.0.0.1:7777`, файлы на `:7778`, выгрузки на `:7779`. Если меняете эти порты в `configs.json`, измените их и в обоих шаблонах до установки.
-3. Заполните production-параметры: `ANNOUNCED_IP` (публичный IP или домен), пару `VAPID_*`, `HOST_NAME`, настоящий SMTP в `EMAIL_*`. В `env.list` замените примеры паролей PostgreSQL (не менее 12 символов) и задайте `REDIS_PASSWORD` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-` (сгенерировать можно командой `openssl rand -hex 32`). Redis запускается с обязательной аутентификацией; пароль передаётся обоим backend автоматически.
+3. В `configs.json` задайте `ANNOUNCED_IP` (публичный IP или домен), пару `VAPID_*`, `HOST_NAME` и настоящий SMTP в `EMAIL_*`. Для обоих паролей в блоке `postgres` требуется не менее 12 символов. Для `appPassword` используйте пароль без одинарной кавычки. Для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-`. Подходящее значение можно получить командой `openssl rand -hex 32`.
 4. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов. Сценарий сам не переключает ветку и не выполняет `git pull`. Запустите от пользователя HestiaCP с доступом к Docker: `./run_docker_prod.sh`.
 5. Откройте в межсетевом экране только `RTC_PORT`…`RTC_PORT+RTC_WORKERS-1` по UDP и TCP. PostgreSQL, Redis и файловый сервис доступны только во внутренней Docker-сети; HTTP-порты backend опубликованы только на `127.0.0.1`.
 
-При повторном запуске production-контейнеры, включая PostgreSQL и Redis, пересоздаются с новыми образами и env; volumes с данными сохраняются. Поэтому смена `REDIS_PASSWORD` применяется автоматически, а пароли существующих пользователей PostgreSQL сценарий не меняет — их ротация выполняется отдельно в SQL. Миграции к существующей базе сценарий тоже не применяет. Имена production-контейнеров начинаются с `flow-ra_prod-`. При обновлении скрипт заменяет прежние контейнеры `flow-ra-prod-*` с меткой `flow-ra.environment=production`.
+При переходе со старой установки перенесите действующие значения `POSTGRES_PASSWORD`, `PG_USER`, `PG_PWD` и `PG_DB` из локального `env.list` в поля `adminPassword`, `appUser`, `appPassword` и `database` блока `postgres`. Перенесите `REDIS_PASSWORD` в `redis.password`. Пока соответствующий блок отсутствует, скрипты поддерживают прежнюю настройку. Пустое поле в новом блоке требует заполнения.
+
+При повторном запуске production-контейнеры пересоздаются с сохранением томов. Новый пароль Redis применяется при запуске. Для существующей базы смена паролей PostgreSQL выполняется отдельно в SQL. Миграции к существующей базе сценарий тоже не применяет. Имена production-контейнеров начинаются с `flow-ra_prod-`. При обновлении скрипт заменяет прежние контейнеры `flow-ra-prod-*` с меткой `flow-ra.environment=production`.
 
 Если ранее уже запускались ресурсы `aeroponic-prod-*`, сценарий остановится до сборки. Их нельзя смешивать с новой сетью и пустыми volumes `flow-ra-prod-*`: сначала нужно вручную перенести данные старых volumes или удалить старое развёртывание после резервного копирования.
 

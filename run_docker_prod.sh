@@ -49,11 +49,14 @@ for cmd in jq docker git realpath stat find; do
 done
 docker info >/dev/null 2>&1 || die 'Docker недоступен для текущего пользователя'
 [[ -f "$CONFIG_FILE" && -r "$CONFIG_FILE" ]] || die "Нет читаемого файла $CONFIG_FILE"
-[[ -f "$PG_ENV_SOURCE" && -r "$PG_ENV_SOURCE" ]] || die "Нет читаемого файла $PG_ENV_SOURCE"
 [[ "$(stat -c %u "$CONFIG_FILE")" == "$CURRENT_UID" ]] || die "Файл $CONFIG_FILE должен принадлежать $CURRENT_USER"
-[[ "$(stat -c %u "$PG_ENV_SOURCE")" == "$CURRENT_UID" ]] || die "Файл $PG_ENV_SOURCE должен принадлежать $CURRENT_USER"
-chmod 600 "$CONFIG_FILE" "$PG_ENV_SOURCE"
+chmod 600 "$CONFIG_FILE"
 jq -e . "$CONFIG_FILE" >/dev/null 2>&1 || die "Некорректный JSON: $CONFIG_FILE"
+if ! jq -e 'has("postgres") and has("redis")' "$CONFIG_FILE" >/dev/null; then
+  [[ -f "$PG_ENV_SOURCE" && -r "$PG_ENV_SOURCE" ]] || die "Заполните блоки postgres и redis в $CONFIG_FILE или укажите прежний $PG_ENV_SOURCE"
+  [[ "$(stat -c %u "$PG_ENV_SOURCE")" == "$CURRENT_UID" ]] || die "Файл $PG_ENV_SOURCE должен принадлежать $CURRENT_USER"
+  chmod 600 "$PG_ENV_SOURCE"
+fi
 
 BRANCH=$(jq -r '.branch // empty' "$CONFIG_FILE")
 [[ -n "$BRANCH" ]] || die 'В configs.json не задана branch'
@@ -137,31 +140,19 @@ FILES_PATH=$(realpath -e -- "$FILES_PATH")
 [[ "$(stat -c %u "$FILES_PATH")" == "$CURRENT_UID" ]] || die "Каталог $FILES_PATH должен принадлежать $CURRENT_USER"
 [[ -w "$FILES_PATH" ]] || die "Нет записи в каталог $FILES_PATH"
 
-declare -A PG_VALUES=()
-while IFS= read -r line || [[ -n "$line" ]]; do
-  line=${line%$'\r'}
-  [[ "$line" =~ ^[[:space:]]*$ ]] || [[ "$line" =~ ^[[:space:]]*# ]] && continue
-  if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
-    PG_VALUES["${BASH_REMATCH[1]}"]=${BASH_REMATCH[2]}
-  else
-    die "Некорректная строка в $PG_ENV_SOURCE; формат: KEY=VALUE"
-  fi
-done < "$PG_ENV_SOURCE"
-for key in POSTGRES_PASSWORD PG_USER PG_PWD PG_DB REDIS_PASSWORD; do
-  [[ -n "${PG_VALUES[$key]:-}" ]] || die "В $PG_ENV_SOURCE не задан $key"
-done
-PG_USER=${PG_VALUES[PG_USER]}
-PG_PWD=${PG_VALUES[PG_PWD]}
-PG_DB=${PG_VALUES[PG_DB]}
-POSTGRES_PASSWORD=${PG_VALUES[POSTGRES_PASSWORD]}
-REDIS_PASSWORD=${PG_VALUES[REDIS_PASSWORD]}
+postgres_env=$(bash "$SCRIPT_DIR/scripts/database-env.sh" postgres "$CONFIG_FILE" "$PG_ENV_SOURCE")
+PG_USER=$(jq -r '.PG_USER' <<< "$postgres_env")
+PG_PWD=$(jq -r '.PG_PWD' <<< "$postgres_env")
+PG_DB=$(jq -r '.PG_DB' <<< "$postgres_env")
+POSTGRES_PASSWORD=$(jq -r '.POSTGRES_PASSWORD' <<< "$postgres_env")
+REDIS_PASSWORD=$(bash "$SCRIPT_DIR/scripts/database-env.sh" redis "$CONFIG_FILE" "$PG_ENV_SOURCE" | jq -er '.REDIS_PASSWORD')
 [[ "$PG_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die 'PG_USER: только латиница, цифры и подчёркивание'
 [[ "$PG_DB" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die 'PG_DB: только латиница, цифры и подчёркивание'
 [[ ${#PG_PWD} -ge 12 && "$PG_PWD" != 'user_pwd' ]] || die 'PG_PWD: задайте новый пароль длиной не менее 12 символов'
 [[ ${#POSTGRES_PASSWORD} -ge 12 && "$POSTGRES_PASSWORD" != 'postgres_pwd' ]] || die 'POSTGRES_PASSWORD: задайте новый пароль длиной не менее 12 символов'
 [[ "$REDIS_PASSWORD" =~ ^[A-Za-z0-9_-]{32,128}$ && "$REDIS_PASSWORD" != 'redis_pwd' ]] \
   || die 'REDIS_PASSWORD: 32–128 символов A–Z, a–z, 0–9, _ или - (например, openssl rand -hex 32)'
-[[ "$PG_PWD" != *"'"* ]] || die "PG_PWD не должен содержать одинарную кавычку (ограничение SQL-сценария инициализации)"
+[[ "$PG_PWD" != *"'"* ]] || die "Для production укажите postgres.appPassword без одинарной кавычки"
 printf 'POSTGRES_PASSWORD=%s\nPG_PORT=5432\nPG_USER=%s\nPG_PWD=%s\nPG_DB=%s\n' \
   "$POSTGRES_PASSWORD" "$PG_USER" "$PG_PWD" "$PG_DB" > "$RUNTIME_DIR/postgres.env"
 printf 'REDIS_PASSWORD=%s\nREDISCLI_AUTH=%s\n' "$REDIS_PASSWORD" "$REDIS_PASSWORD" > "$RUNTIME_DIR/redis.env"
@@ -190,7 +181,7 @@ write_env() {
     ((.value | type) as $type | ["string","number","boolean"] | index($type) != null) and
     ((.value | tostring | test("[\\r\\n]")) | not))' <<< "$config" >/dev/null \
     || die "Некорректные ключи или значения env у $project"
-  jq -c '(.env // {}) | del(.REDIS_PASSWORD)' <<< "$config" > "$RUNTIME_DIR/$project.base.json"
+  jq -c '(.env // {}) | del(.REDIS_PASSWORD,.POSTGRES_PASSWORD)' <<< "$config" > "$RUNTIME_DIR/$project.base.json"
   if ((strip_pg==1)); then
     jq -c 'del(.PG_USER,.PG_PWD,.PG_DB,.PG_PORT)' "$RUNTIME_DIR/$project.base.json" > "$RUNTIME_DIR/$project.base.tmp"
     mv -- "$RUNTIME_DIR/$project.base.tmp" "$RUNTIME_DIR/$project.base.json"
