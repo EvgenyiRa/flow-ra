@@ -100,6 +100,7 @@ function Enter({setIsAuth}) {
   //ссылка «Регистрация»: скрыта до ответа сервера (без мелькания при REGISTRATION_OFF=1);
   //настройки не получены (например, старый backend_l1) - показываем, отказ всё равно проверяет сервер
   const [regOn,setRegOn]=useState(null);
+  const [artLoaded,setArtLoaded]=useState(false);
 
   useEffect(()=>{
     let active=true;
@@ -508,6 +509,9 @@ function Enter({setIsAuth}) {
         <div className="sign-in-identity">
           <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
           <p>{tx('description')}</p>
+          <div className="sign-in-art" aria-hidden="true" data-loaded={artLoaded}>
+            <img src="/img/raVideoChat.webp" alt="" onLoad={()=>setArtLoaded(true)} />
+          </div>
         </div>
         <div className="sign-in-panel">
           <form id="login" method="post" className="sign-in-card" onSubmit={(event)=>{
