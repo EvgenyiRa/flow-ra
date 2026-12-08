@@ -3300,7 +3300,7 @@ function Chat(props) {
     <div className={`App chat-app${(selState.on)?' chat-select-mode':''}`} style={{height: '100%',display: 'grid',position: 'relative'}}>
       <style>{`
         .app main header {
-          border-bottom: 1px solid #efefef;
+          border-bottom: 1px solid rgba(148,166,193,.22);
           padding: 0 1rem;
           margin-bottom: 1rem;
           display: flex;
@@ -3316,7 +3316,7 @@ function Chat(props) {
         }
         .app main header .chat-call-btn {
           cursor: pointer;
-          color: #4a5fc1;
+          color: inherit;
         }
         .app main header .chat-call-btn:hover {
           filter: brightness(1.3);

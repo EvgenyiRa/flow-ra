@@ -1,12 +1,10 @@
 import { lazy, Suspense } from 'react';
-import {Switch,Route} from 'react-router-dom';
-import { useIntl } from 'react-intl';
+import {Link,Switch,Route} from 'react-router-dom';
 import { CgMenuRound } from 'react-icons/cg';
+import { FiArrowRight } from 'react-icons/fi';
 import 'bootstrap/dist/css/bootstrap.min.css';
 
-import logo from './img/logo.png';
-
-import VideoChatGen from './forms/VideoChatGen';
+import useStoreChat from './store/chat';
 import VideoChat,{VideoCallWindow} from './forms/VideoChat';
 import Chat from './forms/Chat';
 import ChatRe from './forms/ChatRe';
@@ -21,94 +19,20 @@ import {tx} from './i18n.js';
 
 //главная страница - компонент уровня модуля: объявленный внутри Main, он был бы новым типом на каждый рендер Main
 //(сворачивание меню и т.п.), и React каждый раз перемонтировал бы страницу заново
-const Home = () => {
-  const intl = useIntl();
-  return (
-    <div style={{color:'white'}}>
-      <style>
-        {`header {
-          display: flex;
-          align-items: center;
-          gap: 20px;
-          padding: 30px 80px;
-          background: rgba(0, 0, 0, 0.1);
-          backdrop-filter: blur(10px);
-          /*border-bottom: 1px solid rgba(255, 255, 255, 0.1);*/
-          border-radius: 1rem 1rem 0 0;
-      }      
-      header h1 {
-          font-size: 2.5rem;
-          font-weight: 700;
-          color: #fff;
-          text-shadow: 
-              0 0 10px rgba(102, 126, 234, 0.8),
-              0 0 20px rgba(102, 126, 234, 0.5),
-              0 0 30px rgba(240, 147, 251, 0.3);
-          animation: glow 3s ease-in-out infinite alternate;
-      }
-      @keyframes glow {
-          from {
-              text-shadow: 
-                  0 0 10px rgba(102, 126, 234, 0.8),
-                  0 0 20px rgba(102, 126, 234, 0.5);
-          }
-          to {
-              text-shadow: 
-                  0 0 20px rgba(102, 126, 234, 1),
-                  0 0 30px rgba(240, 147, 251, 0.8),
-                  0 0 40px rgba(246, 211, 101, 0.5);
-          }
-      }
-      header h1 img {
-          width: 80px;
-          height: 80px;
-          border-radius: 20px;
-          box-shadow: 0 8px 32px rgba(102, 126, 234, 0.4);
-          transition: transform 0.3s ease, box-shadow 0.3s ease;
-      }
-      header h1 img:hover {
-          transform: scale(1.05) rotate(5deg);
-          box-shadow: 0 12px 40px rgba(102, 126, 234, 0.6);
-      }
-      header p {
-          margin: 0;
-          font-family: 'Inter', sans-serif;
-          font-size: 1.2rem;
-          font-weight: 300;
-          color: rgba(255, 255, 255, 0.7);
-          letter-spacing: 1px;
-          text-transform: uppercase;
-          padding-left: 95px; /* Выравнивание под логотипом */
-      }
-      /* Адаптивность для мобильных */
-      @media (max-width: 768px) {
-          header {
-              flex-direction: column;
-              text-align: center;
-              padding: 20px;
-          }
-          
-          header h1 {
-              font-size: 2rem;
-          }
-          
-          header p {
-              padding-left: 0;
-              font-size: 1rem;
-          }
-      }`}
-      </style>
-      <header>
-        <h1>
-          <img width={80} src={logo} alt="WEB-OLAP logo" /> {intl.formatMessage({ id: 'title' })}
-        </h1>
-        <p>{intl.formatMessage({ id: 'description' })}</p>
-
-      </header>
-
+const Home=({showSidebar})=>(
+  <section className="messenger-home">
+    <div className="messenger-home__intro">
+      <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
+      <p>{tx('description')}</p>
+      <Link to="/videochatgen" className="messenger-home__contacts" onClick={()=>{
+        useStoreChat.getState().setMenuType('videoChat');
+        showSidebar();
+      }}>
+        {tx('contacts')} <FiArrowRight aria-hidden="true"/>
+      </Link>
     </div>
-  );
-}
+  </section>
+);
 
 const Main = ({
   rtl,
@@ -122,15 +46,14 @@ const Main = ({
   return (
     <main>
 
-      <div className="btn-toggle" onClick={() => handleShowSidebar()} title={tx('sidebarTitle')}>
-        <CgMenuRound />
-      </div>
+      <button type="button" className="btn-toggle" onClick={handleShowSidebar} title={tx('sidebarTitle')} aria-label={tx('sidebarTitle')}>
+        <CgMenuRound aria-hidden="true" />
+      </button>
 
       <Switch>
-        <Route exact path='/' component={Home}/>
-      </Switch>      
-      <Switch>
-        <Route exact path='/videochatgen' component={Home}/>
+        <Route exact path={['/','/videochatgen']}>
+          <Home showSidebar={handleShowSidebar}/>
+        </Route>
       </Switch>
       <Switch>
         <Route exact path='/videochat' component={VideoChat}/>

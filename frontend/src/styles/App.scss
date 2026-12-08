@@ -1,7 +1,7 @@
 $submenu-bg-color: rgba(255, 255, 255, 0.5);
 $submenu-bg-color-collapsed: rgba(255, 255, 255, 1);
-$sidebar-color: blue;
-$highlight-color: #304269;
+$sidebar-color: #e5eafa;
+$highlight-color: #fff;
 $icon-bg-color: rgba(255, 255, 255, 0.05);
 $icon-size: 35px;
 
@@ -9,6 +9,16 @@ $icon-size: 35px;
 
 //ширина бокового меню (переопределяет $sidebar-width=270px библиотеки ниже по файлу)
 $aside-width: 310px;
+
+$chat-canvas: #141b27;
+$chat-panel: #202b3b;
+$chat-incoming: #2b374b;
+$chat-outgoing: #21494c;
+$chat-text: #e4e9ef;
+$chat-muted: #b7c8d2;
+$chat-accent: #bbbdff;
+$chat-mint: #91ded1;
+$chat-danger: #ffabb7;
 
 //видимая кнопка открытия бокового меню (.btn-toggle): смартфон или меню скрыто крестиком
 @mixin btn-toggle-visible {
@@ -33,12 +43,94 @@ body {
 }  
 
 .pro-sidebar > .pro-sidebar-inner {
-    background: linear-gradient(#9561df,#0B161A);
+  background: linear-gradient(155deg, #30325d 0%, #1c2542 36%, #131b2f 80%);
 }
 
-img.sidebar-bg {
-  top:50% !important;
-  height: auto !important;
+a {
+  cursor: pointer;
+}
+
+.flow-wordmark {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(2.85rem, 7vw, 6.5rem);
+  line-height: 1;
+  font-weight: 750;
+  letter-spacing: -0.07em;
+  text-shadow: 0 0 10px rgba(159, 141, 238, 0.55), 0 0 24px rgba(227, 144, 219, 0.35);
+
+  span {
+    color: #99e5ef;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: wordmark-glow 2.4s ease-in-out 2 alternate;
+  }
+}
+
+$home-aubergine: #301b37;
+
+.messenger-home {
+  display: grid;
+  align-items: end;
+  flex: 1 0 auto;
+  color: #fff;
+  background: linear-gradient(0deg, rgba($home-aubergine, 0.58), rgba($home-aubergine, 0.26) 38%, transparent 70%),
+              $home-aubergine url('/img/raVideoChat.webp') center 32% / cover no-repeat;
+}
+
+.messenger-home__intro {
+  --intro-padding: clamp(1.5rem, 6vw, 6rem);
+  padding: var(--intro-padding);
+  background: linear-gradient(to bottom, transparent, rgba($home-aubergine, 0.74) var(--intro-padding), rgba($home-aubergine, 0.8));
+
+  .flow-wordmark {
+    color: #fff7fc;
+
+    span {
+      color: #efd2fa;
+    }
+  }
+
+  p {
+    margin: 0.5rem 0 0;
+    color: #e7d8e6;
+    font-size: clamp(1.05rem, 2.2vw, 1.5rem);
+  }
+}
+
+@keyframes wordmark-glow {
+  to {
+    text-shadow: 0 0 14px rgba(175, 151, 250, 0.8), 0 0 32px rgba(241, 150, 223, 0.6), 0 0 44px rgba(250, 206, 154, 0.24);
+  }
+}
+
+.messenger-home__contacts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 2.75rem;
+  margin-top: 1.25rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.65rem;
+  color: #122139;
+  background: #99e5ef;
+  font-weight: 650;
+
+  &:hover, &:focus-visible {
+    color: #122139;
+    background: #c3f6fb;
+  }
+}
+
+.messenger-home__contacts:focus-visible {
+  outline: 3px solid #efd2fa;
+  outline-offset: 3px;
+}
+
+.app .btn-toggle:focus-visible {
+  outline: 3px solid #6757b0;
+  outline-offset: 3px;
 }
 
 #root {
@@ -54,8 +146,8 @@ img.sidebar-bg {
     cursor: pointer;
     width: 35px;
     height: 35px;
-    //background: #353535;
-    //color: #fff;
+    padding: 0;
+    color: #293858;
     text-align: center;
     //border-radius: 50%;
     display: flex;
@@ -63,7 +155,7 @@ img.sidebar-bg {
     justify-content: center;
     font-size: 15px;
     display: none;
-    background: rgba(255, 255, 255, 0.7);
+    background: #f5f8ff;
     border-radius: 50%;
     border: 1px solid #ddd;
 
@@ -115,6 +207,9 @@ img.sidebar-bg {
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    &:has(> .chat-app), &:has(> .messenger-home) {
+      background: $chat-canvas;
+    }
     header {
       margin-bottom: 40px;
       border-bottom: 1px solid #efefef;
@@ -223,8 +318,7 @@ img.sidebar-bg {
 }
 
 div.pro-sidebar .pro-sidebar-inner,div.pro-inner-list-item.popper-element {
-  border: 1px solid #D3EFFA;
-  border-radius: 0 7px 7px 0;
+  border-inline-end: 1px solid #43516c;
 }
 
 span.pro-icon svg {
@@ -384,16 +478,32 @@ tr.usr_sel {
     background: #e0f9ec;
 }
 
-div.menu-close {
-  position: absolute;
-  left: calc(100% - 1.5em);
-  top: 0.25em;
-  cursor:pointer;
+.pro-sidebar-header {
+  position: relative;
 }
 
-div.menu-close svg {
-  height: 1em !important;
-  width: 1em !important;
+.menu-close {
+  position: absolute;
+  inset-inline-end: 0.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  color: #e5eafa;
+  background: transparent;
+  cursor: pointer;
+}
+
+.menu-close:hover {
+  background: #43516c;
+}
+
+.pro-sidebar-header :focus-visible {
+  outline: 2px solid #99e5ef;
+  outline-offset: 1px;
 }
 
 .input-group>.bootstrap-form-control:not(:last-child) {
@@ -1080,9 +1190,13 @@ div.divContextMenu>p:not(.label):hover {
   background: #d1fcfc;
 }
 
-.pro-sidebar .pro-menu .pro-menu-item > .pro-inner-item span.pro-item-content:hover {
-    color: white;
-    text-shadow: 0.1em 0.1em 0.1em black, 0 0 0.7em #334949; /* Параметры тени */
+.pro-sidebar .pro-menu .pro-menu-item > .pro-inner-item {
+  &:hover, &:focus-within {
+    background: #354160;
+  }
+  > .pro-icon-wrapper {
+    color: #a7ebef;
+  }
 }
 
 .modal-header .close {
@@ -1436,7 +1550,7 @@ div.chatControls {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background-color: #f44336; /* Красный цвет */
+      background-color: #b22f47;
       color: white;
       font-size: 0.8rem;
       font-weight: 800;
@@ -1523,11 +1637,13 @@ div.chat-msg-group {
     width: fit-content;
     min-width: 10.5rem;
     padding: 10px 10px 13px 10px;
-    border-radius: 10px;
+    border-radius: 15px;
+    color: $chat-text;
+    box-shadow: 0 1px 3px rgba(4, 9, 17, 0.24);
     margin: 0;
     display: block;
     position: relative;
-    font-family: Arial, sans-serif;
+    font-family: inherit;
     font-size: 16px;
     line-height: 1.4;
     p {
@@ -1555,7 +1671,7 @@ div.chat-msg-group {
       margin: 0;
       text-align: right;        
       .time {
-        color: black;
+        color: $chat-muted;
         position: relative;
       }
       svg,div.oneEmojiBlock {
@@ -1564,7 +1680,7 @@ div.chat-msg-group {
       }
       div.oneEmojiBlock {
         display: inline-block;
-        background: rgba(255, 255, 255, 0.7);
+        background: $chat-panel;
         border-radius: 0.4rem;
         a {
           text-decoration: none;  
@@ -1580,7 +1696,7 @@ div.chat-msg-group {
           height: 16px;
           text-align: center;
           line-height: normal;
-          background-color: #007bff;
+          background-color: #35559c;
           font-size: 14px;
           vertical-align: bottom;
           margin: 0 3px 3px 0;
@@ -1591,31 +1707,24 @@ div.chat-msg-group {
       }  
     }
     div.chat-send-group-parent {
-      border-left: 4px solid #007bff;
-      background-color: rgba(255, 255, 255, 0.5);
+      border-left: 3px solid $chat-accent;
+      background-color: $chat-panel;
       padding: 0 0.3rem;
       span.autor {
-        color:#007bff;
+        color: $chat-accent;
         font-weight: 700;
       }
     }
   }
 
-  .chat-message.other-message .time {
-    color: white;  
-  }
-  
   .chat-message.other-message:not([data-msgstate="-1"]){
-    box-shadow: 0 0 8px 2px rgba(24, 144, 255, 0.6),
-                inset 0 0 0 1px rgba(24, 144, 255, 0.3);
-    transition: box-shadow 0.2s ease;  
+    box-shadow: inset 3px 0 $chat-accent;
   }
 
   /* Стили для сообщений текущего пользователя */
   .user-message {
     display: inline-block;
-    background-color: rgba(220, 248, 198, 0.8);
-    color: #000;
+    background-color: $chat-outgoing;
     align-self: flex-end;
     margin: 0 0.7rem 0 auto;
     border-top-right-radius: 0;
@@ -1624,14 +1733,14 @@ div.chat-msg-group {
   }
 
   .user-message.current {
-    border:3px solid rgba(26, 83, 92, 1);
+    border: 3px solid $chat-mint;
   } 
   
   .user-message.isAutorChange.current::after {
     right: -13px;
     border-width: 13px;
     margin-top: -3px;
-    border-left-color: rgba(26, 83, 92, 1);
+    border-left-color: $chat-mint;
   }
 
   .user-message.isAutorChange::after {
@@ -1642,7 +1751,7 @@ div.chat-msg-group {
     width: 0;
     height: 0;
     border: 10px solid transparent;
-    border-left-color: rgba(220, 248, 198, 0.8); /* Цвет фона сообщения */
+    border-left-color: $chat-outgoing;
     border-right: 0;
     border-top: 0;
     margin-top: 0;
@@ -1650,8 +1759,7 @@ div.chat-msg-group {
 
   /* Стили для сообщений от другого пользователя */
   .other-message {
-    background-color: rgba(0, 0, 255, 0.6);
-    color: white;
+    background-color: $chat-incoming;
     align-self: flex-start;
     margin: 0 auto 0 0.7rem;
     border-top-left-radius: 0;
@@ -1659,14 +1767,14 @@ div.chat-msg-group {
   }
 
   .other-message.current {
-    border:3px solid rgba(0, 0, 64, 0.8);
+    border: 3px solid $chat-accent;
   }
   
   .other-message.isAutorChange.current::after {
     left: -13px;
     border-width: 13px;
     margin-top: -3px;
-    border-right-color:rgba(0, 0, 64, 0.8);
+    border-right-color: $chat-accent;
   }
 
   .other-message.isAutorChange::after {
@@ -1677,7 +1785,7 @@ div.chat-msg-group {
     width: 0;
     height: 0;
     border: 10px solid transparent;
-    border-right-color: rgba(0, 0, 255, 0.6); /* Цвет фона сообщения */
+    border-right-color: $chat-incoming;
     border-left: 0;
     border-top: 0;
     margin-top: 0;
@@ -1887,8 +1995,8 @@ div.chatControls,div.chat-msg-group {
       cursor: pointer;
     }
     &.active a {
-      background: rgba(74, 95, 193, 0.15);
-      color: #4a5fc1;
+      background: $chat-incoming;
+      color: $chat-accent;
     }
   }
   .actions + .chat-select-toggle {
@@ -1909,6 +2017,7 @@ div.chat-app header div.chatControls {
   .chat-select-toggle {
     display: flex;
     align-items: center;
+    color: $chat-accent;
   }
   .actions > a,
   .actions > span,
@@ -2070,7 +2179,7 @@ div.chat-send-group {
   }
   div.recordBlock {
     position: fixed;
-    background-color: rgba(255,255,255,0.5);
+    background-color: rgba(14, 20, 30, 0.78);
     z-index: 1010;
     display: none;
     top:0;
@@ -2093,7 +2202,8 @@ div.chat-send-group {
       left: 50%;
       transform: translateX(-50%);
       width: 180px; /* Задайте нужную ширину или используйте width: 100%; */
-      background-color: rgba(255, 255, 255, 0.7);
+      background-color: $chat-panel;
+      color: $chat-text;
       border-radius: 13px;
       text-align: center; /* Центрируем содержимое */
       .rec-indicator {
@@ -2178,13 +2288,11 @@ div.chat-send-group {
 }
 
 div.chat-send-group.isReply {
-  background-color: rgba(256, 256, 256, 0.5);
-  border-radius: 0.7rem;
   div.chat-send-group-parent {
     padding: 0.3rem 0.3rem 0.1rem 0.3rem;
     line-height: 1;
     div.csgp-header {
-      color: #007bff;
+      color: $chat-accent;
       font-weight: 400;
       span.autor {
         font-weight: 700;  
@@ -2207,13 +2315,63 @@ div.chat-send-group.isReply {
       top: 0.1rem;
       right: 0.1rem;
       cursor: pointer;
-      color: red;
+      color: $chat-danger;
+      opacity: 1;
       width: 1rem;
     }
   }
 }
 
 div.chat-app {
+  background: $chat-canvas;
+
+  header, > .chat-send-group {
+    color: $chat-text;
+    border-radius: 0.85rem;
+    background: $chat-panel;
+    box-shadow: 0 1px 4px rgba(4, 9, 17, 0.24);
+  }
+
+  > .chat-send-group {
+    padding: 0.35rem;
+  }
+
+  #chatMessages {
+    color: $chat-text;
+    tr.checked {
+      background: $chat-panel;
+    }
+    a[href] {
+      color: $chat-mint;
+    }
+    .imgBlock .img .actions {
+      background: $chat-panel;
+    }
+  }
+
+  .userIco.userPhoto {
+    color: $chat-mint;
+    background: $chat-outgoing;
+    border-color: #527672;
+  }
+
+  #chat-input {
+    color-scheme: dark;
+    color: $chat-text;
+    background: $chat-canvas;
+    border-color: #727f94;
+    border-radius: 0.65rem;
+
+    &::placeholder {
+      color: $chat-muted;
+    }
+  }
+
+  #chat-input:focus-visible {
+    outline: 2px solid $chat-accent;
+    outline-offset: 1px;
+  }
+
   div.react-bootstrap-table {
     overflow: auto;
     table {
@@ -2232,7 +2390,6 @@ div.chat-app {
 }
 
 //групповое выделение сообщений (forms/Chat.jsx): галочка - псевдоэлемент ячейки, классы строк - rowClasses
-$chat-sel-color: #4a5fc1;
 div.chat-app.chat-select-mode {
   table#chatMessages {
     -webkit-user-select: none;
@@ -2254,10 +2411,10 @@ div.chat-app.chat-select-mode {
         width: 22px;
         height: 22px;
         box-sizing: border-box;
-        border: 2px solid $chat-sel-color;
+        border: 2px solid $chat-accent;
         border-radius: 50%;
-        background: #fff;
-        color: #fff;
+        background: $chat-canvas;
+        color: $chat-canvas;
         font-size: 13px;
         font-weight: 700;
         line-height: 18px;
@@ -2267,11 +2424,11 @@ div.chat-app.chat-select-mode {
     }
     > tbody > tr.msg-selected {
       > td {
-        background-color: rgba(74, 95, 193, 0.14);
+        background-color: #363851;
       }
       > td::before {
         content: '\2713';
-        background: $chat-sel-color;
+        background: $chat-accent;
       }
     }
   }
@@ -2309,7 +2466,8 @@ div.chat-select-bar {
   align-items: center;
   gap: 0.4rem;
   padding: 0.2rem 0.4rem;
-  background: #fff;
+  color: $chat-text;
+  background: $chat-panel;
   border-radius: 0.7rem;
   box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.1);
   -webkit-user-select: none;
@@ -2343,7 +2501,7 @@ div.chat-select-bar {
     border: none;
     border-radius: 0.5rem;
     background: transparent;
-    color: $chat-sel-color;
+    color: $chat-accent;
     font-size: 0.72rem;
     line-height: 1.1;
     cursor: pointer;
@@ -2351,25 +2509,25 @@ div.chat-select-bar {
       font-size: 1.35rem;
     }
     &:hover:not(:disabled) {
-      background: rgba(74, 95, 193, 0.1);
+      background: $chat-incoming;
     }
     &:disabled {
       opacity: 0.35;
       cursor: default;
     }
     //действие недоступно для выбранных (нажатие объяснит почему)
-    &.muted {
-      opacity: 0.45;
+    &.muted:not(:disabled) {
+      opacity: 0.76;
     }
     &.danger {
-      color: #d9363e;
+      color: $chat-danger;
       &:hover:not(:disabled) {
         background: rgba(217, 54, 62, 0.1);
       }
     }
     &.csb-close {
       min-width: 2.4rem;
-      color: #6c757d;
+      color: $chat-muted;
     }
   }
   @media (max-width: 400px) {
@@ -2395,7 +2553,20 @@ div.chat-select-bar {
 }
 
 .pro-sidebar > .pro-sidebar-inner > img.sidebar-bg {
-  top: 50px !important;
+  top: auto;
+  bottom: 3rem;
+  height: auto;
+  opacity: 0.08;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .pro-sidebar {
+    transition: none;
+  }
+  .app .unread-badge {
+    animation: none;
+  }
 }
 
 div.yandexMapRoot {
@@ -2464,6 +2635,7 @@ div.captcha-block {
     width: auto;
     margin: 0;
     padding: 0;
+    z-index: 500;
   }
   input {
     height: 3.5rem;

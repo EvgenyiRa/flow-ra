@@ -3404,8 +3404,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
             whiteSpace: 'nowrap',
           }}
         >
-          <a title={tx('aside.goHome')}
-            onClick={()=>{
+          <a href="#/" title={tx('aside.goHome')} aria-label={tx('aside.goHome')}
+            onClick={(event)=>{
+              event.preventDefault();
               window.location.hash='';
               refTableContacts.current.setState((prevState) => ({
                 selectRow: undefined,
@@ -3417,9 +3418,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
             <FcHome/>
           </a>
           {intl.formatMessage({ id: 'sidebarTitle' })}
-          <div className="menu-close" title={tx('aside.hideMenu')} onClick={()=>handleHideSidebar()}>
-              <CgCloseR/>
-          </div>
+          <button type="button" className="menu-close" title={tx('aside.hideMenu')} aria-label={tx('aside.hideMenu')} onClick={handleHideSidebar}>
+            <CgCloseR aria-hidden="true"/>
+          </button>
         </div>
       </SidebarHeader>
       <SidebarContent style={{display:(menuType==='home')?'block':'none'}}>
@@ -3474,9 +3475,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
             tbody {
               /*доступность контакта (выбранная строка .checked сохраняет свой цвет)*/
               tr.contact-online:not(.checked) > td {
-                /*онлайн: космический зелёный - неоновая кромка и свечение туманности*/
-                background: linear-gradient(90deg, rgba(0,255,170,.40) 0%, rgba(0,190,140,.20) 50%, rgba(0,255,200,.06) 100%);
-                box-shadow: inset 3px 0 0 #00ffae, inset 0 0 14px rgba(0,255,174,.22);
+                background: linear-gradient(90deg, rgba(66,206,182,.24), rgba(66,206,182,.05));
+                box-shadow: inset 3px 0 #76e3ca;
               }
               tr.contact-offline:not(.checked) > td {
                 /*офлайн: приглушённый холодный серый*/
@@ -3486,8 +3486,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
               tr.contact-offline:not(.checked) .userIco {
                 filter: grayscale(.6);
               }
-              tr.checked {
-                background-color:#905ED8;
+              tr.checked > td {
+                background-color: #514887;
+                box-shadow: inset 3px 0 #d6cbff;
               }
               td {
                 padding: 0.1rem;

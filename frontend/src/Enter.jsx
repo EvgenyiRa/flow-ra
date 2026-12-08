@@ -1,9 +1,7 @@
 import { Fragment, useState,  useRef, createRef,useEffect } from 'react';
 import {createPortal} from 'react-dom';
 import './styles/App.scss';
-import './styles/enter.css';
-import EnterLogin from './img/enter_login.png';
-import EnterPassword from './img/enter_password.png';
+import './styles/sign-in.css';
 import WinModal from './components/WinModal';
 import AlertPlus from './components/AlertPlus';
 import ConfirmPlus from './components/ConfirmPlus';
@@ -15,7 +13,6 @@ import Auth2faModal from './components/Auth2faModal';
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
 import Button from 'react-bootstrap/Button';
-import Email from './img/email.png';
 
 import {setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
 import {userCard,getModalActivationConfirm} from './forms/admin/Users';
@@ -60,14 +57,6 @@ function getAuthGen(params) {
   })
 }
 
-//ссылки под формой входа - по центру (ширина текста зависит от языка)
-const linkCenter={
-  position:'absolute',
-  left:'50%',
-  transform:'translateX(-50%)',
-  whiteSpace:'nowrap'
-};
-
 const enterContacts=import.meta.env.VITE_CONTACT_LINKS;
 
 //максимальное ожидание готовности Service Worker, мс
@@ -104,7 +93,6 @@ function Enter({setIsAuth}) {
   //перерисовка формы на выбранном языке
   useLang((state)=>state.lang);
   const [resultAuth,setResultAuth]=useState(null);
-  const [typeEnter,setTypeEnter]=useState(1);
   //двухфакторная аутентификация: состояние окна ввода кода (null - закрыто), см. Auth2faModal;
   //логин/пароль (для повторной отправки кода) и token - в ref, без перерисовки формы входа
   const [twoFa,setTwoFa]=useState(null),
@@ -452,120 +440,50 @@ function Enter({setIsAuth}) {
     });  
   }
 
-  const handleEnter=()=>{
-    setResultAuth('');
-    setTypeEnter(1);
-  } 
-  
-  const WinGen=()=>{
-    if (typeEnter===1) {
-      const loginTitle=tx('enter.loginTitle');
-      return <div id="login" className="login">
-              <h2>{tx('enter.authTitle')}</h2>
-              <div className="divUsrPwd">
-                <img htmlFor="user" className="icon-user" src={EnterLogin} title={loginTitle} alt={tx('enter.loginPlaceholder')} />
-                <input className="user" id="user" title={loginTitle} placeholder={tx('enter.loginPlaceholder')}/>
-                <img htmlFor="password" className="icon-user" src={EnterPassword} title={tx('common.password')} alt={tx('common.password')}/>
-                <input type="password" className="password" id="password" placeholder={tx('common.password')}/>
-                <input type="submit" value={tx('enter.signIn')} className="but_enter" onClick={()=>butEnterClick()}/>
-                <a 
-                  onClick={()=>handleRemember()}
-                  style={{...linkCenter,top:'8.7rem'}}
-                  title={tx('enter.toRestore')}
-                  className='link-animation'
-                >{tx('enter.forgotPwd')}</a>
-                {(regOn) && <a
-                  onClick={()=>{
-                    userCard(
-                      refWinModal,
-                      refAlertPlus,
-                      undefined,
-                      'add',
-                      (params)=>{
-                        params.funcName='setUser';
-                        getAuthGen(params).then((response)=>{
-                          const errTxtDef=tx('enter.regError');
-                          let errTxt='';
-                          if (typeof response?.data==='object') {
-                            if (response.data?.user_id===-7) {
-                              refWinModal.current.setState(
-                                refWinModal.current.defState,
-                                ()=>{
-                                  params.activateCodeConfirmType='registration'; 
-                                  getModalActivationConfirm(
-                                    refWinModal,
-                                    params,
-                                    response.data,
-                                    getAuthGen,
-                                    setModalActivationConfirmRes
-                                  ); 
-                                }
-                              );                                   
-                            }
-                            else if (typeof response.data?.err==='string') {
-                              errTxt=txs(response.data.err);
-                            }
-                            else {
-                              errTxt=errTxtDef; 
-                            }
-                          }
-                          else {
-                            errTxt=errTxtDef;              
-                          }
-                          if (errTxt!=='')
-                            refAlertPlus.current.handleShow(errTxt);
-                        });
-                      },
-                      true
-                    )
-                  }}
-                  style={{...linkCenter,top:'9.8rem'}}
-                  title={tx('enter.toRegister')}
-                  className='link-animation'
-                >{tx('enter.register')}</a>}
-                <label style={{position:'absolute',top: '7.5rem',color:'white',left:'7%',fontSize:'14px',textShadow: '0 1px red'}}>{txs(resultAuth)}</label>
-              </div>
-          </div>
-    }
-    else if (typeEnter===2) {
-      const emailTitle=tx('enter.emailTitle');
-      return <div id="login" className="login">
-              <h2 style={{margin: '1rem 0',fontSize: '1.5rem'}}>{tx('enter.pwdRestore')}</h2>
-              <div className="divUsrPwd">
-                <img htmlFor="email" className="icon-user" src={Email} title={emailTitle} alt="Email" style={{height: '2rem',marginTop: '0.4rem'}}/>
-                <input 
-                  className="user" 
-                  id="email" 
-                  type="email" 
-                  style={{paddingLeft: '4rem'}} 
-                  placeholder="Email" 
-                  title={emailTitle}
-                />
-                {/*<img htmlFor="captcha" className="icon-user" src={EnterPassword} title={tx('common.password')} alt={tx('common.password')}/>*/}
-                {/*CaptchaSvg(captcha,captchaRefresh,typeEnter)
-                <input type="string" className="password" id="captcha" placeholder={(captcha.type===1)?"Код":'Решение'} title="Введите код на картинке" style={{paddingLeft:'9.1rem',fontSize:'0.9rem'}}/>
-                <input type="submit" style={{fontSize:'12px'}} value="Отправить" className="but_enter" title="Отправить на указанный Email новый временный пароль" onClick={()=>handleRememberSend()}/>
-                */}                
-                <a 
-                  onClick={()=>handleEnter()}
-                  style={{...linkCenter,top:'8.7rem'}}
-                  title={tx('enter.toLogin')}
-                  className='link-animation'
-                >{tx('enter.login')}</a>
-                {(regOn) && <a
-                  onClick={()=>{/*handleRegistration(1)*/}}
-                  style={{...linkCenter,top:'9.8rem'}}
-                  title={tx('enter.toRegister')}
-                  className='link-animation'
-                >{tx('enter.register')}</a>}
-                <label style={{position:'absolute',top: '7.5rem',color:'white',left:'7%',fontSize:'14px',textShadow: '0 1px red'}}>{txs(resultAuth)}</label>
-              </div>
-          </div>
-    }
-    else {
-      return null;
-    }
-  }
+  const handleRegister=()=>{
+    userCard(
+      refWinModal,
+      refAlertPlus,
+      undefined,
+      'add',
+      (params)=>{
+        params.funcName='setUser';
+        getAuthGen(params).then((response)=>{
+          const errTxtDef=tx('enter.regError');
+          let errTxt='';
+          if (typeof response?.data==='object') {
+            if (response.data?.user_id===-7) {
+              refWinModal.current.setState(
+                refWinModal.current.defState,
+                ()=>{
+                  params.activateCodeConfirmType='registration';
+                  getModalActivationConfirm(
+                    refWinModal,
+                    params,
+                    response.data,
+                    getAuthGen,
+                    setModalActivationConfirmRes
+                  );
+                }
+              );
+            }
+            else if (typeof response.data?.err==='string') {
+              errTxt=txs(response.data.err);
+            }
+            else {
+              errTxt=errTxtDef;
+            }
+          }
+          else {
+            errTxt=errTxtDef;
+          }
+          if (errTxt!=='')
+            refAlertPlus.current.handleShow(errTxt);
+        });
+      },
+      true
+    );
+  };
 
   const langSelectTarget=document.getElementById('public-lang-select'),
         langSelect=<LangSelect
@@ -574,7 +492,7 @@ function Enter({setIsAuth}) {
           onSelect={(lang)=>setLang(lang)}
         />;
   return(
-    <div className="backgroundContainer">
+    <div className="sign-in-page">
       <Loading ref={refLoading}/>
       <AlertPlus ref={refAlertPlus}/>
       <ConfirmPlus ref={refConfirmPlus}/>
@@ -586,11 +504,37 @@ function Enter({setIsAuth}) {
         onResend={handleTwoFaResend}
         onCancel={closeTwoFa}
       />
-      <div className="loginContainer">
-        <div className="enterContent">
-          <h1 className="enterTitle">{tx('description')}</h1>
-          {WinGen()}
-          {((import.meta.env.VITE_PERSONAL_USE_NOTICE==='1') && (regOn===false) && (typeEnter===1)) && (
+      <div className="sign-in-layout">
+        <div className="sign-in-identity">
+          <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
+          <p>{tx('description')}</p>
+        </div>
+        <div className="sign-in-panel">
+          <form id="login" method="post" className="sign-in-card" onSubmit={(event)=>{
+            event.preventDefault();
+            butEnterClick();
+          }}>
+            <h2>{tx('enter.authTitle')}</h2>
+            <label htmlFor="user">{tx('enter.loginPlaceholder')}</label>
+            <input id="user" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} title={tx('enter.loginTitle')} />
+            <label htmlFor="password">{tx('common.password')}</label>
+            <input id="password" name="password" type="password" autoComplete="current-password" />
+            <div className="divUsrPwd" aria-live="polite">
+              <label>{txs(resultAuth)}</label>
+            </div>
+            <input type="submit" className="but_enter" value={tx('enter.signIn')} />
+            <div className="sign-in-links">
+              <a href="#login" title={tx('enter.toRestore')} onClick={(event)=>{
+                event.preventDefault();
+                handleRemember();
+              }}>{tx('enter.forgotPwd')}</a>
+              {(regOn) && <a href="#login" title={tx('enter.toRegister')} onClick={(event)=>{
+                event.preventDefault();
+                handleRegister();
+              }}>{tx('enter.register')}</a>}
+            </div>
+          </form>
+          {((import.meta.env.VITE_PERSONAL_USE_NOTICE==='1') && (regOn===false)) && (
             <div className="enterPersonalUse">
               {tx('enter.personalUseNotice')}
               <small>
@@ -615,10 +559,10 @@ function Enter({setIsAuth}) {
               ))}
             </span>
           </div>}
+          <PWAInstallButton/>
         </div>
       </div>
       {(langSelectTarget)?createPortal(langSelect,langSelectTarget):langSelect}
-      <PWAInstallButton/>
     </div>
   );
 }
