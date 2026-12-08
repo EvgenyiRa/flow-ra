@@ -74,35 +74,83 @@ $home-aubergine: #301b37;
   display: grid;
   align-items: end;
   flex: 1 0 auto;
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  overflow: clip;
   color: #fff;
   background: linear-gradient(0deg, rgba($home-aubergine, 0.58), rgba($home-aubergine, 0.26) 38%, transparent 70%),
               $home-aubergine url('/img/raVideoChat.webp') center 32% / cover no-repeat;
 }
 
 .messenger-home__intro {
+  z-index: 1;
   --intro-padding: clamp(1.5rem, 6vw, 6rem);
   padding: var(--intro-padding);
   background: linear-gradient(to bottom, transparent, rgba($home-aubergine, 0.74) var(--intro-padding), rgba($home-aubergine, 0.8));
 
   .flow-wordmark {
-    color: #fff7fc;
+    --wordmark-glow-peak: 1px 2px 0 #1a1021, 0.035em 0.055em 0.04em rgba(82, 46, 105, 0.95),
+                         0.06em 0.10em 0.16em rgba(211, 157, 241, 0.72);
+    color: #fffbfe;
+    letter-spacing: -0.035em;
+    text-shadow: 1px 2px 0 #1a1021, 0.035em 0.055em 0.04em rgba(82, 46, 105, 0.85),
+                 0.06em 0.10em 0.16em rgba(211, 157, 241, 0.48);
 
     span {
-      color: #efd2fa;
+      color: #f5e7ff;
     }
   }
 
   p {
     margin: 0.5rem 0 0;
-    color: #e7d8e6;
+    color: #f9f4f9;
     font-size: clamp(1.05rem, 2.2vw, 1.5rem);
+    font-weight: 600;
+    line-height: 1.4;
+    text-shadow: 0 1px 0 #1a1021, 1px 3px 5px rgba(174, 123, 198, 0.45);
   }
 }
 
 @keyframes wordmark-glow {
   to {
-    text-shadow: 0 0 14px rgba(175, 151, 250, 0.8), 0 0 32px rgba(241, 150, 223, 0.6), 0 0 44px rgba(250, 206, 154, 0.24);
+    text-shadow: var(--wordmark-glow-peak, 0 0 14px rgba(175, 151, 250, 0.8), 0 0 32px rgba(241, 150, 223, 0.6), 0 0 44px rgba(250, 206, 154, 0.24));
   }
+}
+
+@supports (mask: radial-gradient(black, transparent) no-repeat) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .sign-in-art[data-loaded="true"]::after,
+    .messenger-home::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      top: 50%;
+      left: 50%;
+      height: 58%;
+      aspect-ratio: 2;
+      transform: translate(-50%, -50%);
+      background: linear-gradient(105deg, #90eeff 15%, #d2a7ff 50%, #ffcf91 85%);
+      mix-blend-mode: overlay;
+      mask: radial-gradient(ellipse closest-side, #000 15%, transparent) no-repeat;
+      mask-size: 66% 100%;
+      opacity: 0;
+      animation: lip-iridescence 4.8s ease-in-out infinite alternate;
+    }
+
+    .messenger-home::after {
+      // Высота WebP при cover. При кадрировании от 32% центр губ находится ещё на 18% высоты картинки ниже этой точки.
+      --art-height: max(100%, calc(100cqw * 928 / 1664));
+      top: calc(32% + var(--art-height) * 0.18);
+      height: calc(var(--art-height) * 0.58);
+    }
+  }
+}
+
+@keyframes lip-iridescence {
+  from { opacity: 0.22; mask-position: -50% center; }
+  22%, 72% { opacity: 0.85; }
+  to { opacity: 0.22; mask-position: 150% center; }
 }
 
 .messenger-home__contacts {

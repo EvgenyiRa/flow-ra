@@ -74,32 +74,6 @@
   object-fit: cover;
 }
 
-@supports (mask: radial-gradient(black, transparent) no-repeat) {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .sign-in-art[data-loaded="true"]::after {
-      content: "";
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      height: 58%;
-      aspect-ratio: 2;
-      transform: translate(-50%, -50%);
-      background: linear-gradient(105deg, #90eeff 15%, #d2a7ff 50%, #ffcf91 85%);
-      mix-blend-mode: overlay;
-      mask: radial-gradient(ellipse closest-side, #000 15%, transparent) no-repeat;
-      mask-size: 66% 100%;
-      opacity: 0;
-      animation: lip-iridescence 4.8s ease-in-out infinite alternate;
-    }
-  }
-}
-
-@keyframes lip-iridescence {
-  from { opacity: 0.22; mask-position: -50% center; }
-  22%, 72% { opacity: 0.85; }
-  to { opacity: 0.22; mask-position: 150% center; }
-}
-
 .sign-in-panel {
   display: grid;
   gap: 1rem;
