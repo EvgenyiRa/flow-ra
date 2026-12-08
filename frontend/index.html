@@ -16,7 +16,7 @@
       content="Flow-ra — self-hosted мессенджер с чатами и видеозвонками. Документация проекта и книга «Объёмное мышление: взгляд ИИ»."
     />
     <title>Flow-ra — мессенджер, документация и книга</title>
-    <style>
+    <style id="public-page-styles">
       html {
         scroll-behavior: smooth;
         scroll-padding-top: 7rem;
@@ -280,6 +280,35 @@
         font-size: 1.12rem;
       }
 
+      .public-doc-download {
+        padding: 0.55rem 0.85rem;
+        border: 1px solid #d5c9f4;
+        border-radius: 8px;
+        color: #4a3b91;
+        background: #f0edfb;
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 650;
+        cursor: pointer;
+      }
+
+      .public-doc-download:hover {
+        background: #e6dcfc;
+      }
+
+      .public-doc-download:focus-visible {
+        outline: 2px solid #5940b5;
+        outline-offset: 3px;
+      }
+
+      .public-doc-file {
+        scroll-padding-top: 1rem;
+      }
+
+      .public-doc-file .public-main {
+        padding-top: 1.5rem;
+      }
+
       .public-toc {
         display: flex;
         flex-wrap: wrap;
@@ -501,6 +530,7 @@
             через собственный SFU-сервер (mediasoup), PWA с push-уведомлениями.
             Все данные остаются на вашем сервере.
           </p>
+          <button type="button" class="public-doc-download">Скачать документацию (HTML)</button>
           <ul class="public-toc" aria-label="Содержание документации">
             <li><a href="#docs-features">Возможности</a></li>
             <li><a href="#docs-privacy">Приватность</a></li>
@@ -800,6 +830,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             through your own mediasoup SFU server, and a PWA with push notifications.
             All data remains on your server.
           </p>
+          <button type="button" class="public-doc-download">Download documentation (HTML)</button>
           <ul class="public-toc" aria-label="Documentation contents">
             <li><a href="#en-docs-features">Features</a></li>
             <li><a href="#en-docs-privacy">Privacy</a></li>
@@ -1097,6 +1128,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             自托管即时通讯系统，支持视频通话：聊天、群组和频道，通过自有 mediasoup SFU 服务器进行通话和会议，
             并提供带推送通知的 PWA。所有数据都保存在您的服务器上。
           </p>
+          <button type="button" class="public-doc-download">下载文档（HTML）</button>
           <ul class="public-toc" aria-label="文档目录">
             <li><a href="#zh-docs-features">功能</a></li>
             <li><a href="#zh-docs-privacy">隐私</a></li>
@@ -1421,6 +1453,42 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
       if (window.location.hash==='#book') {
         window.location.replace(document.querySelector('#book a:not([hidden])').href);
       }
+
+      document.getElementById('documentation').addEventListener('click',(event)=>{
+        const button=event.target.closest?.('.public-doc-download');
+        if (!button) return;
+
+        const article=button.closest('article').cloneNode(true);
+        article.querySelector('.public-doc-download').remove();
+        article.querySelector('.public-top-link').remove();
+        article.removeAttribute('data-public-lang');
+        article.classList.add('public-section');
+        article.querySelectorAll('a[href^="/"]').forEach((link)=>{
+          link.href=new URL(link.getAttribute('href'),document.baseURI).href;
+        });
+
+        const title=article.querySelector('h1').textContent.trim();
+        const file=document.implementation.createHTMLDocument(`Flow-ra — ${title}`);
+        file.documentElement.lang=article.lang;
+        file.documentElement.className='public-doc-file';
+        file.head.insertAdjacentHTML('afterbegin','<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">');
+        file.head.append(document.getElementById('public-page-styles').cloneNode(true));
+        file.body.id='public-page';
+        const main=file.createElement('main');
+        main.className='public-main';
+        main.append(article);
+        file.body.append(main);
+
+        const blob=new Blob(['<!doctype html>\n',file.documentElement.outerHTML],{type:'text/html;charset=utf-8'});
+        const url=URL.createObjectURL(blob);
+        const link=document.createElement('a');
+        link.href=url;
+        link.download=`flow-ra-docs-${article.lang}.html`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      });
 
       document.addEventListener('click',(event)=>{
         if (event.defaultPrevented || event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
