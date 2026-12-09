@@ -21,6 +21,7 @@ conversation-book-old-new.diff
 # Локальная история и экспорты ИИ-агентов
 .kimi/
 .kimi-code/
+.gemini/
 .agent-exports/
 kimi-export-session*
 codex-session-*

@@ -1,5 +1,5 @@
 {
-  "name": "Flow-ra · Codex + Kimi + Claude Code",
+  "name": "Flow-ra · Codex + Kimi + Claude Code + Antigravity",
   "build": {
     "dockerfile": "Dockerfile"
   },
@@ -10,13 +10,15 @@
     "vscode": {
       "extensions": [
         "anthropic.claude-code",
-        "openai.chatgpt"
+        "openai.chatgpt",
+        "google.google-antigravity"
       ]
     }
   },
   "mounts": [
     "source=devcontainer-vscode-extensions,target=/home/vscode/.vscode-server/extensions,type=volume",
-    "source=devcontainer-codex-auth,target=/home/vscode/.codex,type=volume"
+    "source=devcontainer-codex-auth,target=/home/vscode/.codex,type=volume",
+    "source=flow-ra_devcontainer-antigravity,target=/home/vscode/.gemini,type=volume"
   ],
   "features": {
     "ghcr.io/helpers4/devcontainer/kimi-dev:1": {

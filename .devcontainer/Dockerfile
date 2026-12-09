@@ -5,6 +5,20 @@ ARG CODEX_VERSION=0.174.0
 
 USER root
 
+# Часовой пояс Франкфурта и немецкая локаль контейнера.
+ENV TZ=Europe/Berlin
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends locales tzdata \
+ && ln -snf "/usr/share/zoneinfo/${TZ}" /etc/localtime \
+ && printf '%s\n' "${TZ}" > /etc/timezone \
+ && sed -i 's/^# de_DE\.UTF-8 UTF-8$/de_DE.UTF-8 UTF-8/' /etc/locale.gen \
+ && locale-gen \
+ && update-locale LANG=de_DE.UTF-8 \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV LANG=de_DE.UTF-8
+
 RUN mkdir -p /home/vscode/.vscode-server/extensions \
  && chown -R vscode:vscode /home/vscode/.vscode-server
 
@@ -41,4 +55,16 @@ RUN set -eux; \
 
 RUN mkdir -p /home/vscode/.codex && chown vscode:vscode /home/vscode/.codex
 
+RUN install -d -m 0700 -o vscode -g vscode /home/vscode/.gemini
+
 USER vscode
+
+ENV PATH="${PATH}:/home/vscode/.local/bin"
+
+# Официальный установщик Antigravity CLI: https://antigravity.google/docs/getting-started/?tab=cli
+RUN set -eu; \
+    installer="$(mktemp)"; \
+    trap 'rm -f "$installer"' EXIT; \
+    curl -fsSL --retry 3 --retry-delay 2 -o "$installer" https://antigravity.google/cli/install.sh; \
+    bash "$installer" --dir /home/vscode/.local/bin; \
+    /home/vscode/.local/bin/agy --version
