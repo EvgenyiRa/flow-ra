@@ -311,7 +311,8 @@ export async function registerTestUsers(
   ids: TestUserIds
 ): Promise<void> {
   const nums = (Object.keys(users).map(Number) as UserNum[]).sort();
-  for (const [i, n] of nums.entries()) {
+  for (let i=0;i<nums.length;i++) {
+    const n=nums[i];
     await test.step(`Регистрация и авторизация User${n}`, async () => {
       const page = pages[n - 1];
       await loadGen(page);

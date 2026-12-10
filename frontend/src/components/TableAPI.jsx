@@ -278,7 +278,8 @@ class TableAPI extends React.Component {
       if ((prOk) && (!this._unmounted)) {
         const setRes=async (res)=>{
           if (this._unmounted) {
-            //ответ пришёл после размонтирования таблицы
+            //ответ пришёл после размонтирования таблицы (счётчик загрузки сбрасываем, если родитель ещё смонтирован)
+            this.props.obj.stateLoadObj?.current?.handleHide?.();
             return;
           }
           var newState={};
@@ -320,6 +321,7 @@ class TableAPI extends React.Component {
               newState=resBSR;
             }
             if (this._unmounted) {
+              this.props.obj.stateLoadObj?.current?.handleHide?.();
               return;
             }
           }

@@ -33,11 +33,8 @@ module.exports=async (groupId,msgs,authKey)=> {
                                case when ga2.id is not null then true
                                   else false
                                end is_chat_groups_admin
-                          From (SELECT COALESCE(R3.USER_ID,R4.USER_ID) id,
-                                        COALESCE(R3.FIO,r4.fio) fio,
-                                        COALESCE(R3.login,r4.login) login, 
-                                        COALESCE(R3.email,r4.email) email, 
-                                        COALESCE(R3.phone,r4.phone) phone                            
+                          From (SELECT R3.USER_ID id,
+                                       R3.fio, R3.login, R3.email, R3.phone
                                   from chat_groups g
                                   join chat_groups_members gm
                                     on g.id=gm.chat_groups_id
@@ -46,13 +43,11 @@ module.exports=async (groupId,msgs,authKey)=> {
                                   join chat_msgs m
                                     on m.chat_groups_id=g.id
                                   and m.id=ANY($2::int[])
-                                  and m.type in (8,9,12)                          
-                                  left join REP_USERS R3
-                                    on m.type in (8,12)
-                                  and m.txt::int=r3.user_id
-                                  left join REP_USERS R4
-                                    on m.type=9
-                                  and r4.user_id=ANY(string_to_array(m.txt, ',')::int[])                          
+                                  and m.type in (8,9,10,11,12)
+                                  join REP_USERS R3
+                                    on r3.user_id=ANY(string_to_array(
+                                      case when m.type in (8,9,10,11,12) and m.txt ~ '^[0-9]+(,[0-9]+)*$' then m.txt end, ','
+                                    )::int[])
                                 where g.id=$1
                                 Union all 
                                 SELECT R3.USER_ID id,

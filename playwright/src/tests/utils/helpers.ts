@@ -1,4 +1,4 @@
-import { Page, expect, BrowserContext, Worker, test } from '@playwright/test';
+import { Page, Locator, expect, BrowserContext, Worker, test } from '@playwright/test';
 import query from '../../db_apis/query';
 import redis from '../../services/redis';
 import database from '../../services/database';
@@ -573,53 +573,16 @@ export async function waitForCaptcha(page: Page): Promise<string> {
 }
 
 /**
- * Заполняет форму регистрации через DOM, обходя React-controlled input
+ * Заполняет поля модального окна регистрации
  */
 export async function fillRegistrationForm(
-  page: Page,
+  modal: Locator,
   data: { fio: string; login: string; email: string; password: string }
 ): Promise<void> {
-  await page.waitForSelector('.modal.show', { timeout: 10_000 });
-
-  await page.evaluate((d) => {
-    const setNativeValue = (el: HTMLInputElement, value: string) => {
-      const valueSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        'value'
-      )?.set;
-      valueSetter?.call(el, value);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-      el.dispatchEvent(new Event('blur', { bubbles: true }));
-    };
-
-    const findInputByLabel = (label: string): HTMLInputElement | null => {
-      const labels = Array.from(document.querySelectorAll('label'));
-      const lbl = labels.find((l) => 
-        l.textContent?.trim().toLowerCase().includes(label.toLowerCase())
-      );
-      if (!lbl) return null;
-      
-      const htmlFor = lbl.getAttribute('for');
-      if (htmlFor) {
-        const inp = document.getElementById(htmlFor) as HTMLInputElement;
-        if (inp) return inp;
-      }
-      
-      const parent = lbl.closest('.form-group, .mb-3, div');
-      return parent?.querySelector('input') as HTMLInputElement ?? null;
-    };
-
-    const fioInput = findInputByLabel('ФИО');
-    const loginInput = findInputByLabel('Логин');
-    const emailInput = findInputByLabel('Email');
-    const pwdInput = findInputByLabel('Пароль');
-
-    if (fioInput) setNativeValue(fioInput, d.fio);
-    if (loginInput) setNativeValue(loginInput, d.login);
-    if (emailInput) setNativeValue(emailInput, d.email);
-    if (pwdInput) setNativeValue(pwdInput, d.password);
-  }, data);
+  await modal.locator('#inputName').fill(data.fio);
+  await modal.locator('#inputLogin').fill(data.login);
+  await modal.locator('#inputPassword').fill(data.password);
+  await modal.locator('#inputEmail').fill(data.email);
 }
 
 /**
@@ -1142,7 +1105,7 @@ export async function submitRegistrationForm(page: Page, TEST_DATA: TestUserData
       continue;
     }
 
-    await fillRegistrationForm(page, TEST_DATA);
+    await fillRegistrationForm(regModal, TEST_DATA);
     await expect(captchaBlock.locator('svg').first()).toBeVisible({ timeout: 10_000 });
     const captchaKey = await waitForCaptcha(page);
     let captchaText: string | null = null;

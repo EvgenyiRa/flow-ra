@@ -1361,10 +1361,10 @@ test.describe.serial('Сценарии взаимодействия пользо
     else {
       const regLink = page.locator('a[title="Перейти к регистрации"]');
       await regLink.click();
-      regModal = page.locator('.modal.show');
+      regModal = page.locator('.modal.show').filter({ has: page.locator('.captcha-block') }).last();
       await expect(regModal).toBeVisible({ timeout: 10_000 });
-      await fillRegistrationForm(page, {
-        fio: 'Bad Captcha Test',
+      await fillRegistrationForm(regModal, {
+        fio: 'Тест Неверной Капчи',
         login: testLogin,
         email: testEmail,
         password: generateValidPassword(),
@@ -1411,7 +1411,7 @@ test.describe.serial('Сценарии взаимодействия пользо
   const ldapOnly = 'Только при входе через LDAP (backend_l2 LDAP_RUN=1)';
   const loginLabel = (page: Page) => page.locator('.divUsrPwd label');
 
-  // ввод в поле React-формы (BootstrapInput) - как в fillRegistrationForm
+  // ввод в поле React-формы (BootstrapInput)
   const setInputValue = async (input: Locator, value: string) => {
     await input.evaluate((el: HTMLInputElement, v: string) => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(el, v);

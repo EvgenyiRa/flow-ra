@@ -62,7 +62,7 @@ const REG_DIRECT: TestUserData = {
 const regLink = (page: Page) => page.locator('a[title="Перейти к регистрации"]');
 const restoreLink = (page: Page) => page.locator('a[title="Перейти к восстановлению пароля"]');
 
-// ввод в поле React-формы (BootstrapInput) - как в fillRegistrationForm
+// ввод в поле React-формы (BootstrapInput)
 const setInputValue = async (input: Locator, value: string) => {
   await input.evaluate((el: HTMLInputElement, v: string) => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(el, v);

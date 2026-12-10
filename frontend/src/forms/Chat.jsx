@@ -1,4 +1,4 @@
-import { useState,useRef,useEffect,createRef,useCallback } from 'react';
+import { useState,useRef,useEffect,createRef,useCallback,useMemo } from 'react';
 import { useIntl } from 'react-intl';
 import Loading from '../components/Loading';
 import CustomWaitWindow from '../components/CustomWaitWindow';
@@ -113,7 +113,7 @@ for (const key in mediaTypeMap) {
   mediaTypeMapReverse[mediaTypeMap[key]]=key;
 }
 
-let user,keyAuth,cacheUsers,scrollableLastEvents;
+let user,keyAuth,scrollableLastEvents;
 
 const defChatState={val:'',row:1,visSend:false,edit:0};
 //поля ответа на сообщение в состоянии поля ввода (переотправка - отдельно, массив fwdRows)
@@ -153,10 +153,9 @@ function Chat(props) {
         refScrollContainer = useRef(null),
         //компонент смонтирован: отложенные действия (таймеры, ответы сервера, запись) после ухода из чата не выполняются
         refMounted = useRef(true),
-        viewMesagesQueue=useRef(null),
-        timeoutViewMesages=useRef(null),
+        pendingReads=useRef(new Map()),
         pendingObserverInit = useRef(false),
-        cacheGroupIdRef = useRef(null),
+        scrollGroupIdRef = useRef(null),
         //id чата, сообщения которого загружены в таблицу (undefined - идёт загрузка)
         refLoadedGroupId = useRef(undefined),
         //актуальная функция перехода к сообщению из поиска (goToTargetMsg текущего рендера)
@@ -166,6 +165,13 @@ function Chat(props) {
   
   //var setGroupId = useStoreChat((state) => state.setGroupId);
   var groupInfo = useStoreChat((state) => state.currentChat);
+  const cacheUsers=useMemo(()=>{
+    const users=(currUser)?{[currUser.id]:currUser}:{};
+    if (groupInfo?.chat_groups_type===1) {
+      users[groupInfo.id]={...groupInfo};
+    }
+    return users;
+  },[currUser?.id,groupInfo?.chat_groups_id]);
   var groupId = usePwaInstallButton((state) => state.groupId);
   var setCurrentChat = useStoreChat((state) => state.setCurrentChat);
   var isCallActive = useStoreVideoCall((state) => state.call!==null);
@@ -385,22 +391,40 @@ function Chat(props) {
   var getPrevMsgs=(targetId,isGoToTarget)=>{
     return new Promise((resolve, reject) => {
       try {
-        if ((!refTabMsgs.current.state.hasOwnProperty('isLoadPrevMsgs')) && (refTabMsgs.current.state.rows[0].id===-1)) {
+        const table=refTabMsgs.current;
+        if ((table) && (!table.state.isLoadPrevMsgs) && (table.state.rows[0]?.id===-1)) {
           refTabMsgs.current.state.isLoadPrevMsgs=true;
           refTabMsgs.current.state.rows.shift();
           refLoading.current.handleShow();
           var params={
-            groupId,
+            groupId:table.props.obj.paramGroup.groupId,
             lastId:refTabMsgs.current.state.rows[1].id
           }
           if (typeof targetId==='number') {
             params.targetId=targetId;  
           }
           api.chat.getMsgs(params).then(async(res)=>{
+            let loadingHidden=false;
+            const hideLoading=()=>{
+              if (!loadingHidden) {
+                loadingHidden=true;
+                if (refMounted.current) {
+                  refLoading.current?.handleHide();
+                }
+              }
+            };
             try {
-              refLoading.current.handleHide();
+              hideLoading();
+              if (refTabMsgs.current!==table) {
+                resolve(false);
+                return;
+              }
               if ((typeof res==='object') && (Array.isArray(res['rows']))) {
-                const resBSR=await refTabMsgs.current.props.obj.beforeSetRes(res,refTabMsgs.current);
+                const resBSR=await table.props.obj.beforeSetRes(res,table);
+                if (refTabMsgs.current!==table) {
+                  resolve(false);
+                  return;
+                }
                 resBSR.push(...refTabMsgs.current.state.rows);                
                 refTabMsgs.current.setState(
                   {rows:resBSR},
@@ -420,6 +444,7 @@ function Chat(props) {
                 resolve(false);
               }
             } catch (e) {
+              hideLoading();
               reject(e)
             }
           })
@@ -590,9 +615,9 @@ function Chat(props) {
           //возможный переход по ссылке специальной вида https://localhost/#/c/tch
           return;  
         }
-        // Инициализируем cacheUsers только при реальной смене чата/группы
-        if (cacheGroupIdRef.current !== groupIdParam) {
-          cacheGroupIdRef.current = groupIdParam;
+        // Переподключаем обработчики прокрутки при смене чата.
+        if (scrollGroupIdRef.current !== groupIdParam) {
+          scrollGroupIdRef.current = groupIdParam;
           const scrollable = document.getElementById(refTabMsgs.current.props.obj.tab_id).closest('div.react-bootstrap-table');
           // 1) Для ПК используем событие wheel
           if (scrollableLastEvents!==undefined) {
@@ -633,107 +658,69 @@ function Chat(props) {
             touchstartHandler,
             touchmoveHandler
           };        
-          //кэширование пользователей группы для корректной отрисовки
-          if (groupInfo.chat_groups_type===1) {
-            cacheUsers={
-              [currUser.id]:currUser,
-              [groupInfo.id]:{...groupInfo}
-            }            
-          }
-          else {
-            cacheUsers={[currUser.id]:currUser};  
-          }
         }  
       }
     }  
   }, [props.match?.params?.group_id,groupInfo,groupId]); // ← зависимость!
 
-  const markMessageAsRead = useCallback(async (msgIdsIn) => {
-    if ((Array.isArray(msgIdsIn)) && (msgIdsIn.length>0)) {          
-      // Отправляем на сервер отметку о прочтении
+  const markMessageAsRead=useCallback((msgIdsIn)=>{
+    const gid=groupInfo?.chat_groups_id;
+    if ((!gid) || (refLoadedGroupId.current!==gid) || (!Array.isArray(msgIdsIn)) || (msgIdsIn.length===0)) {
+      return;
+    }
+    // У каждого чата своя очередь: пользователь может переключиться до отправки отметок.
+    const queue=pendingReads.current.get(gid) || {ids:new Set(),timer:null};
+    pendingReads.current.set(gid,queue);
+    for (const id of msgIdsIn) {
+      queue.ids.add(id);
+    }
+    clearTimeout(queue.timer);
+    queue.timer=setTimeout(async ()=>{
+      pendingReads.current.delete(gid);
+      const msgIds=[...queue.ids];
       try {
-        // Добавляем в Set чтобы не отправлять повторно
-        if (viewMesagesQueue.current===null) {
-          viewMesagesQueue.current=new Set(msgIdsIn);
+        const res=await api.chat.delMsgsStateUser(gid,msgIds);
+        if (res?.ok!==true) {
+          return;
         }
-        else {
-          // Добавляем все ID
-          for (const id of msgIdsIn) {
-            viewMesagesQueue.current.add(id);
+        if ((refMounted.current) && (refTabMsgs.current?.props.obj.paramGroup.groupId===gid) && (refLoadedGroupId.current===gid)) {
+          const table=document.getElementById('chatMessages');
+          for (const id of msgIds) {
+            const el=table?.querySelector(`.chat-message[data-msgid="${id}"]`);
+            if (el) {
+              el.setAttribute('data-msgstate','-1');
+              observerRef.current?.unobserve(el);
+            }
           }
+          refTabMsgs.current.setState(prev=>({
+            rows:prev.rows.map(row=>(queue.ids.has(row.id))?{...row,state:-1}:row)
+          }));
         }
-        if (timeoutViewMesages.current!==null) {
-          clearTimeout(timeoutViewMesages.current);
+        // Счётчик обновляется и после ухода из чата. Выбор чата при этом сохраняется.
+        getTableContactsRef()?.current?.setState(prev=>{
+          const index=prev.rowsTrue.findIndex(row=>row.chat_groups_id===gid);
+          if (index<0) {
+            return null;
+          }
+          const rowsTrue=[...prev.rowsTrue];
+          const row={...rowsTrue[index],msgs_count:res.cntMsg};
+          rowsTrue[index]=row;
+          const type=+prev.tabViewContactsType || 0;
+          return {rowsTrue,rows:(type===0)?[...rowsTrue]:rowsTrue.filter(el=>el.chat_groups_type===type)};
+        });
+        const currentChat=useStoreChat.getState().currentChat;
+        if (currentChat?.chat_groups_id===gid) {
+          setCurrentChat({...currentChat,msgs_count:res.cntMsg});
         }
-        timeoutViewMesages.current=setTimeout(async()=>{
-          const msgIds=[...viewMesagesQueue.current];
-          viewMesagesQueue.current=null;
-          timeoutViewMesages.current=null;        
-          const resApi=await api.chat.delMsgsStateUser(groupInfo.chat_groups_id,msgIds);
-          if (resApi?.ok===true) {
-            if (observerRef.current) {
-              const table = document.getElementById('chatMessages');
-              // Найти и обновить строки в refTabMsgs.current.state.rows            
-              refTabMsgs.current.setState((prevState)=>{
-                var updatedRows = [...prevState.rows];
-                var isNewState=false;
-                for (const oneId of msgIds) {
-                    console.log(new Date(),`Сообщение ${oneId} отмечено как прочитанное`);
-                    // !!! КЛЮЧЕВОЙ МОМЕНТ !!!
-                    // Находим DOM-элемент сообщения и останавливаем за ним наблюдение
-                    const msgElement = table.querySelector(`.chat-message[data-msgid="${oneId}"]`);
-                    if (msgElement) {
-                      msgElement.setAttribute('data-msgstate', '-1');
-                      observerRef.current.unobserve(msgElement);
-                      console.log(`Остановлено наблюдение за сообщением ${oneId}`);
-                    }
-                    const rowIndex = updatedRows.findIndex(r => r.id === oneId);
-                    if (rowIndex !== -1) {
-                      isNewState=true;
-                      updatedRows[rowIndex] = { ...updatedRows[rowIndex], state: -1 };
-                    }
-                }
-                if (isNewState) {
-                  return { rows: updatedRows };
-                }
-                else {
-                  return null
-                }  
-              });
-            }  
-
-            //обновляем инфу возле контакта о кол-ве непрочитанных сообщений
-            const refTC=getTableContactsRef();
-            refTC.current.setState((prevState)=>{
-              var tabViewContactsType=+prevState?.tabViewContactsType || 0;              
-              var newRowsTrue=[...prevState.rowsTrue];
-              var newRowIndex=newRowsTrue.findIndex(el=>el.chat_groups_id===groupInfo.chat_groups_id);
-              if (newRowIndex>-1) {
-                var newRow={...newRowsTrue[newRowIndex]};
-                newRow.msgs_count=resApi.cntMsg;
-                newRowsTrue[newRowIndex]=newRow;
-                //обновляем инфу о текущей группе
-                setCurrentChat(newRow);
-                return {
-                  rowsTrue:newRowsTrue,
-                  rows:(tabViewContactsType===0)?[...newRowsTrue]:newRowsTrue.filter(el=>{return el.chat_groups_type===tabViewContactsType})
-                };   
-              }
-              else {
-                return null;
-              }              
-            });
-          }          
-        },1000)      
       } catch (err) {
-        console.error('Ошибка отметки прочтения:', err);
+        console.error('Ошибка отметки прочтения:',err);
       }
-    }  
-  }, [groupInfo]); 
+    },1000);
+  },[groupInfo?.chat_groups_id,setCurrentChat]);
     
   // Функция для отметки всех видимых сообщений при загрузке новых сообщений
   const markVisibleMessages = useCallback(async () => {    
-    if (!refTabMsgs.current) return;    
+    if ((!refTabMsgs.current) || (refLoadedGroupId.current!==groupInfo?.chat_groups_id)) return;
     const table = document.querySelector(`table#${refTabMsgs.current?.props?.obj?.tab_id}`);
     if (!table) return;    
     const msgElements = table.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
@@ -1657,7 +1644,7 @@ function Chat(props) {
             timeStyle: "medium"   // формат времени
           });
           var autorChange=(rowIndex===0) || (refTabMsgs.current.state.rows[rowIndex-1].autor_id!==row.autor_id);
-          if (row.hasOwnProperty('contact')) {
+          if (row.contact) {
             //для групп и каналов вместе с сообщением приходит инфа о пользователе, т.к. её может не быть в кеше
             if (!cacheUsers.hasOwnProperty(row.contact.id)) {
               cacheUsers[row.contact.id]={...row.contact};
@@ -1665,8 +1652,7 @@ function Chat(props) {
             delete row.contact;
           }
           var thisUser=cacheUsers[row.autor_id];
-          //если сообщение об удалении пользователя из группы/каналла и пользователь удалил сам себя,
-          //то у нас только ФИО из самого сообщения          
+          const memberName=(id)=>cacheUsers[id]?.fio || tx('sm.unknown');
           var Msg=()=>{
             //console.log('cacheUsers',cacheUsers);
             if (row.stage===1) {
@@ -1792,31 +1778,25 @@ function Chat(props) {
                       </div>                
               }
               else if (msgType==='s') {
-                return <p style={{fontStyle: 'italic'}}>{tx('chat.sysNewUser',{fio:cacheUsers[row.txt].fio})}</p>
+                return <p style={{fontStyle: 'italic'}}>{tx('chat.sysNewUser',{fio:memberName(row.txt)})}</p>
               }
               else if (msgType==='sa') {
-                return <p style={{fontStyle: 'italic'}}>{tx('chat.sysNewAdmin',{fio:cacheUsers[row.txt].fio})}</p>
+                return <p style={{fontStyle: 'italic'}}>{tx('chat.sysNewAdmin',{fio:memberName(row.txt)})}</p>
               }
               else if ((msgType==='sd') || (msgType==='sda')) {
                 var usersDel=row.txt.split(',');
-                if (+usersDel[0]!==row.autor_id) {
-                  var fios='';
-                  for (const el of usersDel) {
-                    fios+=cacheUsers[el].fio+', ';  
-                  }
-                  fios=fios.slice(0, -2);
-                }
+                const fios=usersDel.map(memberName).join(', ');
                 if (msgType==='sd') {
                   return <p style={{fontStyle: 'italic'}}>{
                     (+usersDel[0]===row.autor_id)?
-                    tx('chat.sysUserLeft',{fio:thisUser.fio,kind:(groupInfo.chat_groups_type===2)?'group':'channel'})
+                    tx('chat.sysUserLeft',{fio:memberName(row.autor_id),kind:(groupInfo.chat_groups_type===2)?'group':'channel'})
                     :tx('chat.sysUsersRemoved',{n:usersDel.length,kind:(groupInfo.chat_groups_type===2)?'group':'channel',fios})
                   }</p>
                 }
                 else {
                   return <p style={{fontStyle: 'italic'}}>{
                     (+usersDel[0]===row.autor_id)?
-                    tx('chat.sysAdminLeft',{fio:thisUser.fio,kind:(groupInfo.chat_groups_type===2)?'group':'channel'})
+                    tx('chat.sysAdminLeft',{fio:memberName(row.autor_id),kind:(groupInfo.chat_groups_type===2)?'group':'channel'})
                     :tx('chat.sysAdminsRemoved',{n:usersDel.length,fios})
                   }</p>  
                 }  
@@ -1844,7 +1824,7 @@ function Chat(props) {
                   <ContactsView
                     obj={{
                       currUser,
-                      items:[cacheUsers[row.txt]],
+                      items:[cacheUsers[row.txt] || {id:+row.txt,fio:memberName(row.txt)}],
                       actions:[
                         {
                           label:tx('common.add'),
@@ -1879,13 +1859,13 @@ function Chat(props) {
             }
             else if (row.stage===3) {
               //console.log('row',row);              
-              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinApproved',{fio:cacheUsers[row.txt].fio})}</p>  
+              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinApproved',{fio:memberName(row.txt)})}</p>
             }
             else if (row.stage===4) {
-              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinRejected',{fio:cacheUsers[row.txt].fio})}</p>  
+              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinRejected',{fio:memberName(row.txt)})}</p>
             }
             else if (row.stage===5) {
-              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinRejectedBlocked',{fio:cacheUsers[row.txt].fio})}</p>  
+              return <p style={{fontStyle: 'italic'}}>{tx('chat.sysJoinRejectedBlocked',{fio:memberName(row.txt)})}</p>
             }
             return null;
           }
@@ -2084,7 +2064,7 @@ function Chat(props) {
                       :tx('sm.you')
                     }
                   </div>
-                  {blockPhotoUser(currUser,thisUser,`chatPhoto${(row.autor_id===user.id)?'User':'Other'}`,true,refWinModal,true)}
+                  {(thisUser)?blockPhotoUser(currUser,thisUser,`chatPhoto${(row.autor_id===user.id)?'User':'Other'}`,true,refWinModal,true):null}
                 </>  
                 :null
               }                                                      
@@ -2126,47 +2106,28 @@ function Chat(props) {
     ],
     beforeSetRes:async (res,thisV)=>{
       if ((typeof res==='object') && (Array.isArray(res['rows']))) {
-        //получаем инфу по всем пользователям для групп/каналлов, которые еще не закэшированы,
-        //исключая текущего пользователя
-        var msgsGM=new Set(),
-            usersGM=new Set([currUser.id]);
         if (groupInfo?.chat_groups_type>1) {
-          for (const row of res['rows']) {
-            if ((!cacheUsers.hasOwnProperty(row.autor_id)) && (!usersGM.has(row.autor_id))) {
-              msgsGM.add(row.id);
-              usersGM.add(row.autor_id);  
+          const msgIds=new Set(), requestedUsers=new Set();
+          for (const row of res.rows) {
+            // Служебное сообщение может упоминать нескольких участников помимо автора.
+            const ids=[row.autor_id];
+            if ((row.type>=8) && (row.type<=12) && (row.txt)) {
+              ids.push(...String(row.txt).split(',').map(Number));
             }
-            if ((row.type===8) || (row.type===9) || (row.type===12)) {
-              //если сообщения об удалении или добавлении пользователя, то на текущий момент
-              //они могут не быть членами группы, передаем идентификаторы сообщений, чтобы 
-              //по ним удостовериться в разрешении на получение инфы по пользователю
-              if ((row.type===8) || (row.type===12)) {
-                if ((!cacheUsers.hasOwnProperty(row.txt) && (!usersGM.has(+row.txt))) ) {
-                  msgsGM.add(row.id);
-                  usersGM.add(+row.txt);
-                }
-              }  
-              else {
-                var usersDel=row.txt.split(',');
-                for (const oUD of usersDel) {
-                  var numUs=+oUD;
-                  if ((!cacheUsers.hasOwnProperty(row.oUD)) && (!usersGM.has(numUs))) {
-                    msgsGM.add(row.id);
-                    usersGM.add(numUs);
-                    break;
-                  }    
-                }
-              }  
+            for (const id of ids) {
+              if ((id>0) && (!cacheUsers[id]) && (!requestedUsers.has(id))) {
+                msgIds.add(row.id);
+                requestedUsers.add(id);
+              }
             }
           }
-        }
-        if (msgsGM.size>0) {
-          var resGGM=await api.chat.getGroupMembersByMsgs(
-            groupInfo.chat_groups_id,
-            [...msgsGM]
-          );
-          for (const el of resGGM) {
-            cacheUsers[el.id]=el;  
+          if (msgIds.size>0) {
+            const members=await api.chat.getGroupMembersByMsgs(groupInfo.chat_groups_id,[...msgIds]);
+            if (Array.isArray(members)) {
+              for (const member of members) {
+                cacheUsers[member.id]=member;
+              }
+            }
           }
         }
         if (res.prev===1) {
@@ -2266,7 +2227,7 @@ function Chat(props) {
       }
       
       var runActions=()=>{
-        if ((!refMounted.current) || (!refChatArea.current) || (!refTabMsgs.current)) {
+        if ((!refMounted.current) || (!refChatArea.current) || (!refTabMsgs.current) || ((thisT) && (thisT!==refTabMsgs.current))) {
           //ушли из чата, пока грузились картинки - прокручивать уже нечего
           if (resolveIn!==undefined) {
             resolveIn(false);
@@ -3391,7 +3352,7 @@ function Chat(props) {
           stateLoadObj:refLoading
         }}
       />
-      <TableAPI ref={refTabMsgs} obj={tableAPIObj}/>
+      <TableAPI key={groupInfo?.chat_groups_id} ref={refTabMsgs} obj={tableAPIObj}/>
       {(!canWriteMsgs)?selectBar:
       <div className={`chat-send-group${((isReplyState) || (fwdRowsState.length>0))?' isReply':''}${(selState.on)?' select-mode':''}`}>
         {selectBar}
