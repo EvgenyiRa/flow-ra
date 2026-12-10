@@ -4264,7 +4264,7 @@ test.describe.serial('Сценарии взаимодействия пользо
         await loadGen(page);
         await expect(page.locator('#login h2')).toHaveText('Авторизация');
         await expect(page.locator('.but_enter')).toHaveValue('Войти');
-        await expect(page.locator('#user')).toHaveAttribute('placeholder', 'Email/логин');
+        await expect(page.locator('label[for="user"]')).toHaveText('Email/логин');
         await expect(langButton(page, '.lang-select-enter', 'RU')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
         expect(await lsLang(page)).toBeNull();
@@ -4273,7 +4273,7 @@ test.describe.serial('Сценарии взаимодействия пользо
           await langButton(page, '.lang-select-enter', 'EN').click();
           await expect(page.locator('#login h2')).toHaveText('Sign in');
           await expect(page.locator('.but_enter')).toHaveValue('Sign in');
-          await expect(page.locator('#user')).toHaveAttribute('placeholder', 'Email/login');
+          await expect(page.locator('label[for="user"]')).toHaveText('Email/login');
           await expect(page.locator('#login')).toContainText('Forgot password?');
           // ссылка «Регистрация» - только если она не выключена (REGISTRATION_OFF=1 в backend_l1)
           if (await isRegistrationOff(page)) {
@@ -4305,12 +4305,13 @@ test.describe.serial('Сценарии взаимодействия пользо
         await expectSidebarLang(page, 'ru');
         await expect.poll(() => sessionLang(page), { timeout: 15_000 }).toBe('ru');
 
+        const appMain = page.locator('#root main');
         await navigateToMenuItem(page, 'Настройки');
-        await expect(page.locator('main h1').first()).toHaveText('Настройки', { timeout: 15_000 });
+        await expect(appMain.locator('h1').first()).toHaveText('Настройки', { timeout: 15_000 });
         const langSelect = page.locator('.lang-select.light');
         await expect(langSelect).toBeVisible({ timeout: 15_000 });
         await expect(langButton(page, '.lang-select.light', 'RU')).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.locator('main')).toContainText('Язык интерфейса');
+        await expect(appMain).toContainText('Язык интерфейса');
 
         // выбор языка сохраняется в сессию (api.auth.setLang) и перезагружает страницу
         const reloaded = page.waitForEvent('load', { timeout: 20_000 });
@@ -4319,9 +4320,9 @@ test.describe.serial('Сценарии взаимодействия пользо
 
         // после перезагрузки сессия восстанавливается по ключу, открыты те же настройки - уже на английском
         await expectSidebarLang(page, 'en');
-        await expect(page.locator('main h1').first()).toHaveText('Settings', { timeout: 15_000 });
-        await expect(page.locator('main')).toContainText('Interface language');
-        await expect(page.locator('main')).toContainText('Security');
+        await expect(appMain.locator('h1').first()).toHaveText('Settings', { timeout: 15_000 });
+        await expect(appMain).toContainText('Interface language');
+        await expect(appMain).toContainText('Security');
         await expect(langButton(page, '.lang-select.light', 'EN')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
         expect(await lsLang(page)).toBe('en');
