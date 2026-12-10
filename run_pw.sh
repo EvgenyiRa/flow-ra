@@ -119,15 +119,6 @@ OUTPUT_DIR="./src"         # Папка для сгенерированных т
 NETWORK_NAME="nw-r-chat"                  # Сеть вашего приложения
 PLAYWRIGHT_VERSION="1.60.0"   # фиксируем версию
 
-# @playwright/test тестов (src/package.json, точная версия) должен совпадать с образом: в нём браузеры только для
-# PLAYWRIGHT_VERSION. Другая версия в node_modules (например, после npm update) не находит браузеры -
-# расширение Playwright для VS Code предлагает выбрать браузеры для установки, npx playwright test падает
-PW_LOCAL_VERSION=$(jq -r '.version // empty' "$PW_DIR/src/node_modules/@playwright/test/package.json" 2>/dev/null)
-if [ -n "$PW_LOCAL_VERSION" ] && [ "$PW_LOCAL_VERSION" != "$PLAYWRIGHT_VERSION" ]; then
-    echo "⚠️ В playwright/src/node_modules @playwright/test $PW_LOCAL_VERSION, а образ - для $PLAYWRIGHT_VERSION."
-    echo "   В контейнере ${FLOW_RA_CONTAINER_PREFIX}playwright выполните: cd /output && npm ci  (npm update и npm install ...@latest не запускайте)"
-fi
-
 CONTAINER_NAME="${FLOW_RA_CONTAINER_PREFIX}playwright"
 VNC_PORT=7900
 
@@ -230,6 +221,17 @@ docker run \
         #npm run test:debug
         #playwright codegen --browser chromium --target playwright-test --ignore-https-errors --output \"$OUTPUT_FILE\" \"$TARGET_URL\"
     "
+
+# /output в контейнере — это playwright/src на хосте. Установленные пакеты сохраняются между запусками.
+PW_TEST_PACKAGE="$OUTPUT_DIR/node_modules/@playwright/test/package.json"
+if [[ ! -f "$OUTPUT_DIR/node_modules/.package-lock.json" || ! -f "$PW_TEST_PACKAGE" ]]; then
+    echo "Установка зависимостей Playwright в /output..."
+    docker exec -w /output "$CONTAINER_NAME" npm ci --include=dev
+elif PW_LOCAL_VERSION=$(jq -r '.version // empty' "$PW_TEST_PACKAGE" 2>/dev/null) &&
+     [[ -n "$PW_LOCAL_VERSION" && "$PW_LOCAL_VERSION" != "$PLAYWRIGHT_VERSION" ]]; then
+    echo "⚠️ В playwright/src/node_modules @playwright/test $PW_LOCAL_VERSION, а образ - для $PLAYWRIGHT_VERSION."
+    echo "   В контейнере $CONTAINER_NAME выполните: cd /output && npm ci  (npm update и npm install ...@latest не запускайте)"
+fi
 
 echo "✅ Контейнер $CONTAINER_NAME успешно запущен."
 echo "   Для просмотра браузера откройте: http://localhost:$VNC_PORT"

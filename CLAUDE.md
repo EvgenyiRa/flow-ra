@@ -100,6 +100,6 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
 
 ## E2E (playwright/, run_pw.sh container, Playwright 1.60, workers 1)
-@playwright/test pinned EXACTLY = image version (mcr v1.60.0); mismatch in src/node_modules → `npm ci` in container.
+@playwright/test pinned to image (mcr v1.60.0). run_pw.sh runs `npm ci --include=dev` in /output if npm lock marker or @playwright/test is missing. Version mismatch warns.
 utils/: login/register(2FA get2faEntry),ldap.ts(LDAP_TEST_*). run_pw.sh copies l2 configs/services/db_apis+env. Restore finally; openAppFreshLogin/openAppLoggedIn; page.evaluate STRING+dynamic ws import; modal expect.poll.
 
