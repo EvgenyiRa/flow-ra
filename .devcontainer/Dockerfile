@@ -1,7 +1,7 @@
 FROM ghcr.io/fosawa/claudecode-devcontainer:latest
 
 # Версия Codex CLI: https://github.com/openai/codex/releases
-ARG CODEX_VERSION=0.174.0
+ARG CODEX_VERSION=0.175.0
 
 USER root
 
