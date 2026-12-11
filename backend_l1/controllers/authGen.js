@@ -73,6 +73,11 @@ module.exports.post=async (req, res)=> {
           }).end(encode({captchaRes:1})); 
         }
         else if ((params.funcName==='setUser') || (params.funcName==='regenAuthCode')) {
+          if (typeof api?.forms?.admin?.users?.[params.funcName]!=='function') {
+            return res.writeHead(200, {
+              'Content-Type': 'application/octet-stream',
+            }).end(encode({data:{err:'srv.authUnavailable'}}));
+          }
           //решённая капча годится лишь на несколько отправок (каждая - письмо на email), а не на все 20 минут
           if ((await captchaCount('captcha_u_',params.captchaKey))>=captchaMaxUse) {
             await captchaDel(params.captchaKey);
@@ -88,9 +93,19 @@ module.exports.post=async (req, res)=> {
       return;  
     }
     if (params.funcName!=='checkCaptcha') {
-      const funcName=params.funcName;      
+      const funcName=params.funcName;
+      if (typeof api?.forms?.admin?.users?.[funcName]!=='function') {
+        return res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+        }).end(encode({data:{err:'srv.authUnavailable'}}));
+      }
       delete params.funcName;
-      resApi=await api.forms.admin.users[funcName](params,'ip');              
+      resApi=await api.forms.admin.users[funcName](params,'ip');
+      if ((!Buffer.isBuffer(resApi)) && (!(resApi instanceof Uint8Array))) {
+        return res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+        }).end(encode({data:{err:'srv.authUnavailable'}}));
+      }
     }  
     //console.log('captchaObj',captchaObj);
     res.writeHead(200, {

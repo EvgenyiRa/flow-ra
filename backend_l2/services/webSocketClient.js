@@ -6,6 +6,11 @@ const configs=require('../configs/configs.js'),
       clientConfig={
         maxReceivedFrameSize: 0x5000000,
         maxReceivedMessageSize: 0x1000000,
+        //проверка живого соединения с l1 (/gateway): при перезапуске/обрыве l1 без TCP FIN сокет закрывается и срабатывает автопереподключение
+        keepalive: true,
+        keepaliveInterval: 10000,
+        dropConnectionOnKeepaliveTimeout: true,
+        keepaliveGracePeriod: 5000,
       },
       common = require('./common.js'),
       common2 = require('./common2.js'),
@@ -67,7 +72,9 @@ const init=async (apiExportIn,keyFowGWIn)=> {
           tekCount:0,
           conString:oneConStringIn
         };
-        keyNumWs.push(keyFowGW);
+        if (!keyNumWs.includes(keyFowGW)) {
+          keyNumWs.push(keyFowGW);
+        }
 
         if (!wsStat[keyFowGW].autoConnectBeg) {
           wsStat[keyFowGW].autoConnectBeg=true;

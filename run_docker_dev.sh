@@ -225,8 +225,9 @@ else
         RESTART_ONE_PROJECT_IP=$(docker container inspect \
             --format "{{with index .NetworkSettings.Networks \"$networkName\"}}{{.IPAddress}}{{end}}" "$restartContainer" 2>/dev/null)
         if [ -n "$RESTART_ONE_PROJECT_IP" ]; then
-            echo "Контейнер '$restartContainer' подключён к сети '$networkName' — отключаем..."
-            docker network disconnect "$networkName" "$restartContainer" || exit 1
+            # Сеть заранее не отключаем: docker stop ниже должен отправить TCP FIN/RST соседним контейнерам
+            # (иначе backend_l2 остаётся на полуоткрытом сокете к старому backend_l1), а IP освободит docker rm.
+            echo "Контейнер '$restartContainer' в сети '$networkName' (IP $RESTART_ONE_PROJECT_IP) — IP сохранится при пересоздании..."
         else
             echo "Контейнер '$restartContainer' не подключён к сети '$networkName'";
             # Получаем все IPv4-адреса контейнеров в сети (в формате 172.x.x.x/24)

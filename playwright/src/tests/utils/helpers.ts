@@ -1263,13 +1263,24 @@ export async function registerAndLogin(page: Page, TEST_DATA: TestUserData): Pro
   });
 
   await test.step(`5. Проверка создания пользователя в БД (${TEST_DATA.login})`, async () => {
-    let user;
-    await expect(async () => {
-      user = await getUserByLogin(TEST_DATA.login);
-      expect(user).not.toBeNull();
-      expect(user!.fio).toBe(TEST_DATA.fio);
-      expect(user!.email).toBe(TEST_DATA.email);
-    }).toPass({ timeout: 15_000 });
+    let user: any = null;
+    try {
+      await expect(async () => {
+        user = await getUserByLogin(TEST_DATA.login);
+        expect(user).not.toBeNull();
+        expect(user!.fio).toBe(TEST_DATA.fio);
+        expect(user!.email).toBe(TEST_DATA.email);
+      }).toPass({ timeout: 15_000 });
+    } catch (err) {
+      const modalTxt = ((await page.locator('.modal.show').last().textContent({ timeout: 1_000 }).catch(() => null)) || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      throw new Error(
+        `Пользователь "${TEST_DATA.login}" не создан в rep_users` +
+        ((modalTxt !== '') ? ` (окно на странице: "${modalTxt}")` : ' (проверьте связь backend_l1 <-> backend_l2)') +
+        `\n${String((err as any)?.message || err)}`
+      );
+    }
     //помечаем пользователя как тестового, чтобы проще удалять и больше инфы
     await query.find0({
       sql: `INSERT INTO rep_users_test
