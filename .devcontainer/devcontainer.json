@@ -1,5 +1,6 @@
 {
   "name": "Flow-ra · Codex + Kimi + Claude Code + Antigravity",
+  "initializeCommand": "sh .devcontainer/download-codex.sh",
   "build": {
     "dockerfile": "Dockerfile"
   },

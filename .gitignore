@@ -31,5 +31,9 @@ codex-session-*
 .devcontainer/codex-proxy.env
 chromium_proxy/proxy.env
 
+# Локально кэшируемый архив установки Codex CLI
+.devcontainer/codex-package-*.tar.gz
+.devcontainer/codex-package-*.tar.gz.tmp*
+
 # Публичный пример конфигурации backend
 !backend_l2/configs/configs_example.js
