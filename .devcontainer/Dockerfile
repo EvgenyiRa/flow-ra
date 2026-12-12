@@ -30,6 +30,12 @@ RUN rm -f /home/vscode/.local/bin/codex \
           /usr/local/bin/codex-code-mode-host \
           /usr/local/bin/codex-exec-server
 
+COPY proxy-wrapper.sh /usr/local/libexec/proxy-wrapper.sh
+COPY socks-http-bridge.js /usr/local/libexec/socks-http-bridge.js
+RUN sed -i 's/\r$//' /usr/local/libexec/proxy-wrapper.sh /usr/local/libexec/socks-http-bridge.js \
+ && chmod 0755 /usr/local/libexec/proxy-wrapper.sh \
+ && chmod 0644 /usr/local/libexec/socks-http-bridge.js
+
 # Полный пакет Codex: codex + codex-code-mode-host + codex-exec-server + ресурсы.
 # Одиночный codex-<arch>-unknown-linux-musl.tar.gz не подходит: без
 # codex-code-mode-host агент не может запускать команды (даже pwd).
@@ -47,7 +53,7 @@ RUN set -eux; \
     tar -xzf /tmp/codex-package.tar.gz -C /opt/codex; \
     rm -f /tmp/codex-package.tar.gz; \
     chmod +x /opt/codex/bin/*; \
-    ln -sf /opt/codex/bin/codex /usr/local/bin/codex; \
+    ln -sf /usr/local/libexec/proxy-wrapper.sh /usr/local/bin/codex; \
     ln -sf /opt/codex/bin/codex-code-mode-host /usr/local/bin/codex-code-mode-host; \
     ln -sf /opt/codex/bin/codex-exec-server /usr/local/bin/codex-exec-server; \
     test -x /usr/local/bin/codex-code-mode-host; \
@@ -62,9 +68,13 @@ USER vscode
 ENV PATH="${PATH}:/home/vscode/.local/bin"
 
 # Официальный установщик Antigravity CLI: https://antigravity.google/docs/getting-started/?tab=cli
+# Бинарник переносим в libexec, чтобы автообновление не перезаписало обёртку в .local/bin/agy.
 RUN set -eu; \
     installer="$(mktemp)"; \
     trap 'rm -f "$installer"' EXIT; \
     curl -fsSL --retry 3 --retry-delay 2 -o "$installer" https://antigravity.google/cli/install.sh; \
     bash "$installer" --dir /home/vscode/.local/bin; \
+    mkdir -p /home/vscode/.local/libexec; \
+    mv /home/vscode/.local/bin/agy /home/vscode/.local/libexec/agy; \
+    ln -sf /usr/local/libexec/proxy-wrapper.sh /home/vscode/.local/bin/agy; \
     /home/vscode/.local/bin/agy --version

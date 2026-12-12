@@ -26,5 +26,9 @@ conversation-book-old-new.diff
 kimi-export-session*
 codex-session-*
 
+# Локальные конфиги прокси для Antigravity CLI и Codex CLI (примеры — .devcontainer/*-proxy.env.example)
+.devcontainer/agy-proxy.env
+.devcontainer/codex-proxy.env
+
 # Публичный пример конфигурации backend
 !backend_l2/configs/configs_example.js

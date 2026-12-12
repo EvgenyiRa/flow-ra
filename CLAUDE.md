@@ -17,7 +17,7 @@ Node 26 (`node:26-trixie`, glibc≥2.38), mediasoup 3.32.x (npm 12 `allowScripts
 Dev: origin pull, config-only → ~/nodejs/flow-ra (REPO_URL). Ports fixed on create. PG init 01→02; existing DB manual 03_*.sql as PG_USER.
 Prod clean/no pull: Vite→docroot, host Nginx (Hestia nginx/*tpl). Net 172.20.0.0/24; l1 HTTP loopback, RTC public, PG l2-only. PG/Redis vols kept.
 Names flow-ra_<service>, flow-ra_prod-<service>, flow-ra_devcontainer-${devcontainerId}; old names kept as aliases. Dev adopts legacy containers, prod replaces labeled predecessors. nw-r-chat 172.18.0.x: .9 LDAP,.10 Mailpit,.11 Playwright,.12 nginx-dev.
-Dev Container: Google Antigravity VS Code + `agy`; `~/.gemini` → Docker volume `flow-ra_devcontainer-antigravity` (history survives rebuild, outside Git). Blocked user namespaces → use built-in file tools (AGENTS.md).
+Dev Container: Google Antigravity VS Code + `agy` + `codex` (общая обёртка `.devcontainer/proxy-wrapper.sh` → `~/.local/libexec/agy` и `/opt/codex/bin/codex`, опц. прокси из `.devcontainer/{agy,codex}-proxy.env`; для `codex` поверх `socks5*` поднимается локальный HTTP-мост `.devcontainer/socks-http-bridge.js`); `~/.gemini` → Docker volume `flow-ra_devcontainer-antigravity` (history survives rebuild, outside Git). Blocked user namespaces → use built-in file tools (AGENTS.md).
 LDAP (Samba AD,SYS_ADMIN,TLS): ldap{run,forBackendL2}+LDAP_RUN=1→LDAP_*/LDAP_TEST_*. Mailpit :1025/UI8025, forBackendL2→EMAIL_*; isEmailSent=accepted.length>0.
 AGPL-3.0-only + commercial (CONTRIBUTING.md). Book/translations/original figures CC BY 4.0.
 
