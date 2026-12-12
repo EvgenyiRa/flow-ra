@@ -315,6 +315,7 @@ const syncUser=async (u,ip)=>{
                      SELECT $1, 'updLdap', to_jsonb(n), to_jsonb(o), $4, $1, CURRENT_TIMESTAMP, 'rep_users'
                        FROM ruUpd n, ruOld o`
         });
+        await require('./userSessions.js').syncUserSessionsRedis(row.user_id,{fio:u.fio,email});
       }
       return {userId:row.user_id};
     }

@@ -1,6 +1,8 @@
 'use strict';
 const execquery = require('../../../../db_apis/execquery.js'),
+      query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
+      {syncRightUsersRedis} = require('../../../../forApi/userSessions.js'),
       dbConfig=require('../../../../configs/configs.js').database;
 
 module.exports=async (right_id,authKey)=> {
@@ -48,7 +50,14 @@ module.exports=async (right_id,authKey)=> {
                       END;`:
                       [sqlDelRight,sqlDelRights]
           };        
+          const affectedUsers=(dbConfig.dbtype==='pg')?(await query.find0({
+            params:[right_id],
+            sql:'SELECT DISTINCT user_id FROM rep_users_rights WHERE right_id=$1'
+          })).map(r=>r.user_id):[];
           await execquery.find2(data);
+          if (affectedUsers.length>0) {
+            await syncRightUsersRedis(right_id,affectedUsers);
+          }
           result={res:'ok'};
           //console.log('context',context);
           //common.setParamsForSQL(params,context);

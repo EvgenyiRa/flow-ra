@@ -19,12 +19,12 @@ module.exports=async (authKey)=> {
                             ELSE json_agg(p.id ORDER BY COALESCE(p.gen,0) DESC, p.id desc)
                           END as photo
                   FROM (
-                    SELECT DISTINCT
+                    SELECT
                           R2.USER_ID id,
                           R2.FIO fio,
                           r2.login, 
-                          r2.email, 
-                          r2.phone
+                          CASE WHEN BOOL_OR(g.type=2) THEN r2.email END email, 
+                          CASE WHEN BOOL_OR(g.type=2) THEN r2.phone END phone
                       FROM REP_USERS R
                       join chat_groups_members gm
                         on gm.user_id=r.user_id
@@ -51,6 +51,7 @@ module.exports=async (authKey)=> {
                      WHERE r.status=4
                        AND r.user_id=${userObj.id}
                        and ce.user_id is null
+                     GROUP BY R2.USER_ID, R2.FIO, r2.login, r2.email, r2.phone
                    ) t
                    left join rep_users_photo p 
                      on p.USER_ID=t.id

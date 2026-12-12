@@ -31,34 +31,14 @@ module.exports.getRandomInRange=(min, max)=> {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-//state означает присутствие в сети. При отзыве обнуляется именно key_socket.
-//Права читаются вместе с проверкой сессии, в том числе при сбое обновления Redis.
+//Активная сессия проверяется только по Redis (usr_<keyAuth>); при отзыве, блокировке или выходе ключ удаляется из Redis.
 module.exports.getUserRedis=async (keyAuth,throwOnError=false)=>{
+  if ((typeof keyAuth!=='string') || (keyAuth.length===0)) {
+    return false;
+  }
   try {
     const json=await redis.client.get('usr_'+keyAuth);
-    if (!json) {
-      return false;
-    }
-    if (configs.database.dbtype!=='pg') {
-      return {json};
-    }
-    const user=JSON.parse(json);
-    const rows=await require('../db_apis/query.js').find0({
-      params:[user.authId,user.id,keyAuth],
-      sql:`SELECT u.hash,u.email,u.fio,u.login,u.phone,
-                  (SELECT json_agg(json_build_object('RIGHT_ID',r.rights_id,'RIGHT_NAME',r.name,'RIGHT_SYSNAME',r.sysname))
-                     FROM rep_users_rights ur
-                     JOIN rep_rights r ON r.rights_id=ur.right_id
-                    WHERE ur.user_id=u.user_id) rights
-             FROM rep_users_auth a
-             JOIN rep_users u ON u.user_id=a.user_id AND u.status=4
-            WHERE a.id=$1 AND a.user_id=$2 AND a.key_socket=$3`
-    });
-    if (!rows.length) {
-      return false;
-    }
-    Object.assign(user,rows[0],{rights:rows[0].rights || false});
-    return {json:JSON.stringify(user)};
+    return (json)?{json}:false;
   } catch (err) {
     if (throwOnError) {
       throw err;

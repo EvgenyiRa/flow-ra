@@ -9,6 +9,7 @@ const query = require('../../db_apis/query.js'),
       checkCountEmailUser = require('../../forApi/checkCountEmailUser.js'),
       sendCodeEmailUser = require('../../forApi/sendCodeEmailUser.js'),
       authLdap = require('../../forApi/authLdap.js'),
+      {syncUserSessionsRedis} = require('../../forApi/userSessions.js'),
       maxSecEmailConfirm=commonWorkUsers.maxSecEmailConfirm;
       
 module.exports=async (params,authKey)=> {
@@ -50,12 +51,12 @@ module.exports=async (params,authKey)=> {
             await conn.query(`INSERT INTO rep_users_logs
               (user_id,action,params_new,params_old,user_id_changer,insdate,tab_name,ip)
               VALUES ($1,'updEmail',jsonb_build_object('email',$2::text),jsonb_build_object('email',$3::text),
-                $1,CURRENT_TIMESTAMP,'rep_users',$4)`,[uid,email,rows[0].email,String(userObj.authId)]);
+                $1,CURRENT_TIMESTAMP,'rep_users',$4)`,[uid,email,rows[0].email,userObj.ip || null]);
             return {err:0,email};
           });
           if (res.err===0) {
             await redis.client.sendCommand(['EVAL',"if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0",'1',key,email]);
-            await common.patchSession(authKey,{email});
+            await syncUserSessionsRedis(userObj.id,{email},authKey);
           }
         }
         else if (params.funcName==='regenAuthCode') {                    

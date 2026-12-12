@@ -2,6 +2,7 @@
 const execquery = require('../../../../db_apis/execquery.js'),
       query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
+      {syncRightUsersRedis} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js');
 
 module.exports=async (type,data,authKey)=> {
@@ -130,6 +131,7 @@ module.exports=async (type,data,authKey)=> {
               result={right_id:result[0].rights_id};
             }
             else {
+              await syncRightUsersRedis(pIn.right_id);
               result={res:'ok'}; 
             }
           }            

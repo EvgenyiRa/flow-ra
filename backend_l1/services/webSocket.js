@@ -2237,8 +2237,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:null,
-                          phone:null,
+                          email:(resSendObj.groupType===2)?currUser.email:null,
+                          phone:(resSendObj.groupType===2)?currUser.phone:null,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2285,8 +2285,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:currUser.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:null,
-                          phone:null,
+                          email:(resSendObj.groupType===2)?currUser.email:null,
+                          phone:(resSendObj.groupType===2)?currUser.phone:null,
                           photo:currUser.photo
                         },
                         group:groupInfo,
@@ -2339,8 +2339,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:null,
-                          phone:null,
+                          email:currUser.email,
+                          phone:currUser.phone,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2396,8 +2396,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:currUser.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:null,
-                          phone:null,
+                          email:(resSendObj.group.chat_groups_type===2)?currUser.email:null,
+                          phone:(resSendObj.group.chat_groups_type===2)?currUser.phone:null,
                           photo:currUser.photo
                         },
                         group:resSendObj.group,
@@ -2532,8 +2532,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:null,
-                          phone:null,
+                          email:(resSendObj.groupInfo.type===2)?currUser.email:null,
+                          phone:(resSendObj.groupInfo.type===2)?currUser.phone:null,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2680,8 +2680,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:resSendObj.usrNew.id,
                           fio:resSendObj.usrNew.fio,
                           login:resSendObj.usrNew.login,
-                          email:resSendObj.usrNew.email,
-                          phone:resSendObj.usrNew.phone,
+                          email:(resSendObj.groupInfo.type===2)?resSendObj.usrNew.email:null,
+                          phone:(resSendObj.groupInfo.type===2)?resSendObj.usrNew.phone:null,
                           photo:resSendObj.usrNew.photo
                         },
                         pwaTitle,
@@ -2757,8 +2757,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                             id:auth.id,
                             fio:currUser.fio,
                             login:currUser.login,
-                            email:null,
-                            phone:null,
+                            email:(resSendObj.groupInfo.type===2)?currUser.email:null,
+                            phone:(resSendObj.groupInfo.type===2)?currUser.phone:null,
                             photo:currUser.photo
                           },
                           pwaTitle,
@@ -2783,8 +2783,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                               id:auth.id,
                               fio:currUser.fio,
                               login:currUser.login,
-                              email:null,
-                              phone:null,
+                              email:(resSendObj.groupInfo.type===2)?currUser.email:null,
+                              phone:(resSendObj.groupInfo.type===2)?currUser.phone:null,
                               photo:currUser.photo
                             },
                             pwaTitle8,
@@ -3472,7 +3472,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     }
                   }               
                   result.key=request.keySocket;
-                  if (!!ipInfo) {
+                  if ((!!ipInfo) && (dataP.pwd!==true)) {
                     redis.client.del('ipinfo_'+ip);
                   }
                 }
@@ -3502,6 +3502,11 @@ const onWsConnection=async (wsf, request, socket)=> {
                   if ((authServiceErr) || (auth.authMessage===authUnavailableTxt)) {
                     //l2 не ответил на вход - сбой сервиса, а не ошибка ввода: в счётчик неудачных попыток не идёт
                     result.message=authUnavailableTxt;
+                  }
+                  else if (dataP.pwd===true) {
+                    //отозванный/истёкший ключ сессии или смена IP при переподключении - не перебор пароля:
+                    //общий IP не блокируем, а клиент сразу очистит недействительный keyAuth
+                    result.message=(typeof auth?.authMessage==='string')?auth.authMessage.substring(0,300):'srv.wrongLoginPwd';
                   }
                   else if (await common.checkErr(ipInfo,ip,text)) {
                     result.message=blockTxt;
@@ -3550,7 +3555,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
               }
               else if (type==='auth') {
-                if ((!dataP.hasOwnProperty('login')) || (!dataP.hasOwnProperty('pwd')) || (!dataP.hasOwnProperty('visContacts')) || (!dataP.hasOwnProperty('pwaEndpoint'))) {
+                if ((!dataP.hasOwnProperty('login')) || (!dataP.hasOwnProperty('pwd')) || (!dataP.hasOwnProperty('visContacts')) || (!dataP.hasOwnProperty('pwaEndpoint'))
+                    || ((dataP.pwd===true) && ((typeof dataP.login!=='string') || (dataP.login.length===0) || (dataP.login.length>200)))) {
                   prErrParams=true;
                 }
               }
@@ -3603,7 +3609,7 @@ const onWsConnection=async (wsf, request, socket)=> {
               const blockTxt=srvMsg('srv.loginBlocked',{n:configs.auth.countSecondBlock});
               //ключ снимается при любом исходе: оставшись после исключения (EX 90), он задерживал бы все входы с этого ip
               try {
-                if (await redis.client.exists('ipinfo_'+ip)) {
+                if ((dataP.pwd!==true) && (await redis.client.exists('ipinfo_'+ip))) {
                   ipInfo=await redis.client.get('ipinfo_'+ip);
                 }
                 if (!!ipInfo) {

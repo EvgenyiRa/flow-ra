@@ -1,6 +1,7 @@
 'use strict';
 const query = require('../../db_apis/query.js'),
-      common = require('../../services/common.js');
+      common = require('../../services/common.js'),
+      {syncUserSessionsRedis} = require('../../forApi/userSessions.js');
 
 module.exports=async (photoId,authKey)=> {
     /*console.log('params',params);
@@ -43,7 +44,7 @@ module.exports=async (photoId,authKey)=> {
                      ORDER BY COALESCE(p.gen,0) DESC, p.id desc`
               });
               userObj.photo=resDB.map(item=>item.id);
-              await common.patchSession(authKey,{photo:userObj.photo});
+              await syncUserSessionsRedis(userObj.id,{photo:userObj.photo},authKey);
               result={ok:true,photo:userObj.photo};
           }
           else {

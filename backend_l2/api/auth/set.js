@@ -62,14 +62,11 @@ module.exports=async (login,pwd,visContacts,pwaEndpoint,langIn,ip,keySocket)=> {
           }
         }
         else if (pwdType==='boolean') {
-          if (pwdType) {
+          if ((pwdType) && (typeof login==='string') && (login.length>0) && (login.length<=200)) {
             const user=await common.getUserRedis(login,true);
             if (user) {
               const obj=JSON.parse(user.json);
-              if ((obj.ip===ip) && (await common.patchSession(login,{
-                rights:obj.rights,hash:obj.hash,lang:lang || obj.lang,
-                fio:obj.fio,login:obj.login,email:obj.email,phone:obj.phone
-              }))) {
+              if (obj.ip===ip) {
                 const rows=await query.find0({
                   params:[obj.authId,visContacts,pwaEndpoint,lang,login,obj.id],
                   sql:`UPDATE rep_users_auth a
@@ -78,11 +75,29 @@ module.exports=async (login,pwd,visContacts,pwaEndpoint,langIn,ip,keySocket)=> {
                          FROM rep_users u
                         WHERE a.id=$1 AND a.key_socket=$5 AND a.user_id=$6
                           AND u.user_id=a.user_id AND u.status=4
-                    RETURNING u.fio,u.login,u.email,u.phone,u.hash,a.lang`
+                    RETURNING u.fio,u.login,u.email,u.phone,u.hash,a.lang,
+                              (SELECT json_agg(json_build_object('RIGHT_ID',r.rights_id,'RIGHT_NAME',r.name,'RIGHT_SYSNAME',r.sysname))
+                                 FROM rep_users_rights ur
+                                 JOIN rep_rights r ON r.rights_id=ur.right_id
+                                WHERE ur.user_id=u.user_id) rights`
                 });
                 if (rows.length) {
-                  result.user={...obj,...rows[0]};
-                  result.res=true;
+                  const patch={
+                    fio:rows[0].fio,
+                    login:rows[0].login,
+                    email:rows[0].email,
+                    phone:rows[0].phone,
+                    hash:rows[0].hash,
+                    lang:rows[0].lang,
+                    rights:rows[0].rights || false
+                  };
+                  if (await common.patchSession(login,patch)) {
+                    result.user={...obj,...patch};
+                    result.res=true;
+                  }
+                }
+                else {
+                  await require('../../services/redis.js').client.del('usr_'+login);
                 }
               }
             }

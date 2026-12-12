@@ -13,6 +13,7 @@ const query = require('../../db_apis/query.js'),
       sendCodeEmailUser = require('../../forApi/sendCodeEmailUser.js'),
       redisMutex = require('../../forApi/redisMutex.js'),
       authLdap = require('../../forApi/authLdap.js'),
+      {syncUserSessionsRedis} = require('../../forApi/userSessions.js'),
       authDel=require('../auth/del.js'),
       configs=require('../../configs/configs.js'),      
       maxSecEmailConfirm=commonWorkUsers.maxSecEmailConfirm;
@@ -97,7 +98,7 @@ module.exports=async (key,val,authKey,...others)=> {
               params:[resCheckKey.val[key]],
             });
             userObj[key]=resCheckKey.val[key];
-            await common.patchSession(authKey,{[key]:userObj[key]});
+            await syncUserSessionsRedis(userObj.id,{[key]:userObj[key]},authKey);
             return {r:1};
           }  
           else if (key==='email') {

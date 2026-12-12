@@ -10,7 +10,7 @@ const execquery = require('../../../../db_apis/execquery.js'),
       commonWorkUsers = require('../../../../forApi/commonWorkUsers.js'),
       authLdap = require('../../../../forApi/authLdap.js'),
       database=require('../../../../services/database.js'),
-      {revokeInTransaction,finishRevocation} = require('../../../../forApi/userSessions.js'),
+      {revokeInTransaction,finishRevocation,syncUserSessionsRedis} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js'),
       randomBytes=require('crypto').randomBytes,
       {msg,normLang}=require('../../../../forApi/i18n.js'),
@@ -304,6 +304,16 @@ module.exports=async (params,authKey,...others)=> {
             }
           }
           else {
+            if (configs.database.dbtype==='pg') {
+              await syncUserSessionsRedis(userId,{
+                fio:resCheckParams.val.fio,
+                login:resCheckParams.val.login,
+                email:resCheckParams.val.email,
+                phone:resCheckParams.val.phone,
+                birthday:resCheckParams.val.birthday,
+                sex:resCheckParams.val.sex
+              });
+            }
             result={res:'ok'}; 
           }
           //console.log('context',context);
