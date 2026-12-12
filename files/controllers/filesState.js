@@ -25,7 +25,7 @@ async function post(req, res, next) {
           return res.status(200).json({ result: result});
         } catch (err) {
           console.log(`Error filesState`,err);
-          return res.status(400);
+          return res.status(400).end();
         }
     }
     else {

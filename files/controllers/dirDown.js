@@ -25,7 +25,7 @@ async function post(req, res, next) {
 
   } catch (err) {
     console.log(`Error dirDown`,err);
-    return res.status(400);
+    return res.status(400).end();
   }
 
 }

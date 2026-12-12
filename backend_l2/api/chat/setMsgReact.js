@@ -8542,31 +8542,37 @@ module.exports=async (params,authKey)=> {
                       '{}'::jsonb
                   ),
                   upddate = CURRENT_TIMESTAMP
-                  WHERE EXISTS (
-                    SELECT 1 
-                      FROM chat_groups_members gm
-                      join chat_groups g
-                        on g.id=gm.chat_groups_id
-                       and g.status=1/*только в активные группы можно слать сообщения*/ 
-                     WHERE gm.user_id = ${userObj.id} 
-                      AND gm.chat_groups_id = $2
-                      and (g.type=1 or gm.status=1)/*только подтвержденные пользователи для групп/каналов*/
-                   )
-                   AND id = $3
-                   AND autor_id != ${userObj.id}
-                   AND (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - insdate)) / 3600) < 72
-                  RETURNING upddate
-              )
-              SELECT gm.user_id,
-                     rua.key_socket 
-                FROM chat_groups_members gm
-                /*информируем только активных пользователей*/
-                JOIN rep_users_auth rua
-                  on rua.user_id = gm.user_id
-                 AND rua.state = true
-               WHERE gm.user_id != ${userObj.id}
-                 AND gm.chat_groups_id = $2
-                 AND EXISTS (SELECT 1 FROM upd_msg)`     
+                  WHERE chat_groups_id = $2
+                    AND id = $3
+                    AND stage = 1
+                    AND type < 8
+                    AND EXISTS (
+                     SELECT 1 
+                       FROM chat_groups_members gm
+                       join chat_groups g
+                         on g.id=gm.chat_groups_id
+                        and g.status=1/*только в активные группы можно слать сообщения*/ 
+                      WHERE gm.user_id = ${userObj.id} 
+                       AND gm.chat_groups_id = $2
+                       and (g.type=1 or gm.status in (1,6))/*только подтвержденные пользователи для групп/каналов*/
+                    )
+                    AND autor_id != ${userObj.id}
+                    AND (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - insdate)) / 3600) < 72
+                   RETURNING upddate
+               )
+               SELECT gm.user_id,
+                      rua.key_socket 
+                 FROM chat_groups_members gm
+                 JOIN chat_groups g
+                   on g.id = gm.chat_groups_id
+                 /*информируем только активных пользователей*/
+                 JOIN rep_users_auth rua
+                   on rua.user_id = gm.user_id
+                  AND rua.state = true
+                WHERE gm.user_id != ${userObj.id}
+                  AND gm.chat_groups_id = $2
+                  AND (g.type = 1 OR gm.status IN (1,6))
+                  AND EXISTS (SELECT 1 FROM upd_msg)`     
           };          
           var resDB = await query.find0(context);
           if (resDB.length>0) {

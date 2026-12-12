@@ -49,7 +49,7 @@ async function post(req, res, next) {
           }
         } catch (err) {
           console.log(`Error filesDel`,err);
-          return res.status(400);
+          return res.status(400).end();
         }
     }
     else {

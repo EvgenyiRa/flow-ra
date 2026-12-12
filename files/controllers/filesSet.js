@@ -35,7 +35,7 @@ async function post(req, res, next) {
           return res.status(200).json({ result: 'ok' });
         } catch (err) {
             console.log(`Error filesSet`,err);
-            return res.status(400);
+            return res.status(400).end();
         }
     }
     else {

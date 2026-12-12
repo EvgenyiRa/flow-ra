@@ -113,11 +113,11 @@ module.exports.post=async (req,res)=>{
         const keyEx=await redis.client.exists('usr_'+req.headers.token);        
         if (keyEx) {
           const checkJSON=await api.chat.checkMember(groupId,req.headers.token),
-                check=(decode(checkJSON)).data;
+                check=((Buffer.isBuffer(checkJSON)) || (checkJSON instanceof Uint8Array))?(decode(checkJSON)).data:null;
           if ((typeof check==='number') && (check===1)) {
             req.on('error', (err) => {
               console.log(err);       
-            }) 
+            });
             const bb = busboy({ 
               headers: req.headers,
               limits: {
@@ -126,66 +126,75 @@ module.exports.post=async (req,res)=>{
               },
               defCharset:'utf8'
             });
-            const files=[];
+            const files=[],
+                  allFileKeys=new Set(),
+                  deletedFileKeys=new Set(),
+                  namesFiles=new Set();
             let isErr=false;
-            const namesFiles={};
             const groupIdBlock=String(groupId).substring(0,2);
             const targetUrl=`${configs.filesServer}/files/setlong`;
             const fileDelOne=async (keyIn)=>{
+              if (deletedFileKeys.has(keyIn)) {
+                return;
+              }
+              deletedFileKeys.add(keyIn);
               const filePath=`${groupIdBlock}/${groupId}/${type}/${keyIn}`;
-                //удаляем файл
-                const resFSD = await fetch(
+              try {
+                //удаляем файл (сервис files принимает POST /files/del)
+                await fetch(
                   `${configs.filesServer}/files/del`, 
                   {
-                    method: 'PUT', // Метод запроса
+                    method: 'POST',
                     headers: {
                       'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({path:filePath})
+                    body: JSON.stringify({path:filePath}),
+                    signal: AbortSignal.timeout(15000)
                   }
                 );
-            }
-            const filesDel=async ()=>{
-              //удаляем которые уже отправлены
-              for (const oneFile of files) {
-                fileDelOne(oneFile.k)    
+              } catch (err) {
+                console.error('filesSet fileDelOne err',err?.message || err);
               }
-            }
+            };
+            const filesDel=async ()=>{
+              //удаляем все начатые и отправленные файлы (включая отклонённые по MIME/лимиту)
+              await Promise.all([...allFileKeys].map((k)=>fileDelOne(k)));
+            };
             const awaitDetected=(keyIn)=>{
               return new Promise((resolve) => {
                 const getTimeout=()=>{
                   setTimeout(()=>{
-                    const stateOne=filesState[keyIn].state;
+                    const stateOne=filesState[keyIn]?.state;
                     if ((stateOne===3) || (isErr)) {
                       resolve(true);  
                     }
                     else {
                       getTimeout();  
                     }
-                  },250) 
+                  },250);
                 };
                 getTimeout();
-              })                     
-            }
+              });
+            };
             const filesState={};//распознавание мим-типа работает асинхронно, 
             //поэтому к концу обработки файлов они могут быть еще не распознаны, поэтому ведем по ним состояния
             bb.on('file', (name, file, info) => {
-              name=decodeURIComponent(name);
-              /*if (isErr) {
-                //приводит к неожиданным последствиям 
-                //file.destroy();  
-              }*/
-              if (namesFiles.hasOwnProperty(name))  {
+              try {
+                name=decodeURIComponent(name);
+              } catch (err) {
+                console.log('Некорректное имя файла URI',err?.message);
+                isErr=true;
+                name=String(name || '');
+              }
+              if (namesFiles.has(name)) {
                 console.log('Дубль имени файла');
-                isErr=true;      
-                //приводит к неожиданным последствиям          
-                //file.destroy();                
+                isErr=true;
               }
               else {
-                namesFiles[name]=true;  
+                namesFiles.add(name);
               }                                          
-              //const fileNameTrue=`/tmp/${req.params['path']}`;
               const fileKey=String(performance.now()).replace('.','')+randomBytes(lengthDopKey).toString('hex');
+              allFileKeys.add(fileKey);
               filesState[fileKey]={state:1,isClose:false,name};//начало обработки
               const filePath=`${groupIdBlock}/${groupId}/${type}/${fileKey}`;
               const reqFS = http.request(targetUrl, {
@@ -195,25 +204,18 @@ module.exports.post=async (req,res)=>{
                   'Path':filePath
                 },
               }, (resFS) => {
-                resFS.on('data', (chunk) => {
-                  //console.log(`Received response: ${chunk}`);
-                });
-            
-                resFS.on('end', () => {
-                  //console.log('File sent successfully!');
-                });
+                if (resFS.statusCode!==200) {
+                  isErr=true;
+                }
+                resFS.resume();
               });
             
               reqFS.on('error', (err) => {
+                isErr=true;
                 if (err?.message !== 'socket hang up' && err?.code !== 'ECONNRESET') {
                   console.log('Ошибка при отправке на файловый сервер:', err);
                 }
-                //приводит к неожиданным последствиям
-                //file.destroy();
-                //res.writeHead(404).end();
               });      
-              // Пайпим файл в HTTP запрос          
-              //file.pipe(reqFS);
               pipeline(
                 file,
                 reqFS,
@@ -226,14 +228,9 @@ module.exports.post=async (req,res)=>{
                 }
               );                                          
               file.on('limit', () => {
-                  // When Busboy finds a file that exceeds the limit, it will emit a 'limit' event,
-                  // and pause the readable stream. We need to handle this event, and notify the client.
                   isErr=true;
                   reqFS.destroy();
-                  console.error(`Превышен максимальнодопустимый размер файла ${MAX_FILE_SIZE_MB} МБ для ${req.params['path']}`);
-                  //приводит к неожиданным последствиям 
-                  //file.destroy();
-                  //res.writeHead(404).end();
+                  console.error(`Превышен максимально допустимый размер файла ${MAX_FILE_SIZE_MB} МБ (${name})`);
               });
               
               let totalSize = 0,  // Переменная для хранения общего размера данных
@@ -359,10 +356,20 @@ module.exports.post=async (req,res)=>{
             });
             bb.on('filesLimit', () => {
               console.error('File count limit exceeded');
-              if (!res.writableEnded) {
+              isErr=true;
+              filesDel();
+              if (!res.headersSent) {
                 res.writeHead(404).end();
               }
-            });    
+            });
+            bb.on('error', (err) => {
+              console.error('busboy filesSet error:', err);
+              isErr=true;
+              filesDel();
+              if (!res.headersSent) {
+                res.writeHead(404).end();
+              }
+            });
             bb.on('finish',async () => {
               if (!isErr) {
                 //смотрим чтобы у всех файлов было закончено распознавание мим-типа                
@@ -372,27 +379,32 @@ module.exports.post=async (req,res)=>{
                     await awaitDetected(key);
                   }
                 }
-                if (!isErr) {                
+                if ((!isErr) && (files.length>0)) {                
                   const redisKey=performance.now()+randomBytes(lengthDopKey).toString('hex'),
                         redisKeyFull=`files_${redisKey}`;            
                   const resMsg=JSON.stringify({res:`ok`,redisKey});
-                  redis.client.set(redisKeyFull,JSON.stringify(files),{EX : 40});
-                  //через 30 секунд проверяем наличие ключа если есть, то удаляем все сохраненные файлы
-                  //т.к. по не понятным причинам сообщение не отправилось пользователям (при отправке ключ уничтожается)
-                  setTimeout(()=>{
-                    const keyExist=redis.client.exists(redisKeyFull);
-                    if (keyExist) {
-                      filesDel();
+                  await redis.client.set(redisKeyFull,JSON.stringify(files),{EX : 40});
+                  //через 30 секунд проверяем наличие ключа: если сообщение не было отправлено (ключ не удалён в setMsgTxt), удаляем файлы
+                  setTimeout(async ()=>{
+                    try {
+                      const keyExist=await redis.client.exists(redisKeyFull);
+                      if (keyExist) {
+                        await filesDel();
+                      }
+                    } catch (err) {
+                      console.error('filesSet cleanup timer err',err);
                     }
                   },30000);
-                  if (!res.writableEnded) {
+                  if (!res.headersSent) {
                     res.writeHead(200).end(resMsg);
-                  }  
+                  }
+                  return;
                 }
               }
-              /*else {
-                res.writeHead(404).end();  
-              }*/  
+              await filesDel();
+              if (!res.headersSent) {
+                res.writeHead(404).end();
+              }
             });
             req.pipe(bb);
           }

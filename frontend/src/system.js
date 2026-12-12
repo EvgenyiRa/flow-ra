@@ -35,7 +35,8 @@ export function getTagExit() {
 
 export function get_cookie(cookie_name)
 {
-  var results = document.cookie.match ( '(^|;) ?' + cookie_name + '=([^;]*)(;|$)' );
+  const escName=String(cookie_name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  var results = document.cookie.match ( '(^|;) ?' + escName + '=([^;]*)(;|$)' );
   if ( results )
     return ( unescape ( results[2] ) );
   else
@@ -161,21 +162,29 @@ export function getAuthorization() {
 
 export function delAuth() {
   const keyAuth=localStorage.getItem('keyAuth');
-  if (keyAuth!==null) {
-    const delData=()=>{
-      wsClose();
-      clearLocalStorageKeepMedia();
-      window.location.reload();
-    }
+  //сразу синхронно очищаем локальный ключ сессии и cookie fkey (даже при обрыве сети или закрытии вкладки сессия в браузере уже сброшена)
+  clearLocalStorageKeepMedia();
+  authorization=0;
+  userInfo=undefined;
+  const finishExit=()=>{
+    wsClose();
+    window.location.reload();
+  };
+  if ((keyAuth!==null) && (typeof api?.auth?.del==='function')) {
     try {
-      api.auth.del().then((res)=>{
-        console.log('resDelAuth',res);
-        delData();
-      });
+      Promise.race([
+        Promise.resolve(api.auth.del()),
+        new Promise((resolve)=>setTimeout(resolve,2500))
+      ]).catch((err)=>{
+        console.log('api.auth.del err',err);
+      }).finally(finishExit);
     } catch (err) {
       console.log('api.auth.del err', err);
-      delData();
+      finishExit();
     }
+  }
+  else if (keyAuth!==null) {
+    finishExit();
   }
 }
 
@@ -370,7 +379,7 @@ export function getExistRight(rigth) {
       }
     }
   }
-  else if (Array.isArray(userInfo.rights)) {
+  else if (Array.isArray(userInfo?.rights)) {
     for (var i = 0; i < userInfo.rights.length; i++) {
       if (userInfo.rights[i].RIGHT_SYSNAME===rigth) {
           res=true;
@@ -383,6 +392,9 @@ export function getExistRight(rigth) {
 
 export function getCheckRight(rigth) {
   var res=false;
+  if (!Array.isArray(userInfo?.rights)) {
+    return false;
+  }
   if (Array.isArray(rigth)) {
     for (let r in rigth) {
       if (getCheckRight(rigth[r])) {

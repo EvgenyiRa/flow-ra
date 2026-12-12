@@ -182,4 +182,8 @@ else {
     //не надо так делать
     //shutdown(err);
   });
+
+  process.on('unhandledRejection',(reason)=>{
+    console.error('Unhandled rejection in files worker:',reason);
+  });
 }

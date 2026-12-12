@@ -14,7 +14,7 @@ async function post(req, res, next) {
         return res.status(200).json({ result:'ok', pathSep: path.sep});
     } catch (err) {
       console.log(`Error dirAdd`,err);
-      return res.status(400);
+      return res.status(400).end();
     }
 }
 

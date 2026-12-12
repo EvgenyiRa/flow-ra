@@ -12,6 +12,7 @@ const query = require('../../db_apis/query.js'),
       checkCountEmailUser = require('../../forApi/checkCountEmailUser.js'),
       sendCodeEmailUser = require('../../forApi/sendCodeEmailUser.js'),
       redisMutex = require('../../forApi/redisMutex.js'),
+      authLdap = require('../../forApi/authLdap.js'),
       authDel=require('../auth/del.js'),
       configs=require('../../configs/configs.js'),      
       maxSecEmailConfirm=commonWorkUsers.maxSecEmailConfirm;
@@ -25,12 +26,19 @@ module.exports=async (key,val,authKey,...others)=> {
         && (workParams.existParam(key)) && (typeof val!=='undefined') && (typeof authKey==='string')
         && (others.length===0)) {
       try {
+        if ((authLdap.isOn()) && (['fio','login','email'].includes(key))) {
+          resObj.err=authLdap.offMessage;
+          return resObj;
+        }
         let msgErrParams='No valid params';
         //проверяем валидность значения
         //возможно для некоторых типов пользователей если текущее поле login
         //то логин не номер телефона, надо переопределить на login2
         var keysCkeck=[key];
         if (key==='email') {
+          if ((typeof val!=='object') || (val===null)) {
+            throw msgErrParams;
+          }
           keysCkeck.push('password');  
         } 
         //символы ФИО - по языку интерфейса сессии
@@ -48,19 +56,22 @@ module.exports=async (key,val,authKey,...others)=> {
           console.log(resCheckKey);                
           throw msgErrParams;
         }
+        if (key==='email') {
+          resCheckKey.val.email=resCheckKey.val.email.toLowerCase();
+        }
         var user=await common.getUserRedis(authKey);
         if (user!==false) {
           var userObj=JSON.parse(user.json);          
-          if (resCheckKey.val[key]===userObj[key]) {
+          if ((resCheckKey.val[key]===userObj[key]) || ((key==='email') && (typeof userObj.email==='string') && (resCheckKey.val.email===userObj.email.toLowerCase()))) {
             throw msgErrParams;  
           }          
           if (key!=='email') {            
             if (key==='login') {
-              const countLogin=await query.find({
+              const countLogin=await query.find0({
                 sql:`Select count(1) val
                        from rep_users
                       where user_id!=${userObj.id}
-                        and login=$1
+                        and lower(login)=lower($1)
                         and status=4`,
                 params:[resCheckKey.val.login],
               });
@@ -107,6 +118,18 @@ module.exports=async (key,val,authKey,...others)=> {
             });
             if (dbHash.length>0) {
               if (checkPwd(resCheckKey.val.password,dbHash[0].password)) {
+                const countEmail=await query.find0({
+                  params:[resCheckKey.val.email],
+                  sql:`Select count(1) val
+                         from rep_users
+                        where user_id!=${userObj.id}
+                          and lower(email)=lower($1)
+                          and status=4`
+                });
+                if (countEmail[0].val>0) {
+                  resObj.err='srv.emailRegisteredEdit';
+                  return resObj;
+                }
                 //проверяем сколько раз уже отправляли за час
                 const resCheckCountEmailUser=await checkCountEmailUser(userObj);                
                 if (resCheckCountEmailUser==='') {
@@ -123,6 +146,7 @@ module.exports=async (key,val,authKey,...others)=> {
                   if (isEmailSent(emailResult)) {
                     const resSendCodeEmailUser=await sendCodeEmailUser(resCheckKey.val.email,userObj);
                     if (resSendCodeEmailUser) {
+                      await redis.client.set('emailChangeAllowed_'+userObj.authId,resCheckKey.val.email,{EX:1800});
                       resObj.r=1;
                       resObj.maxSecEmailConfirm=maxSecEmailConfirm;
                       return resObj;  

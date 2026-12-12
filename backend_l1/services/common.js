@@ -143,6 +143,7 @@ module.exports.getParamsHttp=async (req)=>{
       //если больше
       if (byteLengthV > maxByteBufferLength) {
         console.log('Превышение максимального размера параметров '+req.ip);
+        req.destroy();
         return false;
       }
     }
@@ -168,7 +169,7 @@ module.exports.normLang=(lang)=>(((typeof lang==='string') && (/^[a-z]{2,3}(-[A-
 
 module.exports.secondstotime=(secs)=>
 {
-  t = new Date(1970,0,1);
+  var t = new Date(1970,0,1);
   t.setSeconds(secs);
   var s = t.toTimeString().substr(0,8);
   if(secs > 86399)

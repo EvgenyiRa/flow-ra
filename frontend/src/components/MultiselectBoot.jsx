@@ -11,20 +11,22 @@ class MultiselectBoot extends React.Component {
       this.handleSelectAll = this.handleSelectAll.bind(this);
       this.handleDeselectAll = this.handleDeselectAll.bind(this);
       this.handleSetCheckeds = this.handleSetCheckeds.bind(this);
+      this.multiple=(typeof props.obj?.multiple==='boolean')?props.obj.multiple:false;
+      const optionsInit=(Array.isArray(props.obj?.options))?props.obj.options.map((el)=>({...el})):[];
       let selectOptions;
       const isDefSel=(!this.multiple)?(typeof props.obj['defSelect']!=='undefined'):Array.isArray(props.obj['defSelect']);
       if (!this.multiple) {
-        selectOptions=(isDefSel)?props.obj['defSelect']:props.obj.options[0].value;
+        selectOptions=(isDefSel)?props.obj['defSelect']:optionsInit[0]?.value;
         if (!isDefSel) {
-          for (var i = 0; i < props.obj.options.length; i++) {          
-            if (props.obj.options[i].selected) {
-              selectOptions=props.obj.options[i].value;
+          for (var i = 0; i < optionsInit.length; i++) {          
+            if (optionsInit[i].selected) {
+              selectOptions=optionsInit[i].value;
               break;
             }
           }
         }
         else {
-          for (const item of props.obj.options) {
+          for (const item of optionsInit) {
             if (selectOptions===item.value) {
               item.selected=true;
               break;  
@@ -33,33 +35,29 @@ class MultiselectBoot extends React.Component {
         }
       }
       else {
-        selectOptions=(isDefSel)?props.obj['defSelect']:[];
+        selectOptions=(isDefSel)?[...props.obj['defSelect']]:[];
         if (!isDefSel) {
-          for (var i = 0; i < props.obj.options.length; i++) {
-            if (props.obj.options[i].selected) {
-              selectOptions.push(props.obj.options[i].value)
+          for (var i = 0; i < optionsInit.length; i++) {
+            if (optionsInit[i].selected) {
+              selectOptions.push(optionsInit[i].value);
             }
           }
         }
         else {
-          for (const item of props.obj.options) {
+          for (const item of optionsInit) {
             if (selectOptions.indexOf(item.value)>-1) {
               item.selected=true;  
             }  
           }  
         }
       }
-      this.typeValue=typeof props.obj.options[0].value;
+      this.typeValue=typeof optionsInit[0]?.value;
 
       this.state = {
-        options: props.obj.options,
+        options: optionsInit,
         checkedOptions: selectOptions
       }
-      this.type=typeof props.obj.options[0].value;
-      this.multiple=false;
-      if (typeof props.obj.multiple==='boolean') {
-          this.multiple=props.obj.multiple;
-      }
+      this.type=this.typeValue;
       if ((!!this.props.obj.paramGroup) & (!!this.props.obj.setParamGroup)) {
         let newObj = { ...this.props.obj.paramGroup };
         newObj[this.props.obj.parChealdID]=this.state.checkedOptions;
@@ -100,7 +98,8 @@ class MultiselectBoot extends React.Component {
   }
 
   handleSetCheckeds(value) {
-    const newOptions=[...this.state.options];
+    const newOptions=this.state.options.map((el)=>({...el}));
+    let nextChecked=value;
     if (!this.multiple) {
       newOptions.forEach((item, i) => {
           delete newOptions[i].selected;
@@ -110,24 +109,23 @@ class MultiselectBoot extends React.Component {
       });
     }
     else {
+      const vals=(Array.isArray(value))?[...value]:[],
+            valSet=new Set(vals);
+      nextChecked=vals;
       newOptions.forEach((item, i) => {
           delete newOptions[i].selected;
-          for (var j = 0; j < value.length; i++) {
-            if (value[j]===item.value) {
-              newOptions[i].selected=true;
-              value.splice(j, 1);
-              break;
-            }
+          if (valSet.has(item.value)) {
+            newOptions[i].selected=true;
           }
       });
     }
     this.setState({
       options:newOptions,
-      checkedOptions:value
+      checkedOptions:nextChecked
     });
     if ((!!this.props.obj.paramGroup) & (!!this.props.obj.setParamGroup)) {
       let newObj = { ...this.props.obj.paramGroup };
-      newObj[this.props.obj.parChealdID]=value;
+      newObj[this.props.obj.parChealdID]=nextChecked;
       this.props.obj.setParamGroup(newObj);
     }
   }

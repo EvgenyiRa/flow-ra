@@ -16,7 +16,7 @@ module.exports=async (photoId,authKey)=> {
           //проверяем принадлежность фото к пользователю и её наличие
           var resCheck=await query.find0({
             params:[photoId],
-            sql:`Select count(1) cnt
+            sql:`Select p.chat_groups_id
                    From chat_groups_photo p
                    Join chat_groups g
                      on g.id=p.chat_groups_id
@@ -25,10 +25,11 @@ module.exports=async (photoId,authKey)=> {
                     and g.creator_id=${userObj.id}
                   Where p.id=$1`
           });
-          if (resCheck[0].cnt>0) {
+          if (resCheck.length>0) {
+            const groupId=resCheck[0].chat_groups_id;
             const filePath=[
-              `groupphoto/${userObj.id}/${photoId}`,
-              `groupphoto/${userObj.id}/mini/${photoId}`,
+              `groupphoto/${groupId}/${photoId}`,
+              `groupphoto/${groupId}/mini/${photoId}`,
             ];
             //удаляем файлы
             const resFSD = await fetch(
@@ -38,7 +39,8 @@ module.exports=async (photoId,authKey)=> {
                 headers: {
                   'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({path:filePath})
+                body: JSON.stringify({path:filePath}),
+                signal: AbortSignal.timeout(15000)
               }
             );
             const resFSDJSON = await resFSD.json();

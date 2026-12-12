@@ -38,7 +38,10 @@ const maxSizeUserPhoto=10;
 
 export function getFI(userIn) {
   var currUser=(userIn!==undefined)?userIn:getAuth();
-  var fi=currUser.fio.replaceAll('  ',' ').split(' ');
+  var fi=String(currUser?.fio || '').trim().split(/\s+/).filter(Boolean);
+  if (fi.length===0) {
+    return '?';
+  }
   return fi[0][0].toUpperCase()+((fi.length>1)?fi[1][0].toUpperCase():'');
 }
 
@@ -210,7 +213,7 @@ export function BlockPhotoEdit({
             var formData = new FormData();
             formData.append('origin', blob);
             formData.append('mini', blobMini);
-            keyAuth=keyAuth || localStorage.getItem('keyAuth');
+            keyAuth=localStorage.getItem('keyAuth') || keyAuth;
             const headersF={
               token: keyAuth
             }

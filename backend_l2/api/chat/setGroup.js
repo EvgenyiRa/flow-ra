@@ -11,7 +11,8 @@ module.exports=async (params,authKey)=> {
     /*console.log('params',params);
     console.log('authKey',authKey);*/
     let result={err:'srv.unexpectedDb'},
-        keyLock=null;
+        keyLock=null,
+        lockToken=null;
     if ((typeof params==='object') && (params!==null) && (typeof authKey==='string')) {
       try {        
         const user=await common.getUserRedis(authKey);
@@ -67,7 +68,8 @@ module.exports=async (params,authKey)=> {
           const maxGroups=(Number.isInteger(configs.maxGroupsPerUser) && (configs.maxGroupsPerUser>=0))?configs.maxGroupsPerUser:10;
           if (isAdd && (maxGroups>0)) {
             //блокировка: параллельные запросы одного пользователя не должны обойти лимит
-            const lockRes=await redis.client.sendCommand(['SET', 'setGroupAddLock'+userObj.id, 'v', 'NX','EX', '10']);
+            lockToken=randomBytes(16).toString('hex');
+            const lockRes=await redis.client.sendCommand(['SET', 'setGroupAddLock'+userObj.id, lockToken, 'NX','EX', '10']);
             if (lockRes!=='OK') {
               return {err:'srv.groupCreateBusy'};
             }
@@ -234,9 +236,9 @@ module.exports=async (params,authKey)=> {
       } catch (err) {
         console.log(err);
       } finally {
-        if (keyLock!==null) {
+        if ((keyLock!==null) && (lockToken!==null)) {
           try {
-            await redis.client.del(keyLock);
+            await redis.client.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",{keys:[keyLock],arguments:[lockToken]});
           } catch (err) {
             console.log(err);
           }

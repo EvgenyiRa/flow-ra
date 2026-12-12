@@ -222,6 +222,7 @@ const runJob=async (job)=>{
       }
     });
     req.on('error',(err)=>finish(false,'l1: '+err.message));
+    req.setTimeout(120000,()=>finish(false,'l1: socket timeout'));
     const startStream=()=>{
       isGo=true;
       clearTimeout(timer);

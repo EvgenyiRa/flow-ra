@@ -11,6 +11,8 @@ import actionsImg from '../img/actions.png';
 
 import $ from 'jquery';
 
+const escHtml=(v)=>String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+
 class TableAPI extends React.Component {
     constructor(props) {
       super(props);
@@ -54,7 +56,7 @@ class TableAPI extends React.Component {
           }
           if (!!this.props.obj.selectRowProp.onSelectAll) {
               this.selectRowProp.onSelectAll=(isSelect, rows, e) => {
-                  this.props.obj.onSelectAll.onSelect(isSelect, rows, e, this);
+                  this.props.obj.selectRowProp.onSelectAll(isSelect, rows, e, this);
               }
           }
           else {
@@ -234,7 +236,7 @@ class TableAPI extends React.Component {
           } 
         }
         else if ((!!this.props.obj.selectRowProp) && (typeof this.props.obj.selectRowProp['selectedFirstRowDefault']==='boolean') && (this.props.obj.selectRowProp['selectedFirstRowDefault'])
-            && ((!Array.isArray(this.state.selectRowProp.selected))  (this.state.selectRowProp.selected.length===0)) 
+            && ((!Array.isArray(this.state.selectRowProp.selected)) || (this.state.selectRowProp.selected.length===0)) 
             && (Array.isArray(itemsIn)) && (itemsIn.length>0)
            )
         {
@@ -252,7 +254,7 @@ class TableAPI extends React.Component {
           }));
         }
         else if ((!!this.props.obj.selectRowProp) && (!!this.props.obj.selectRowProp.onAfterSelect)
-            && ((!Array.isArray(this.state.selectRowProp.selected))  (this.state.selectRowProp.selected.length===0)) 
+            && ((!Array.isArray(this.state.selectRowProp.selected)) || (this.state.selectRowProp.selected.length===0)) 
             && ((!Array.isArray(itemsIn)) || (itemsIn.length===0))
            )
         {
@@ -287,7 +289,7 @@ class TableAPI extends React.Component {
             var newPaginationOptions={...this.state.paginationOptions};
             newPaginationOptions.sizePerPage=sizePerPage;
             newPaginationOptions.page=page;
-            newPaginationOptions.filterObj=newPaginationOptions.filterObj;
+            newPaginationOptions.filterObj=filterObj;
             //вместо {rows,totalSize} может прийти false (соединение закрыто) - показываем пустую таблицу, а не падаем
             newPaginationOptions.totalSize=(typeof res?.totalSize==='number')?res.totalSize:0;
             //в selectRow хранится индекс строки в пределах страницы отображаемой
@@ -389,12 +391,13 @@ class TableAPI extends React.Component {
         //Добавляем панель действий если есть подъодящие элементы
         if ((!!this.props.obj.filterFactory) || (!!this.props.obj.addRow) || (!!this.props.obj.deleteRow)
             || (!!this.props.obj.dopAction) || (Array.isArray(this.props.obj.dopActionLine)) || (!!this.props.obj.editRow)) {
-          const b_tab=$('div.react-bootstrap-table table#'+this.props.obj.tab_id).closest('div');
-          $(b_tab).prepend(`<ul class="ul_cons top-level" style="margin:0.3em 0 0.3em 0;padding: 0;" data-tab-id="${this.props.obj.tab_id}">`);
+          const tabIdEsc=escHtml(this.props.obj.tab_id);
+          const b_tab=$(document.getElementById(this.props.obj.tab_id)).closest('div.react-bootstrap-table');
+          $(b_tab).prepend(`<ul class="ul_cons top-level" style="margin:0.3em 0 0.3em 0;padding: 0;" data-tab-id="${tabIdEsc}">`);
           var ul_v=$(b_tab).find('ul.ul_cons.top-level');
           if (!!this.props.obj.addRow) {
-              $(ul_v).append(`<li id="`+this.props.obj.tab_id+`" class="li_cons li_cons_top tableSQLaddRow" style="background: none;">
-                                  <a id="`+this.props.obj.tab_id+`" title="${(!!this.props.obj?.addRowTitle)?this.props.obj?.addRowTitle:tx('table.addRow')}" class="tableSQLaddRow">
+              $(ul_v).append(`<li id="${tabIdEsc}" class="li_cons li_cons_top tableSQLaddRow" style="background: none;">
+                                  <a id="${tabIdEsc}" title="${escHtml((!!this.props.obj?.addRowTitle)?this.props.obj?.addRowTitle:tx('table.addRow'))}" class="tableSQLaddRow">
                                       <img src="`+addImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
@@ -403,8 +406,8 @@ class TableAPI extends React.Component {
               $(liTableSQLaddRow).click(()=>thisV.props.obj.addRow(thisV));
           }
           if (!!this.props.obj.editRow) {
-              $(ul_v).append(`<li id="`+this.props.obj.tab_id+`" class="li_cons li_cons_top tableSQLeditRow" style="background: none;">
-                                  <a id="`+this.props.obj.tab_id+`" title="${(!!this.props.obj?.editRowTitle)?this.props.obj?.editRowTitle:tx('table.editRow')}" class="tableSQLeditRow">
+              $(ul_v).append(`<li id="${tabIdEsc}" class="li_cons li_cons_top tableSQLeditRow" style="background: none;">
+                                  <a id="${tabIdEsc}" title="${escHtml((!!this.props.obj?.editRowTitle)?this.props.obj?.editRowTitle:tx('table.editRow'))}" class="tableSQLeditRow">
                                       <img src="`+editImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
@@ -413,8 +416,8 @@ class TableAPI extends React.Component {
               $(liTableSQLeditRow).click(()=>thisV.props.obj.editRow(thisV));
           }
           if (!!this.props.obj.deleteRow) {
-              $(ul_v).append(`<li id="`+this.props.obj.tab_id+`" class="li_cons li_cons_top tableSQLdeleteRow" style="background: none;margin-left: 0.3rem;">
-                                  <a id="`+this.props.obj.tab_id+`" title="${(!!this.props.obj?.deleteRowTitle)?this.props.obj?.deleteRowTitle:tx('table.deleteRow')}" class="tableSQLdeleteRow">
+              $(ul_v).append(`<li id="${tabIdEsc}" class="li_cons li_cons_top tableSQLdeleteRow" style="background: none;margin-left: 0.3rem;">
+                                  <a id="${tabIdEsc}" title="${escHtml((!!this.props.obj?.deleteRowTitle)?this.props.obj?.deleteRowTitle:tx('table.deleteRow'))}" class="tableSQLdeleteRow">
                                       <img src="`+deleteImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
@@ -424,26 +427,27 @@ class TableAPI extends React.Component {
           }
           if (Array.isArray(this.props.obj.dopActionLine)) {
             for (const dalOne of this.props.obj.dopActionLine) {
-              $(ul_v).append(`<li id="`+dalOne.id+`" class="li_cons li_cons_top" style="background: none;margin-left: 0.3rem;">
-                                  <a id="`+dalOne.id+`" title="${dalOne.title}" class="tableSQLaddRow${(dalOne.hasOwnProperty('aClass'))?' '+dalOne.aClass:''}">
-                                      <img src="`+dalOne.img.src+`" style="${(dalOne.img.hasOwnProperty('style'))?dalOne.img.style:'height:1.8em;width:auto;'}">
+              const dalIdEsc=escHtml(dalOne.id);
+              $(ul_v).append(`<li id="${dalIdEsc}" class="li_cons li_cons_top" style="background: none;margin-left: 0.3rem;">
+                                  <a id="${dalIdEsc}" title="${escHtml(dalOne.title)}" class="tableSQLaddRow${(dalOne.hasOwnProperty('aClass'))?' '+escHtml(dalOne.aClass):''}">
+                                      <img src="`+escHtml(dalOne.img.src)+`" style="${escHtml((dalOne.img.hasOwnProperty('style'))?dalOne.img.style:'height:1.8em;width:auto;')}">
                                   </a>
                               </li>`);
-              const oneDAL=$(ul_v).find(`li#${dalOne.id}`);
+              const oneDAL=$(ul_v).find('li.li_cons_top').filter((_,el)=>(el.id===String(dalOne.id)));
               this.refActions.current[dalOne.id]=oneDAL[0];                
               $(oneDAL).click(()=>dalOne.click(thisV));  
             }
           }
           if (!!this.props.obj.dopAction) {
-              $(ul_v).append(`<li id="`+this.props.obj.tab_id+`" class="li_cons li_cons_top tableSQLdopActionBlok" style="background: none;margin-left: 0.3rem;">
-                                <img src="`+actionsImg+`" style="height:1.8em;width:auto;" title="${tx('table.moreActions')}">
+              $(ul_v).append(`<li id="${tabIdEsc}" class="li_cons li_cons_top tableSQLdopActionBlok" style="background: none;margin-left: 0.3rem;">
+                                <img src="`+actionsImg+`" style="height:1.8em;width:auto;" title="${escHtml(tx('table.moreActions'))}">
                                 <ul class="tableSQLdopAction ul_cons second-level"></ul>
                               </li>`);
               thisV.ul_oda=$(ul_v).find('ul.tableSQLdopAction');
               thisV.refActions.current.dopAction=thisV.ul_oda[0];  
-              $(ul_v).find('li.li_cons.li_cons_top.tableSQLdopActionBlok[id="'+this.props.obj.tab_id+'"]').click(function() {
+              $(ul_v).find('li.li_cons.li_cons_top.tableSQLdopActionBlok').filter((_,el)=>(el.id===String(this.props.obj.tab_id))).click(function() {
                 thisV.ul_oda=$(this).find('ul.tableSQLdopAction');
-                this.refActions.current.dopAction=thisV.ul_oda[0];
+                thisV.refActions.current.dopAction=thisV.ul_oda[0];
                 if (!$(thisV.ul_oda).is(':visible')) {
                     $(thisV.ul_oda).show();
                     var this_top=$(this).offset().top+30,
@@ -462,19 +466,19 @@ class TableAPI extends React.Component {
 
               var ul_sl=$(ul_v).find('ul.tableSQLdopAction.ul_cons.second-level');
               this.props.obj.dopAction.forEach((item) => {
-                $(ul_sl).append(`<li class="li_cons tableSQLdopAction" id="`+item.id+`">
-                                    <a id="`+item.id+`">`+item.label+`</a>
+                const itemIdEsc=escHtml(item.id);
+                $(ul_sl).append(`<li class="li_cons tableSQLdopAction" id="${itemIdEsc}">
+                                    <a id="${itemIdEsc}">${escHtml(item.label)}</a>
                                  </li>`);
-                $(ul_sl).find('li.tableSQLdopAction[id="'+item.id+'"]').click(()=>item.callback(thisV));
+                $(ul_sl).find('li.tableSQLdopAction').filter((_,el)=>(el.id===String(item.id))).click(()=>item.callback(thisV));
               })
           }
           if (!!this.props.obj.filterFactory) {
             //добавляем кнопку поиска, по-умолчанию скрываем все поля фильтрации
-            const b_tab=$('div.react-bootstrap-table table#'+this.props.obj.tab_id).closest('div');
             var bt_label_prefix='th label.filter-label';
             var bt_label=$(b_tab).find(bt_label_prefix);
-            $(ul_v).append(`<li id="`+this.props.obj.tab_id+`" class="li_cons li_cons_top tableSQLsearche">
-              <button class="react-bootstrap-table-but-searche" type="button" title="${(!!this.props.obj?.filterFactoryTitle)?this.props.obj?.filterFactoryTitle:tx('table.search')}" style="${(typeof this.props.obj.butSearcheStyle==='string')?this.props.obj.butSearcheStyle:''}">&#128269;</button>
+            $(ul_v).append(`<li id="${tabIdEsc}" class="li_cons li_cons_top tableSQLsearche">
+              <button class="react-bootstrap-table-but-searche" type="button" title="${escHtml((!!this.props.obj?.filterFactoryTitle)?this.props.obj?.filterFactoryTitle:tx('table.search'))}" style="${escHtml((typeof this.props.obj.butSearcheStyle==='string')?this.props.obj.butSearcheStyle:'')}">&#128269;</button>
             </li>`);
             $(bt_label).hide();
             var liTableSQLsearche=$(ul_v).find('li.tableSQLsearche');

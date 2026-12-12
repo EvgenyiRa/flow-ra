@@ -42,6 +42,22 @@ module.exports=async (params,authKey,isSystem,...others)=> {
             return result;
           }
           const userObj=JSON.parse(user.json);
+          //проверка JSON геометки (type=7): координаты - конечные числа, необязательная подпись t - строка
+          const normMapTxt=(raw)=>{
+            try {
+              const obj=JSON.parse(raw);
+              if ((typeof obj!=='object') || (obj===null) || (!Array.isArray(obj.p)) || (obj.p.length<2)
+                  || (!Number.isFinite(+obj.p[0])) || (!Number.isFinite(+obj.p[1]))
+                  || ((obj.t!==undefined) && (typeof obj.t!=='string'))) {
+                return null;
+              }
+              const clean=(typeof obj.t==='string')?{p:[+obj.p[0],+obj.p[1]],t:obj.t}:{p:[+obj.p[0],+obj.p[1]]};
+              const str=JSON.stringify(clean);
+              return (str.length<=4000)?str:null;
+            } catch (err) {
+              return null;
+            }
+          };
           const paramsDB=(params.hasOwnProperty('isDel'))?[params['groupId']]:[params['txt'],params['groupId']];
           const isEditTxt=((params.edit>0) && (!params.hasOwnProperty('isDel')));
           if (isEditTxt) {
@@ -77,12 +93,29 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                 txt:txtNew,
                 files:JSON.parse(resOld[0].txt).files
               });
+              if (paramsDB[0].length>4000) {
+                return result;
+              }
+            }
+            else if (typeOld===7) {
+              const mapTxt=normMapTxt(params.txt);
+              if (mapTxt===null) {
+                return result;
+              }
+              paramsDB[0]=mapTxt;
             }
           }
           if (params.edit>0) {
             paramsDB.push(params.edit);
           }
           else {
+            if (params['type']===7) {
+              const mapTxt=normMapTxt(params['txt']);
+              if (mapTxt===null) {
+                return result;
+              }
+              paramsDB[0]=mapTxt;
+            }
             paramsDB.push(params['type']);
             if ((typeMedia.hasOwnProperty(params['type'])) && (params.edit===0)) {
               //если медиа и это добавление сообщения (не редактирование/удаление) получаем ключи файлов
@@ -90,37 +123,50 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                   msgObj;
               if (typeMedia[params['type']]==='o') {
                 msgObj=JSON.parse(params['txt']);
+                if ((typeof msgObj!=='object') || (msgObj===null) || ((msgObj.txt!==undefined) && (typeof msgObj.txt!=='string'))) {
+                  return [];
+                }
                 redisKey=msgObj.redisKey;
               }
               else {
                 redisKey=params['txt'];                  
               }
+              if ((typeof redisKey!=='string') || (!/^[0-9a-f.]{8,64}$/i.test(redisKey))) {
+                return [];
+              }
               const redisKeyFull=`files_${redisKey}`;
-              const redisKeyExists=redis.client.exists(redisKeyFull);
+              const redisKeyExists=await redis.client.exists(redisKeyFull);
               if (!redisKeyExists) {
-                return []
+                return [];
               }
               const filesJSON=await redis.client.get(redisKeyFull),
-                    files=JSON.parse(filesJSON);
+                    files=(typeof filesJSON==='string')?JSON.parse(filesJSON):null;
               if ((!Array.isArray(files)) || (files.length===0) || (files[0].t!==typeMedia[params['type']])) {
                 //на файловом сервере должно удалиться само, т.к. сработает проверка через 30 секунд о наличии ключа редиса 
                 return [];
               }
-              redis.client.del(redisKeyFull);                          
+              await redis.client.del(redisKeyFull);                          
               if ((files.length===1) && ((files[0].t==='v') || (files[0].t==='a'))) {
                 paramsDB[0]=files[0].k; 
               }
               else if (files[0].t==='o') {
                 paramsDB[0]=JSON.stringify({
-                  txt:msgObj.txt,
+                  ...(typeof msgObj.txt==='string'?{txt:msgObj.txt}:{}),
                   files
-                })
+                });
+                if (paramsDB[0].length>4000) {
+                  return [];
+                }
               }
               else {
                 return [];  
               }
             }
             if (params.hasOwnProperty('parentId')) {
+              if ((!Number.isInteger(params['parentId'])) || (params['parentId']<=0)
+                  || ((params['parentTypeSend']!==1) && (params['parentTypeSend']!==2))) {
+                return result;
+              }
               paramsDB.push(params['parentId']);
               paramsDB.push(params['parentTypeSend']);
             }
@@ -143,7 +189,7 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                        and ga.status=1   
                      where gm.user_id=${userObj.id}
                        and gm.chat_groups_id=$2
-                       and (g.type=1 or (${(isSystem===true)?'true':'false'}) or (gm.status=1 and g.type=2) or (g.type=3 and ga.id is not null))/*можно писать только в подтвержденные группы, в каналы - только админы*/                        
+                       and (g.type=1 or (${(isSystem===true)?'true':'false'}) or (gm.status in (1,6) and g.type=2) or (g.type=3 and ga.id is not null))/*можно писать только в подтвержденные группы, в каналы - только админы*/                        
                   ),
                   ins_msg AS (
                   ${(params.edit===0)?
@@ -154,11 +200,12 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                               $1,
                               1,
                               $3
-                              ${(params.hasOwnProperty('parentId'))?//просто так не верим, проверяем что переданный родительский айди принадлежит этой группе
+                              ${(params.hasOwnProperty('parentId'))?//просто так не верим, проверяем что переданный родительский айди принадлежит этой группе и не является системным
                               `,(Select id
                                    from chat_msgs cm
                                   where cm.chat_groups_id=$2
                                     and id=$${paramsDB.length-1}
+                                    and cm.type<8
                                 )
                                ,$${paramsDB.length}`
                               :''
@@ -170,7 +217,11 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                       `Update chat_msgs
                           set stage=2,
                               upddate=CURRENT_TIMESTAMP
-                        where exists(Select 1
+                        where chat_groups_id=$1
+                          and id=$2
+                          and stage=1
+                          and type<8
+                          and exists(Select 1
                                       from chat_groups_members gm
                                       join chat_groups g
                                         on g.id=gm.chat_groups_id
@@ -181,23 +232,30 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                                        and ga.status=1                          
                                       where gm.user_id=${userObj.id}
                                         and gm.chat_groups_id=$1
+                                        and (g.type=1 or gm.status in (1,6))
                                         and (g.type=1 or chat_msgs.autor_id=${userObj.id} or ga.id is not null)/*можно удалять для групп/каналлов только авторам и админам*/
                                     )
-                          and id=$2
                         RETURNING upddate`
                       :
                       `Update chat_msgs
                           set txt=$1,
                               upddate=CURRENT_TIMESTAMP
-                        where exists(Select 1
+                        where chat_groups_id=$2
+                          and id=$3
+                          and stage=1
+                          and exists(Select 1
                                       from chat_groups_members gm 
                                       join chat_groups g
                                         on g.id=gm.chat_groups_id
-                                       and g.status=1/*только в активные группы можно слать сообщения*/                        
+                                       and g.status=1/*только в активные группы можно слать сообщения*/
+                                      left join chat_groups_admin ga
+                                        on ga.chat_groups_id=g.id
+                                       and ga.user_id=${userObj.id}
+                                       and ga.status=1                        
                                       where gm.user_id=${userObj.id}
-                                        and gm.chat_groups_id=$2                                        
+                                        and gm.chat_groups_id=$2
+                                        and (g.type=1 or (gm.status in (1,6) and g.type=2) or (g.type=3 and ga.id is not null))                                        
                                     )
-                          and id=$3
                           and autor_id=${userObj.id}/*можно изменять только авторам*/
                           and (EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - insdate)) / 3600)<1
                           and type in (1,6,7)/*видео/аудио не изменяются (txt - ключ файла)*/
@@ -206,8 +264,11 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                   ),
                   usersBroadcastAll as (
                     Select gm.user_id,gm.chat_groups_id${(typeMedia.hasOwnProperty(params['type']))?`,'' txt`:''}
-                      from chat_groups_members gm                      
+                      from chat_groups_members gm
+                      join chat_groups g
+                        on g.id=gm.chat_groups_id                      
                     where gm.user_id!=${userObj.id}
+                      and (g.type=1 or gm.status in (1,6))
                       and ${((params['type']===12) && (isSystem===true))?'false':'true'} /*сообщение только для админов, не будем здесь усложнять алгоритм, находим их в groupMemberAdd*/
                       and gm.chat_groups_id=$${(params.hasOwnProperty('isDel'))?1:2}
                       AND EXISTS (SELECT 1 FROM ins_msg)
@@ -226,7 +287,9 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                         state  = 1   
                   ),`
                   :`del_cms as (
-                    Delete from chat_msgs_state Where msg_id=$2
+                    Delete from chat_msgs_state
+                     Where msg_id=$2
+                       and EXISTS (SELECT 1 FROM ins_msg)
                   ),`
                   }
                   usersBroadcast as (

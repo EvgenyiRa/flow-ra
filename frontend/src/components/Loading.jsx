@@ -14,11 +14,11 @@ class Loading extends React.Component {
   }
 
   handleShow() {
-    this.setState((state) => ({vis:++state.vis}));
+    this.setState((state) => ({vis:state.vis+1}));
   }
 
   handleHide() {
-    this.setState((state) => ({vis:--state.vis}));
+    this.setState((state) => ({vis:Math.max(0,state.vis-1)}));
   }
 
   render() {

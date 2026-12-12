@@ -8,7 +8,8 @@ module.exports=async (params,page,sizePerPage,filterObj,authKey)=> {
   console.log('authKey',authKey);*/
   var result={rows:[],totalSize:0};
   var filterObjType=typeof filterObj;
-  if ((typeof params?.groupId==='number') && (typeof page==='number') && (typeof sizePerPage==='number') 
+  if ((typeof params?.groupId==='number') && (Number.isInteger(page)) && (page>=1)
+      && (Number.isInteger(sizePerPage)) && (sizePerPage>=1) && (sizePerPage<=100)
       && (filterObjType==='object') && (typeof authKey==='string')
       ) 
   {
@@ -18,16 +19,17 @@ module.exports=async (params,page,sizePerPage,filterObj,authKey)=> {
         'fio',
         'email'
       ]);
+      const escLike=(s)=>String(s).replace(/[\\%_]/g,'\\$&');
       var whereStr='',
           paramsDb=[params.groupId,page,sizePerPage];      
       if ((filterObj!==null) && (Object.keys(filterObj).length>0)) {
         for (const key in filterObj) {
-          if ((!filterObj[key].hasOwnProperty('filterVal')) || (!filterCols.has(key))) {
+          if ((!filterObj[key].hasOwnProperty('filterVal')) || (typeof filterObj[key].filterVal!=='string') || (!filterCols.has(key))) {
             return result;  
           }
           else {
-            paramsDb.push(filterObj[key].filterVal.toUpperCase());
-            whereStr+=` and Upper(${key}::text) like '%'||$${paramsDb.length}||'%'`
+            paramsDb.push(escLike(filterObj[key].filterVal.toUpperCase()));
+            whereStr+=` and Upper(${(key==='email')?`(case when (g.type=2 or ga.id is not null) then r.email else '' end)`:`r.${key}`}::text) like '%'||$${paramsDb.length}||'%' escape '\\'`;
           }
         }  
       }
@@ -53,15 +55,15 @@ module.exports=async (params,page,sizePerPage,filterObj,authKey)=> {
                             R.USER_ID id,
                             R.FIO fio,
                             r.login, 
-                            r.email, 
-                            r.phone,
+                            case when (g.type=2 or ga.id is not null or r.user_id=${userObj.id}) then r.email else null end email, 
+                            case when (g.type=2 or ga.id is not null or r.user_id=${userObj.id}) then r.phone else null end phone,
                             gm.chat_groups_id,
                             ga2.insdate group_insdate,
                             ga2.status chat_groups_status
                         from chat_groups g
                         join chat_groups_members gm
                           on g.id=gm.chat_groups_id
-                        and gm.status in (1,2) /*даём возможность и приглашенному пользователю смотреть админов, но исключаем кто добавил сам себя для группы или приватного каннала*/
+                        and gm.status in (1,2,6) /*даём возможность и приглашенному пользователю смотреть админов, но исключаем кто добавил сам себя для группы или приватного каннала*/
                         and gm.user_id=${userObj.id}/*проверка принадлежности пользователя группе*/
                         left join chat_groups_admin ga
                           on ga.chat_groups_id=g.id

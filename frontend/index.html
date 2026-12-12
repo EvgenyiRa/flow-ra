@@ -491,30 +491,6 @@
     </style>
   </head>
   <body>
-    <script>
-      //для дебагинга использования require
-      window.__require_debug = (moduleId) => {
-        console.error('🔥 Требуется модуль, который ломает сборку:', moduleId);
-        console.trace('Стек вызова:');
-        debugger; // ОСТАНОВИТ ВСЁ — ты увидишь ИСТОЧНИК
-        throw new Error(`Dynamic require of "${moduleId}" не поддерживается`);
-      };
-
-      // Подменяем глобальный require, если Vite попытается создать свой
-      const originalProxy = Proxy;
-      window.Proxy = function(target, handler) {
-        if (handler && handler.get && target && target.constructor === Function) {
-            // Это попытка создать require-прокси от Vite
-            return new originalProxy(target, {
-              get: (obj, prop) => {
-                console.error('⚠️ Прокси для require вызван для:', String(prop));
-                return window.__require_debug(String(prop));
-              }
-            });
-        }
-        return new originalProxy(target, handler);
-      };
-    </script>
     <div id="root"></div>
     <div id="public-page">
       <header class="public-header">

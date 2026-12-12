@@ -138,7 +138,7 @@ module.exports=($request,$massIns)=>{
                     else if (($value['typeMismatch']==='date') && (!checkDateFromString($res['val'][$key]))) {
                         $res['err'][$key]=$txt;
                     }
-                    else if (($value['typeMismatch']==='datetime') && (checkDateTimeLocal($res['val'][$key]))) {
+                    else if (($value['typeMismatch']==='datetime') && (!checkDateTimeLocal($res['val'][$key]))) {
                         $res['err'][$key] = $txt;
                     }
                     else if ($value['typeMismatch']==='phone') {

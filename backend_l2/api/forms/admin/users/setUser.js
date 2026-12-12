@@ -9,6 +9,7 @@ const execquery = require('../../../../db_apis/execquery.js'),
       sendCodeEmail = require('../../../../forApi/sendCodeEmail.js'),
       commonWorkUsers = require('../../../../forApi/commonWorkUsers.js'),
       authLdap = require('../../../../forApi/authLdap.js'),
+      {revokeUserSessions} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js'),
       randomBytes=require('crypto').randomBytes,
       {msg,normLang}=require('../../../../forApi/i18n.js'),
@@ -85,7 +86,7 @@ module.exports=async (params,authKey,...others)=> {
             const countEmail=(await query.find0({
               sql: `Select status 
                       from REP_USERS 
-                    where email=$1${(resCheckParams.val.typeAction==='edit')?' and user_id!=$2':''} 
+                    where lower(email)=lower($1)${(resCheckParams.val.typeAction==='edit')?' and user_id!=$2':''} 
                     order by user_id Desc`,
               params:paramsCheck
             }));
@@ -104,7 +105,7 @@ module.exports=async (params,authKey,...others)=> {
             const countLogin=(await query.find0({
               sql: `Select status 
                       from REP_USERS 
-                    where login=$1${(resCheckParams.val.typeAction==='edit')?' and user_id!=$2':''} 
+                    where lower(login)=lower($1)${(resCheckParams.val.typeAction==='edit')?' and user_id!=$2':''} 
                     order by user_id Desc`,
               params:paramsCheck
             }));
@@ -301,6 +302,9 @@ module.exports=async (params,authKey,...others)=> {
             }
           }
           else {
+            if ((resCheckParams.val.status!==4) || (resCheckParams.val.password!==null)) {
+              await revokeUserSessions(userId);
+            }
             result={res:'ok'}; 
           }
           //console.log('context',context);

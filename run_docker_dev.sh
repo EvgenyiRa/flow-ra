@@ -190,6 +190,7 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         docker run --name "$redisName" \
             --net "$networkName" --network-alias d-redis --ip "$redisIp" \
             --restart unless-stopped \
+            -v "$redisData:/data" \
             -m 1000m --cpus 2 \
             -d redis;
     else
@@ -464,7 +465,9 @@ $cmdBeg npm start -- --port 3000 --host 0.0.0.0\"]"
                             opSize=6000;
                         fi
                         if [[ "$PROJECT_NAME" = "files" ]]; then
-                            pathFilesMount=$(echo "$PROJECT_CONFIG" | jq -r '.pathFilesMount // "~"')
+                            pathFilesMount=$(echo "$PROJECT_CONFIG" | jq -r '.pathFilesMount // empty')
+                            pathFilesMount="${pathFilesMount:-$HOME}"
+                            pathFilesMount="${pathFilesMount/#\~/$HOME}"
                             VOLUME_D="$VOLUME_D --mount type=bind,source=${pathFilesMount},target=/data/files"
                         fi
                         containerIp="${networkIpBeg}${currentIp}"

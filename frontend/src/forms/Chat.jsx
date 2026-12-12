@@ -1,4 +1,4 @@
-import { useState,useRef,useEffect,createRef,useCallback,useMemo } from 'react';
+import { Component,useState,useRef,useEffect,createRef,useCallback,useMemo } from 'react';
 import { useIntl } from 'react-intl';
 import Loading from '../components/Loading';
 import CustomWaitWindow from '../components/CustomWaitWindow';
@@ -48,6 +48,45 @@ import usePwaInstallButton from '../store/pwaInstallButton';
 import {tx,txs,getLangTag} from '../i18n.js';
 
 let refTabMsgsGlob=null;
+
+const safeJsonObj=(raw)=>{
+  if (typeof raw!=='string') {
+    return null;
+  }
+  try {
+    const parsed=JSON.parse(raw);
+    return ((typeof parsed==='object') && (parsed!==null))?parsed:null;
+  } catch (err) {
+    return null;
+  }
+};
+
+//изолирует ошибку рендера одного повреждённого сообщения, чтобы не размонтировать весь чат и приложение
+class MsgRowErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state={hasError:false};
+  }
+  static getDerivedStateFromError() {
+    return {hasError:true};
+  }
+  componentDidCatch(err) {
+    console.error('MsgRowErrorBoundary:',err);
+  }
+  componentDidUpdate(prevProps) {
+    if ((this.state.hasError) && (prevProps.msgKey!==this.props.msgKey)) {
+      this.setState({hasError:false});
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return <div className='chat-message other-message'>
+        <p style={{fontStyle:'italic'}}>{tx('chat.sendError')}</p>
+      </div>;
+    }
+    return this.props.children;
+  }
+}
 const setRefTabMsgsGlob=(refTabMsgsGlobIn)=>{
   refTabMsgsGlob=refTabMsgsGlobIn;  
 }
@@ -1363,7 +1402,7 @@ function Chat(props) {
           is46=(row.type===6); 
     let msgObj;
     if (is46) {
-      msgObj=JSON.parse(msgTxt);
+      msgObj=safeJsonObj(msgTxt) || {};
     }                                                     
     refWinModal.current.setState({
       modalShow:true,
@@ -1377,20 +1416,22 @@ function Chat(props) {
                 <Button 
                   variant="outline-primary"
                   onClick={()=>{
-                    if (is46) {  
+                    if (is46) {
+                      const caption=(typeof msgObj?.txt==='string')?msgObj.txt:'';
                       setChatMsgState({
-                        val:msgObj.txt,
-                        files:msgObj.files,
-                        row:msgObj.txt.split('\n'),
+                        val:caption,
+                        files:(Array.isArray(msgObj?.files))?msgObj.files:[],
+                        row:caption.split('\n').length,
                         visSend:true,
                         edit:row.id
                       });
                     }
                     else {
+                      const plain=(typeof msgTxt==='string')?msgTxt:'';
                       setChatMsgState({
-                        val:msgTxt,
+                        val:plain,
                         files:undefined,
-                        row:msgTxt.split('\n'),
+                        row:plain.split('\n').length,
                         visSend:true,
                         edit:row.id
                       });
@@ -1470,11 +1511,11 @@ function Chat(props) {
                 >
                   {tx('chat.forward')}
                 </Button>
-                {((row.type===1) || (is46))?
+                {((row.type===1) || ((is46) && (typeof msgObj?.txt==='string') && (msgObj.txt.length>0)))?
                 <Button 
                   variant="outline-primary"
                   onClick={()=>{
-                    /*await */navigator.clipboard.writeText((is46)?msgObj.txt:msgTxt);
+                    /*await */navigator.clipboard?.writeText?.((is46)?(msgObj?.txt || ''):(msgTxt || ''));
                     refWinModal.current.setDefState();
                     refAlertPlus.current.handleShow(tx('chat.copied'));
                   }}
@@ -1569,12 +1610,14 @@ function Chat(props) {
   var getTxtParent=(rowIn)=>{
     var txtPB=null;
     var getTxt=(txtIn)=>{
-      return (txtIn.length>maxTxtLengthForPrnt)?(txtIn.substring(0,maxTxtLengthForPrnt)+'...'):txtIn;
+      const s=String(txtIn ?? '');
+      return (s.length>maxTxtLengthForPrnt)?(s.substring(0,maxTxtLengthForPrnt)+'...'):s;
     }
-    if (rowIn.stage===1) {
+    if (rowIn?.stage===1) {
       var msgType=mediaTypeMapReverse[rowIn.type];
+      const rawTxt=String(rowIn.txt ?? '');
       if (msgType==='t') {
-        txtPB=getTxt(rowIn.txt);               
+        txtPB=getTxt(rawTxt);               
       }
       else if (msgType==='a') {
         txtPB=tx('push.audioMsg');               
@@ -1582,20 +1625,30 @@ function Chat(props) {
       else if (msgType==='v') {
         txtPB=tx('push.videoMsg');               
       }
-      else {
-        var msgObj=JSON.parse(rowIn.txt);
-        if ((typeof msgObj.t==='string') && (msgObj.t.trim().length>0)) {
+      else if (msgType==='m') {
+        const msgObj=safeJsonObj(rawTxt);
+        if ((typeof msgObj?.t==='string') && (msgObj.t.trim().length>0)) {
           txtPB=getTxt(msgObj.t.trim());
         }
-        else if (msgType==='m') {
+        else {
           txtPB=<span style={{fontStyle: 'italic'}}>{tx('sm.mapMark')}</span>;  
         }
+      }
+      else if (msgType==='o') {
+        const msgObj=safeJsonObj(rawTxt);
+        if ((typeof msgObj?.txt==='string') && (msgObj.txt.trim().length>0)) {
+          txtPB=getTxt(msgObj.txt.trim());
+        }
         else {
-          txtPB=<span style={{fontStyle: 'italic'}}>{tx('chat.files',{n:msgObj.files.length})}</span>;
-        }                  
+          const filesCnt=(Array.isArray(msgObj?.files))?msgObj.files.length:0;
+          txtPB=<span style={{fontStyle: 'italic'}}>{tx('chat.files',{n:filesCnt})}</span>;
+        }
+      }
+      else {
+        txtPB=getTxt(rawTxt);
       }
     }
-    else if (rowIn.stage===2) {
+    else if (rowIn?.stage===2) {
       txtPB=<span style={{fontStyle: 'italic'}}>{tx('chat.deletedMsg')}</span>;  
     }
     return txtPB;
@@ -1751,11 +1804,15 @@ function Chat(props) {
                   const fsRun=parDiv.querySelector('#fullScreenRun');
                   fsRun.style.display='inline-block';
                 }
-                var msgObj=JSON.parse(cell);
+                var msgObj=safeJsonObj(cell) || {};
+                const msgFiles=(Array.isArray(msgObj.files))?msgObj.files:[];
                 var Files=()=>{
                   var result=[];
-                  for (var oneFile of msgObj.files) {
-                    if (oneFile.m.startsWith('image/')) {                      
+                  for (var oneFile of msgFiles) {
+                    if ((!oneFile) || (typeof oneFile!=='object')) {
+                      continue;
+                    }
+                    if ((typeof oneFile.m==='string') && (oneFile.m.startsWith('image/'))) {                      
                       result.push(
                         <div className='imgBlock'>
                           <div className='img'>
@@ -1807,14 +1864,17 @@ function Chat(props) {
                 }
                 return <div className='msgGroupOthers'>
                           <Files/>
-                          <p>{msgObj.txt}</p>                          
+                          {(typeof msgObj.txt==='string')?<p>{msgObj.txt}</p>:null}
                       </div> ;
               }
               else if (msgType==='m') {
-                var msgObj=JSON.parse(cell);
+                var msgObj=safeJsonObj(cell) || {};
+                const coords=(Array.isArray(msgObj.p))?msgObj.p:[],
+                      lat=+coords[0],
+                      lon=+coords[1];
                 return <div className='msgGroupOthers'>
-                          <YandexMapEmbed obj={{lat:msgObj.p[0],lon:msgObj.p[1]}}/>
-                          <p>{msgObj.t}</p>                          
+                          {((Number.isFinite(lat)) && (Number.isFinite(lon)))?<YandexMapEmbed obj={{lat,lon}}/>:null}
+                          {(typeof msgObj.t==='string')?<p>{msgObj.t}</p>:null}
                       </div>                
               }
               else if (msgType==='s') {
@@ -1824,7 +1884,7 @@ function Chat(props) {
                 return <p style={{fontStyle: 'italic'}}>{tx('chat.sysNewAdmin',{fio:memberName(row.txt)})}</p>
               }
               else if ((msgType==='sd') || (msgType==='sda')) {
-                var usersDel=row.txt.split(',');
+                var usersDel=String(row.txt || '').split(',').filter(Boolean);
                 const fios=usersDel.map(memberName).join(', ');
                 if (msgType==='sd') {
                   return <p style={{fontStyle: 'italic'}}>{
@@ -1844,6 +1904,7 @@ function Chat(props) {
               else if (msgType==='s3') {
                 var setAdminAgrCallback=(itemIn,agree)=>{
                   const msgId=row.id,table=refTabMsgs.current,gid=groupInfo.chat_groups_id;
+                  refLoading.current?.handleShow();
                   api.webRtc({
                     type: 'chatGroupMemberAdminAgreement',
                     params:{
@@ -1852,11 +1913,12 @@ function Chat(props) {
                       agree
                     } 
                   }).then((res)=>{
-                    refLoading.current?.handleHide();
                     if ((res?.ok===true) && (isActiveChatTable(table,gid))) {
                       res.msgId=msgId;
                       setСhatBroadcastGroupMemberAdminAgreement(res,table);
                     }
+                  }).finally(()=>{
+                    refLoading.current?.handleHide();
                   });    
                 }
                 return <>
@@ -1993,7 +2055,7 @@ function Chat(props) {
                                   >{key}</Col>
                                   <Col>
                                     {row.reacts[key].map(el=>{
-                                      return <div>{(el!==user.id)?allUserInfo[el].fio:tx('sm.you')}</div>
+                                      return <div>{(el!==user.id)?(allUserInfo[el]?.fio || tx('sm.unknown')):tx('sm.you')}</div>
                                     })}
                                   </Col>    
                                 </Row>)
@@ -2140,7 +2202,9 @@ function Chat(props) {
             </div>
           }
           
-          return blockGen();
+          return <MsgRowErrorBoundary msgKey={`${row.id}_${row.stage}_${row.insdate}`}>
+            {blockGen()}
+          </MsgRowErrorBoundary>;
         }
       }
     ],
@@ -2454,9 +2518,10 @@ function Chat(props) {
 
   const sendMsg=async ()=>{
     let valMsg=chatMsgState.val.trim();
-    const hasFwd=((Array.isArray(chatMsgState.fwdRows)) && (chatMsgState.fwdRows.length>0));
-    if (((valMsg.length>0) || (hasFwd)) && (!refSending.current)) {
-      if ((chatMsgState.edit>0) && (typeof chatMsgState['files']==='object')) {
+    const hasFwd=((Array.isArray(chatMsgState.fwdRows)) && (chatMsgState.fwdRows.length>0)),
+          isFileEdit=((chatMsgState.edit>0) && (typeof chatMsgState['files']==='object') && (chatMsgState['files']!==null));
+    if (((valMsg.length>0) || (hasFwd) || (isFileEdit)) && (!refSending.current)) {
+      if (isFileEdit) {
         valMsg=JSON.stringify({files:chatMsgState['files'],txt:valMsg});
       }
       refSending.current=true;
@@ -2488,7 +2553,7 @@ function Chat(props) {
             method: 'POST',
             body: formData,
             headers: {
-              token: keyAuth,
+              token: localStorage.getItem('keyAuth') || keyAuth,
               groupId,
               type: typeIn
             }
@@ -2885,7 +2950,7 @@ function Chat(props) {
               ext=td.textContent.substring(point);
             }
             else {
-              input.value=td;  
+              input.value=td.textContent;  
             }  
             input.style.height=`${td.clientHeight}px`;
             input.style.width='100%';
@@ -3005,7 +3070,7 @@ function Chat(props) {
                     method: 'POST',
                     body: formData,
                     headers: {
-                      token: keyAuth,
+                      token: localStorage.getItem('keyAuth') || keyAuth,
                       groupId,
                       type: typeOut
                     }
@@ -3125,7 +3190,7 @@ function Chat(props) {
                               }
                               txt+=`   ${tx('chat.contactPhones',{tel:[...tel].join(', ')})}\n`;
                             }
-                            const email=new Set(...new Set(cnt.email));  
+                            const email=new Set((Array.isArray(cnt.email))?cnt.email:[]);  
                             if (email.size>0) {
                               txt+=`   E-mails: ${[...email].join(', ')}\n`;  
                             }  
@@ -3155,8 +3220,9 @@ function Chat(props) {
     if (newVal!==chatMsgState.val) {
       const newRow=newVal.split('\n').length,
             isNewHeight=newRow!==chatMsgState.row;
+      const isFileEdit=((chatMsgState.edit>0) && (typeof chatMsgState['files']==='object') && (chatMsgState['files']!==null));
       let newVisSend=false;
-      if (newVal.trim()!=='') {
+      if ((newVal.trim()!=='') || (isFileEdit)) {
         newVisSend=true;
       }
       //редактирование, файлы, ответ и переотправка сохраняются

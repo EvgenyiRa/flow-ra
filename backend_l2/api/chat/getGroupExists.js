@@ -1,31 +1,37 @@
 'use strict';
 const query = require('../../db_apis/query.js'),
       common = require('../../services/common.js'),
-      configs=require('../../configs/configs.js');
+      redis = require('../../services/redis.js');
 
-module.exports=async (groupId,authKey)=> {
-  /*console.log('params',params);
-  console.log('authKey',authKey);*/
+module.exports=async (groupId,authKey,photoId)=> {
   var result={ex:false};
-  if ((typeof groupId==='number')  && (typeof authKey==='string')) {
+  if ((typeof groupId==='number') && (typeof authKey==='string')) {
     try {
       const user=await common.getUserRedis(authKey);
       if (user!==false) {
+        const userObj=JSON.parse(user.json);
+        const hasLinkGrant=(await redis.client.exists(`photoGrpAccess_${userObj.id}_${groupId}`))>0;
+        const hasPhotoId=(typeof photoId==='number') && (Number.isInteger(photoId)) && (photoId>0);
+        const params=(hasPhotoId)?[groupId,photoId]:[groupId];
         const context = {
-          params:[groupId],
+          params,
           sql:`SELECT 1
-                from chat_groups g                                                           
+                 from chat_groups g
+                 ${(hasPhotoId)?'join chat_groups_photo p on p.chat_groups_id=g.id and p.id=$2':''}
+                 left join chat_groups_members gm
+                   on gm.chat_groups_id=g.id
+                  and gm.user_id=${userObj.id}
+                  and gm.status in (1,2,3,5,6)
                 where g.id=$1
                   and g.status=1
-                  and g.type in (2,3)`     
+                  and g.type in (2,3)
+                  and (g.is_public=true or gm.user_id is not null or ${(hasLinkGrant)?'true':'false'})`
         };
-        //console.log('context.SQL',context.sql);
-        //common.setParamsForSQL(params,context);
         var resultDB = await query.find0(context);
         if (resultDB.length>0) {
           result.ex=true;
         }
-      }  
+      }
     } catch (err) {
       console.log(err);
     }

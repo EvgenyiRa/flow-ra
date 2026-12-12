@@ -1,7 +1,7 @@
 'use strict';
 import * as mediasoupClient from 'mediasoup-client';
 
-import {getDataServer,genRandomString,unpack,setFilesKeyCookie} from './system.js';
+import {getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie} from './system.js';
 import {getTableContactsRef} from './Aside';
 import useStoreChat from './store/chat';
 import usePwaInstallButton from './store/pwaInstallButton';
@@ -1290,17 +1290,27 @@ const txPush=(txt)=>{
 }
 
 const sendPwaPush=async (title,body,actions=[],data={})=>{
-  const registration = await navigator.serviceWorker.ready;
-  if (registration.active) {
-    registration.active.postMessage({
-        title:txPush(title),
-        body:txPush(body),
-        icon: '/logo192.png',           // иконка уведомления
-        badge: '/favicon.ico',          // значок в статус-баре
-        actions:((Array.isArray(actions))?actions:[]).map((el)=>({...el,title:txPush(el.title)})),
-        data
-    });
-  }  
+  if ((!('serviceWorker' in navigator)) || (!navigator.serviceWorker)) {
+    return;
+  }
+  try {
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve)=>setTimeout(()=>resolve(null),3000))
+    ]);
+    if (registration?.active) {
+      registration.active.postMessage({
+          title:txPush(title),
+          body:txPush(body),
+          icon: '/logo192.png',           // иконка уведомления
+          badge: '/favicon.ico',          // значок в статус-баре
+          actions:((Array.isArray(actions))?actions:[]).map((el)=>({...el,title:txPush(el.title)})),
+          data
+      });
+    }
+  } catch (err) {
+    console.log('sendPwaPush err',err);
+  }
 }
 
 //настройка "Получать уведомления" (pwa_push) контакта/группы/канала из бокового меню: выключена - уведомление
@@ -1492,15 +1502,17 @@ const setChatBroadcastMsgsDel=(params)=>{
 }
 
 const setСhatBroadcastGroupMemberAdminAgreement=(params,refTable)=>{
-  var rowsNew=refTable.state.rows;                      
-  for (const idx in rowsNew) {
-    var index=+idx,
-        el=rowsNew[index];                
-    if (el.id===params.msgId) {
-      const elNew={...el};                      
-      elNew.newDate=new Date();                        
+  if ((!refTable) || (refTable._unmounted) || (!Array.isArray(refTable.state?.rows))) {
+    return;
+  }
+  const rowsNew=[...refTable.state.rows];
+  for (let index=0; index<rowsNew.length; index++) {
+    const el=rowsNew[index];
+    if (el?.id===params.msgId) {
+      const elNew={...el};
+      elNew.newDate=new Date();
       elNew.stage=params.agree;
-      rowsNew.splice(index,1,elNew);                        
+      rowsNew[index]=elNew;
       refTable.setState({rows:rowsNew});
       break;
     }
@@ -1509,11 +1521,56 @@ const setСhatBroadcastGroupMemberAdminAgreement=(params,refTable)=>{
 
 //закрытие текущего соединения при новом init: обработчики снимаются, чтобы закрытие старого сокета
 //не меняло состояние нового (общий wsStat), ожидающие вызовы получают false, незавершённый init - результат без авторизации
-let wsCloseCurrent=null;
+let wsCloseCurrent=null,
+    manualWsClose=false,
+    autoReconnectTimer=null,
+    autoReconnectAttempt=0;
+
+const clearAutoReconnect=()=>{
+  if (autoReconnectTimer!==null) {
+    clearTimeout(autoReconnectTimer);
+    autoReconnectTimer=null;
+  }
+};
+
+const revokeLocalSessionAndReload=()=>{
+  clearAutoReconnect();
+  localStorage.removeItem('keyAuth');
+  delFilesKeyCookie();
+  window.location.reload();
+};
+
+const scheduleAutoReconnect=()=>{
+  if ((manualWsClose) || (autoReconnectTimer!==null) || (reconnectPromise!==null) || (!localStorage.getItem('keyAuth'))) {
+    return;
+  }
+  const delay=Math.min(30000,1500*Math.pow(2,Math.min(autoReconnectAttempt,5)));
+  ++autoReconnectAttempt;
+  autoReconnectTimer=setTimeout(()=>{
+    autoReconnectTimer=null;
+    if ((manualWsClose) || (!localStorage.getItem('keyAuth')) || ((wsStat.connect) && (wsStat.auth) && (wsClient?.readyState===WebSocket.OPEN))) {
+      return;
+    }
+    reconnect().then((resWsCon)=>{
+      if (resWsCon?.auth) {
+        autoReconnectAttempt=0;
+      }
+      else if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
+        scheduleAutoReconnect();
+      }
+    }).catch(()=>{
+      if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
+        scheduleAutoReconnect();
+      }
+    });
+  },delay);
+};
 
 //extra - дополнительные поля сообщения auth (второй шаг входа: {token2fa,code2fa} вместо login/pwd)
 const init=(login,pwd,extra)=> {
   return new Promise((resolve) => {
+    manualWsClose=false;
+    clearAutoReconnect();
     if (typeof wsCloseCurrent==='function') {
       wsCloseCurrent();
     }
@@ -1530,6 +1587,8 @@ const init=(login,pwd,extra)=> {
     const wsUrl=`${urlThis.toString()}api`;
     wsClient = new WebSocket(wsUrl);
     const wsThis=wsClient;
+    let wasAuthed=false,
+        gotAuthRes=false;
     //результат init выдаётся один раз (authRes, закрытие, ошибка или замена соединения)
     let resolved=false;
     const resolveInit=(res)=>{
@@ -1642,10 +1701,13 @@ const init=(login,pwd,extra)=> {
             } 
           }
           else if (type==='authRes') {
+            gotAuthRes=true;
             const dataP=resDecode.data;
             wsStat.auth=dataP.data.auth;
             console.log('Auth result',dataP.data);
             if (wsStat.auth) { 
+              wasAuthed=true;
+              autoReconnectAttempt=0; 
               /*window.addEventListener('beforeunload', function(event) {
                 // Отправляем уведомление на сервер
                 event.preventDefault();
@@ -1783,7 +1845,7 @@ const init=(login,pwd,extra)=> {
               }
             }
             else if (methodName==='webRtcProduceDel') {
-              if ((typeof vcThis==='object') && (vcThis.hasOwnProperty('className')) && (vcThis.className==='VideoChat')) {
+              if ((typeof vcThis==='object') && (vcThis!==null) && (!vcThis._closed) && (vcThis.hasOwnProperty('className')) && (vcThis.className==='VideoChat')) {
                 const consumerToClose = vcThis.state.consumers[params.userId]?.[params.kind];
                 if ((consumerToClose) && (consumerToClose.producerId===params.producerId)) {
                   // Закрываем Consumer
@@ -1834,38 +1896,37 @@ const init=(login,pwd,extra)=> {
               setChatBroadcastMsgsDel(params);
             }
             else if (methodName==='chatBroadcastMsgReact') {
-              if ((typeof componentThis==='object') && (componentThis.hasOwnProperty('className')) && (componentThis.className==='TableAPI')) {
-                var rowsNew=componentThis.state.rows;                        
-                for (var idx in rowsNew) {
-                  var index=+idx,
-                      el=rowsNew[index];                
-                  if (el.id===params.id) {
-                    var elNew={...el};                      
-                    if ((!elNew.hasOwnProperty('reacts')) || (elNew.reacts===null)) {
-                      elNew.reacts={};  
-                    }
-                    if (!elNew.reacts.hasOwnProperty(params.react)) {
-                      elNew.reacts[params.react]=[];
-                    }
-                    var indE=elNew.reacts[params.react].indexOf(params.autorId);
+              if ((typeof componentThis==='object') && (componentThis!==null) && (!componentThis._unmounted)
+                  && (componentThis.className==='TableAPI')
+                  && ((!params?.groupId) || (isActiveChatTable(componentThis,params.groupId)))
+                  && (Array.isArray(componentThis.state?.rows))) {
+                const rowsNew=[...componentThis.state.rows];
+                let updated=false;
+                for (let index=0; index<rowsNew.length; index++) {
+                  const el=rowsNew[index];
+                  if (el?.id===params.id) {
+                    const prevReacts=((typeof el.reacts==='object') && (el.reacts!==null))?el.reacts:{},
+                          prevList=(Array.isArray(prevReacts[params.react]))?[...prevReacts[params.react]]:[],
+                          indE=prevList.indexOf(params.autorId);
                     if (indE>-1) {
-                      elNew.reacts[params.react].splice(indE,1);
+                      prevList.splice(indE,1);
                     }
                     else {
-                      elNew.reacts[params.react].push(params.autorId);
+                      prevList.push(params.autorId);
                     }
-                    if (elNew.reacts!==null) {
-                      //не обновляется без этого/костыль (так устроен компонент, но при этом это наиболее производительный вариант),
-                      //т.к. другие варианты предполагают полное пересоздание строки
-                      elNew._timestamp=Date.now();  
-                    }
-                    rowsNew.splice(index,1,elNew);
+                    const elNew={
+                      ...el,
+                      reacts:{...prevReacts,[params.react]:prevList},
+                      _timestamp:Date.now()
+                    };
+                    rowsNew[index]=elNew;
+                    updated=true;
                     break;
                   }
                 }
-                componentThis.setState(
-                  {rows:rowsNew} 
-                );  
+                if (updated) {
+                  componentThis.setState({rows:rowsNew});
+                }
               }  
             }
             else if (methodName==='chatBroadcastGroupMemberAdminAgreement') {
@@ -1909,6 +1970,26 @@ const init=(login,pwd,extra)=> {
           wsCloseCurrent=null;
           wsStat.connect=false;
           wsStat.message=event.reason;
+          if (!manualWsClose) {
+            if (typeof callbacksWs['videoCallWsClosed']==='function') {
+              try {
+                callbacksWs['videoCallWsClosed']();
+              } catch (err) {
+                console.log(err);
+              }
+            }
+            if ((event.reason==='Auth revoked') && (localStorage.getItem('keyAuth')!==null)) {
+              revokeLocalSessionAndReload();
+            }
+            else if (((wasAuthed) || (pwd===true)) && (localStorage.getItem('keyAuth')!==null)) {
+              if ((pwd===true) && (gotAuthRes) && (!wsStat.auth) && (wsStat.message!=='srv.authUnavailable')) {
+                revokeLocalSessionAndReload();
+              }
+              else {
+                scheduleAutoReconnect();
+              }
+            }
+          }
         }
         resolveInit(wsStat);
     };
@@ -1929,6 +2010,8 @@ const init=(login,pwd,extra)=> {
 }
 
 const wsClose=()=>{
+    manualWsClose=true;
+    clearAutoReconnect();
     if (!!wsClient) {
       wsClient.close();
     }

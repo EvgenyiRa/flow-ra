@@ -10,8 +10,8 @@ module.exports=async (groupId,authKey)=> {
   if ((typeof groupId==='number')  && (typeof authKey==='string')) {
     try {
       const user=await common.getUserRedis(authKey);
-      const userObj=JSON.parse(user.json);
       if (user!==false) {
+        const userObj=JSON.parse(user.json);
         const context = {
           params:[groupId],
           sql:`SELECT g.desc
@@ -19,6 +19,7 @@ module.exports=async (groupId,authKey)=> {
                  Left join chat_groups_members gm
                    on g.id=gm.chat_groups_id
                   and gm.user_id=${userObj.id}
+                  and gm.status in (1,6)
                 where g.id=$1
                   and g.status=1
                   and g.type in (2,3)

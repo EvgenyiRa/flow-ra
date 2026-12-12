@@ -12,7 +12,7 @@ module.exports=async (right_id,authKey)=> {
         const user=await common.getUserRedis(authKey);
         if (user!==false) {
           const userInfo=JSON.parse(user.json);
-          if (!common.getCheckRight('Admin',userInfo.rights)) {
+          if ((!common.getCheckRight('Admin',userInfo.rights)) || (right_id===1004)) {
             return result;
           }
           const sqlDelRight=(dbConfig.dbtype!=='pg')?

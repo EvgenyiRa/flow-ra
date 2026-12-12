@@ -29,35 +29,45 @@ module.exports.get=async (req,res)=>{
         const keyEx=await redis.client.exists('usr_'+key);        
         if (keyEx) {
           const checkAccess=await api.chat.checkAccessPhoto(id,key),
-                checkAccessInfo=(decode(checkAccess)).data;
+                checkAccessInfo=((Buffer.isBuffer(checkAccess)) || (checkAccess instanceof Uint8Array))?(decode(checkAccess)).data:null;
           if (typeof checkAccessInfo?.user_id==='number') {                                       
             const targetUrl=`${configs.filesServer}/files/getlong`;
             const reqFS = http.request(targetUrl, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                //'Path':`${groupIdBlock}/${msgInfo.chat_groups_id}/${typeAccess[msgInfo.type]}/${msgInfo.txt}`
               },
             }, (resFS) => {
-              res.writeHead(200, {
-                'Content-Type': 'application/octet-stream',
-                "Content-disposition": 'attachment;',
-                'X-Content-Type-Options': 'nosniff'
-              });
-              //resFS.pipe(res);
-              pipeline(
-                resFS,
-                res,
-                (error) => {
-                  if (error) {
-                    console.error(error);
-                  }
+              if (resFS.statusCode!==200) {
+                resFS.resume();
+                if (!res.headersSent) {
+                  res.writeHead(404).end();
                 }
-              );  
+                return;
+              }
+              if (!res.headersSent) {
+                res.writeHead(200, {
+                  'Content-Type': 'application/octet-stream',
+                  "Content-disposition": 'attachment;',
+                  'X-Content-Type-Options': 'nosniff'
+                });
+                pipeline(
+                  resFS,
+                  res,
+                  (error) => {
+                    if (error) {
+                      console.error(error);
+                    }
+                  }
+                );
+              }
+              else {
+                resFS.resume();
+              }
             });        
             reqFS.on('error', (err) => {
               console.log(err);              
-              if (res.statusCode!==200) {
+              if (!res.headersSent) {
                 res.writeHead(404).end();
               }
               else {
@@ -92,6 +102,8 @@ module.exports.get=async (req,res)=>{
     isOk=false;      
   }
   if (!isOk) {
-    res.writeHead(404).end();
+    if (!res.headersSent) {
+      res.writeHead(404).end();
+    }
   }
 }

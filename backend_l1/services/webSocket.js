@@ -1,5 +1,7 @@
 const WebSocket = require('ws'),
-      wss= new WebSocket.Server({ noServer: true }),
+      //лимит размера кадра: 1 МиБ для браузеров/внешних клиентов (/api), 32 МиБ для внутреннего шлюза l2 (/gateway)
+      wss= new WebSocket.Server({ noServer: true, maxPayload: 1024 * 1024 }),
+      wssGateway= new WebSocket.Server({ noServer: true, maxPayload: 32 * 1024 * 1024 }),
       configs=require('../configs/configs.js'),
       common=require('./common.js'),
       //srvMsg - не msg: в файле есть локальные переменные msg (в т.ч. в switch без {}), перекрытие = ReferenceError
@@ -121,6 +123,8 @@ const callL2=async (method,args,signal)=>{
   }
 };
 
+const isBinBuf=(v)=>((Buffer.isBuffer(v)) || (v instanceof Uint8Array));
+
 function packMessageMP(header, binaryData) {
   // 1. Сериализуем заголовок
   var headerBuffer = Buffer.from(header);  
@@ -149,7 +153,7 @@ const keysSockets={},//соответствие сокета ключу (что�
       socketKeyByUserId={},//соответствие ключа сокета и идентификатора пользователя (раздаем сообщения чата)
                            //храним массив чтобы иметь возможность подключения с нескольких устройств
       keysSocketsEsp32={},//соответствие ключей для есп32 по его ID
-      keysIdsForEsp32SensorWSout={};//объект для трансляции значений датчика на другие есп32
+      keysIdsForEsp32SensorWSout={},//объект для трансляции значений датчика на другие есп32
       esp32Obj={};//признаки Esp32
 
 //несколько вкладок одного браузера входят с одним keyAuth (localStorage общий): keysSockets[ключ] - последний сокет,
@@ -869,7 +873,7 @@ const applyCallBan=async (ban)=>{
   return res;
 }
 
-wss.on('connection', async (wsf, request, socket)=> {
+const onWsConnection=async (wsf, request, socket)=> {
 
   //для корректного мониторинга обрыва соединений
   wsf.isAlive = true;  // Начальное состояние при подключении
@@ -887,6 +891,8 @@ wss.on('connection', async (wsf, request, socket)=> {
 
   //console.log('api',Array.from(api.keys()));
   let auth=false,
+      authInProgress=false,
+      socCleaned=false,
       wsfModuleName,
       keyFowGW,
       prNewModule,
@@ -1003,83 +1009,98 @@ wss.on('connection', async (wsf, request, socket)=> {
         }
       }      
       console.log(`Microserver disconnect ${wsfModuleName} (${keyFowGW})`);
+      if (flDestroy) {
+        try {
+          socket.destroy();
+        } catch (err) {
+          //уже закрыт
+        }
+      }
     }
-    else if (keysSockets.hasOwnProperty(request.keySocket)) {        
-      if (wsf.hasOwnProperty('typeWs')) {
-        if (wsf.typeWs==='esp32') {
-          if ((isCam) && (typeof auth==='object')) {
-            //камера отключилась: ffmpeg и её поток в media останавливаются (если камера не переподключилась новым сокетом)
-            if (camStarters.get(auth.id)===camStartFn) {
-              camStarters.delete(auth.id);
+    else {
+      if (!socCleaned) {
+        socCleaned=true;
+        if (wsf.hasOwnProperty('typeWs')) {
+          if (wsf.typeWs==='esp32') {
+            if ((isCam) && (isAuthed())) {
+              //камера отключилась: ffmpeg и её поток в media останавливаются (если камера не переподключилась новым сокетом)
+              if (camStarters.get(auth.id)===camStartFn) {
+                camStarters.delete(auth.id);
+              }
+              camStartFn=null;
+              mediaPeer.notify('camStop',[auth.id,wsf.sid]);
             }
-            camStartFn=null;
-            mediaPeer.notify('camStop',[auth.id,wsf.sid]);
-          }
-          if ((typeof auth==='object') && (api.hasOwnProperty('esp32')) && (api.esp32.hasOwnProperty('sensorsValues')) && (api.esp32.sensorsValues.hasOwnProperty('sendEmailEsp32State'))) {        
-            //ищем данные о есп32
-            for (const key in esp32Obj) {
-              if (esp32Obj[key].keySocket===request.keySocket) {
-                //отправляем сообщение об отключении
-                api.esp32.sensorsValues.sendEmailEsp32State(
-                  {
-                    subject:'обрыв соединения',
-                    place:esp32Obj[key].place,
-                    addr:esp32Obj[key].addr,
-                    msg:'Произошел обрыв соеденинея с сервером'
-                  },
-                  request.keySocket
-                )
+            if ((isAuthed()) && (api.hasOwnProperty('esp32')) && (api.esp32.hasOwnProperty('sensorsValues')) && (api.esp32.sensorsValues.hasOwnProperty('sendEmailEsp32State'))) {        
+              //ищем данные о есп32
+              for (const key in esp32Obj) {
+                if (esp32Obj[key].keySocket===request.keySocket) {
+                  //отправляем сообщение об отключении
+                  api.esp32.sensorsValues.sendEmailEsp32State(
+                    {
+                      subject:'обрыв соединения',
+                      place:esp32Obj[key].place,
+                      addr:esp32Obj[key].addr,
+                      msg:'Произошел обрыв соеденинея с сервером'
+                    },
+                    request.keySocket
+                  );
+                  break;
+                }
+              }
+            }  
+            for (const key in keysSocketsEsp32) {
+              if (keysSocketsEsp32[key]===request.keySocket) {
+                delete esp32Obj[key];
+                delete keysSocketsEsp32[key];
                 break;
               }
             }
-          }  
-          for (const key in keysSocketsEsp32) {
-            if (keysSocketsEsp32[key]===request.keySocket) {
-              delete esp32Obj[key];
-              delete keysSocketsEsp32[key];
-              break;
+          }
+          else {
+            console.log('Пользователь отключился');
+            if ((typeof roomId==='string') && (rooms[roomId]?.isCall)) {
+              //в звонке ждать переподключения смысла нет - выходим сразу
+              //(не ждём: ошибку только логируем - необработанный reject уронил бы процесс)
+              callLeave(roomId,'ended').catch((err)=>console.log('callLeave on close err',err));
             }
-          }
-        }
-        else {
-          console.log('Пользователь отключился');
-          if ((typeof roomId==='string') && (rooms[roomId]?.isCall)) {
-            //в звонке ждать переподключения смысла нет - выходим сразу
-            //(не ждём: ошибку только логируем - необработанный reject уронил бы процесс)
-            callLeave(roomId,'ended').catch((err)=>console.log('callLeave on close err',err));
-          }
-          if ((typeof mediaRid==='string') && (!mediaSocketClosed)) {
-            //media: участник этого сокета ждёт переподключения 20 с, затем выходит (из звонка - уже вышел выше)
-            mediaSocketClosed=true;
-            mediaPeer.notify('socketClosed',[wsf.sid]);
-          }
-          if ((typeof auth==='object') && (socketKeyByUserId.hasOwnProperty(auth.id))) {
-            //ключом ещё пользуется другая открытая вкладка - сессия активна (иначе ей перестали бы приходить сообщения чата)
-            let stateSaved;//запись состояния сессии в БД (дождётся рассылка контактам)
-            if ((!keyHasOtherOpenSocket(request.keySocket,wsf)) && (typeof api.auth?.stateChangeB1==='function')) {
-              //по id сессии, а не по данным в redis: при выходе (auth.del) они удалены ещё до закрытия сокета
-              stateSaved=api.auth.stateChangeB1(false,+auth.user?.authId,redis.getB1Key());
+            if ((typeof mediaRid==='string') && (!mediaSocketClosed)) {
+              //media: участник этого сокета ждёт переподключения 20 с, затем выходит (из звонка - уже вышел выше)
+              mediaSocketClosed=true;
+              mediaPeer.notify('socketClosed',[wsf.sid]);
             }
-            const delInd=socketKeyByUserId[auth.id].indexOf(request.keySocket);
-            if (delInd>-1) {
-              socketKeyByUserId[auth.id].splice(delInd,1);
-              if (socketKeyByUserId[auth.id].length===0) {
-                delete socketKeyByUserId[auth.id];
-                //закрыт последний сокет (других сессий и вкладок нет) - контакты видят пользователя офлайн
-                syncContactPresence(auth.id,stateSaved);
-                //пользователь ушёл совсем - снимаем его запросы на вход по ссылке
-                for (const key in rooms) {
-                  if ((rooms[key].isCall) && (!rooms[key].ended) && (rooms[key].pending?.[auth.id])) {
-                    rejectCallJoin(rooms[key],auth.id,'joinCanceled');
+            if ((isAuthed()) && (socketKeyByUserId.hasOwnProperty(auth.id))) {
+              //ключом ещё пользуется другая открытая вкладка - сессия активна (иначе ей перестали бы приходить сообщения чата)
+              let stateSaved;//запись состояния сессии в БД (дождётся рассылка контактам)
+              if ((!keyHasOtherOpenSocket(request.keySocket,wsf)) && (typeof api.auth?.stateChangeB1==='function')) {
+                //по id сессии, а не по данным в redis: при выходе (auth.del) они удалены ещё до закрытия сокета
+                stateSaved=api.auth.stateChangeB1(false,+auth.user?.authId,redis.getB1Key());
+              }
+              const delInd=socketKeyByUserId[auth.id].indexOf(request.keySocket);
+              if (delInd>-1) {
+                socketKeyByUserId[auth.id].splice(delInd,1);
+                if (socketKeyByUserId[auth.id].length===0) {
+                  delete socketKeyByUserId[auth.id];
+                  //закрыт последний сокет (других сессий и вкладок нет) - контакты видят пользователя офлайн
+                  syncContactPresence(auth.id,stateSaved);
+                  //пользователь ушёл совсем - снимаем его запросы на вход по ссылке
+                  for (const key in rooms) {
+                    if ((rooms[key].isCall) && (!rooms[key].ended) && (rooms[key].pending?.[auth.id])) {
+                      rejectCallJoin(rooms[key],auth.id,'joinCanceled');
+                    }
                   }
                 }
               }
-            }
-          }      
+            }      
+          }
+          if ((isAuthed()) && (api.hasOwnProperty('auth')) && (flAuthDel) && (!keyHasOtherOpenSocket(request.keySocket,wsf))) {          
+            //удаляем инфу о пользователе в микросервисе ответственном за пользователей
+            await api.auth.del(request.keySocket);
+          }
         }
-        if ((typeof auth==='object') && (api.hasOwnProperty('auth')) && (flAuthDel)) {          
-          //удаляем инфу о пользователе в микросервисе ответственном за пользователей
-          const res=await api.auth.del(request.keySocket);
+        //ключ мог уже перейти к другому сокету (вкладка с тем же keyAuth или переподключение после перезагрузки):
+        //удаляем только свою привязку, иначе запоздалое закрытие старого сокета отрезало бы живой от уведомлений
+        if (typeof request.keySocket==='string') {
+          removeKeySocket(request.keySocket,wsf);
         }
       }
       const tReason=typeof reason;
@@ -1091,11 +1112,12 @@ wss.on('connection', async (wsf, request, socket)=> {
             //соединение уже закрывается
           }
         }
-        socket.destroy();
+        try {
+          socket.destroy();
+        } catch (err) {
+          //уже закрыт
+        }
       }
-      //ключ мог уже перейти к другому сокету (вкладка с тем же keyAuth или переподключение после перезагрузки):
-      //удаляем только свою привязку, иначе запоздалое закрытие старого сокета отрезало бы живой от уведомлений
-      removeKeySocket(request.keySocket,wsf);
     }
     auth=false;
   }
@@ -1215,12 +1237,9 @@ wss.on('connection', async (wsf, request, socket)=> {
             //также надо удалить из socketKeyByUserId
             var idxDel;
             for (const key in massUsers) {
-              if (socketKeyByUserId.hasOwnProperty(massUsers[key])) {
-                if (socketKeyByUserId[massUsers[key]].length>1) {
-                  idxDel=socketKeyByUserId[massUsers[key]].indexOf(key);
-                  if (idxDel>-1) {
-                    socketKeyByUserId[massUsers[key]].splice(idxDel,1);
-                  }
+              if ((socketKeyByUserId.hasOwnProperty(massUsers[key])) && (!keysSockets.hasOwnProperty(key))) {
+                while ((idxDel=socketKeyByUserId[massUsers[key]].indexOf(key))>-1) {
+                  socketKeyByUserId[massUsers[key]].splice(idxDel,1);
                 }
                 if (socketKeyByUserId[massUsers[key]].length===0) {
                   delete socketKeyByUserId[massUsers[key]];
@@ -2613,7 +2632,6 @@ wss.on('connection', async (wsf, request, socket)=> {
                 }    
               }
               if ((Array.isArray(resSendObj?.admins)) && (resSendObj.admins.length>0)) {      
-                const usersOff=[];      
                 for (const el of resSendObj.admins) {
                   //для админов только изменяем статус сообщений, без доп.информирования в виде пуш-уведомлений
                   //т.к. если админ принял пользователя, то всем отправится сообщение об этом включая админов
@@ -3250,11 +3268,22 @@ wss.on('connection', async (wsf, request, socket)=> {
               eventData=eventData.substring(tekIndexZ+1);
               const args=JSON.parse(eventData);
               apiStr[method](...args).then((resApi)=>{
+                if (wsf.readyState!==WebSocket.OPEN) {
+                  return;
+                }
                 if (typeof resApi==='undefined') {
                   wsf.send(packMessageMP(`${nameGW},${id}`,encode({data:'No result'})), { binary: true });
                 }
-                else {
+                else if (isBinBuf(resApi)) {
                   wsf.send(packMessageMP(`${nameGW},${id}`,resApi), { binary: true });                  
+                }
+                else {
+                  wsf.send(packMessageMP(`${nameGW},${id}`,encode({error:'srv.methodError'})), { binary: true });
+                }
+              }).catch((err)=>{
+                console.error('Ошибка methodImport '+method,err);
+                if (wsf.readyState===WebSocket.OPEN) {
+                  wsf.send(packMessageMP(`${nameGW},${id}`,encode({error:'srv.methodError'})), { binary: true });
                 }
               });
             } catch (err) {
@@ -3319,14 +3348,44 @@ wss.on('connection', async (wsf, request, socket)=> {
             else {
               keysIdsForEsp32SensorWSout[idSensor]=[esp32Id];
             }
+          }
+          else if (type==='kickUser') {
+            //принудительное закрытие активных сокетов пользователя при блокировке/удалении/смене пароля в l2
+            try {
+              const p=JSON.parse(eventData),
+                    uid=+p?.userId,
+                    exceptKey=((typeof p?.exceptKey==='string') && (p.exceptKey.length>0))?p.exceptKey:null;
+              if ((Number.isInteger(uid)) && (uid>0)) {
+                const keys=new Set(socketKeyByUserId[uid] || []);
+                for (const s of socketsBySid.values()) {
+                  if ((s._uid===uid) && (typeof s._keySocket==='string')) {
+                    keys.add(s._keySocket);
+                  }
+                }
+                for (const key of keys) {
+                  if ((exceptKey!==null) && (key===exceptKey)) {
+                    continue;
+                  }
+                  for (const s of [...socketsOfKey(key)]) {
+                    if (typeof s._kick==='function') {
+                      s._kick('Auth revoked');
+                    }
+                  }
+                }
+              }
+            } catch (err) {
+              console.error('Ошибка обработки kickUser',err);
+            }
           }  
         }
         else {
-          if (auth===false) {
+          if ((auth===false) && (!authInProgress)) {
             if ((type==='auth') || (type==='authClient')) {
+              authInProgress=true;
               wsf.typeWs=type;
-              const dataP=JSON.parse(eventData);
-              if (dataP.login==='esp32') {
+              const dataP=JSON.parse(eventData),
+                    isEsp32=((type==='authClient') && (dataP?.login==='esp32'));
+              if (isEsp32) {
                 wsf.typeWs='esp32';
               }
               //второй шаг входа (двухфакторная аутентификация): код из email + token, выданный при проверке пароля
@@ -3336,7 +3395,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                           auth:auth.res
                       };
                 if (auth.res) {
-                  if (dataP.login!=='esp32') {
+                  if (!isEsp32) {
                     auth.id=auth.user.id;
                     result.message='Welcome';
 
@@ -3349,6 +3408,11 @@ wss.on('connection', async (wsf, request, socket)=> {
                       request.keySocket=dataP.login;
                     }
                     addKeySocket(request.keySocket,wsf);
+                    wsf._uid=auth.id;
+                    wsf._keySocket=request.keySocket;
+                    wsf._kick=(reason)=>{
+                      socDestroy(true,false,reason).catch((err)=>console.log('kick socDestroy err',err));
+                    };
 
                     if (type==='authClient') {
                       result.methods=Object.keys(apiStrClient);
@@ -3442,7 +3506,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                   //console.log(text);
                 }
                 //wsf.send(JSON.stringify({type:'authRes',data:result}));
-                if (dataP.login==='esp32') {
+                if (isEsp32) {
                   wsf.send(`authRes,${JSON.stringify({data:result})}`);
                 }
                 else {
@@ -3458,7 +3522,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                   //поэтому в закрытие сокета явно передаем причину
                   socDestroy(true,false,result.message);
                 }
-                else if (dataP.login==='esp32') {
+                else if (isEsp32) {
                   keysSocketsEsp32[result.id]=request.keySocket;
                   wsf.esp32Id=result.id;                
                   esp32Obj[result.id]={
@@ -3488,6 +3552,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                 }
               }
               if (prErrParams) {
+                authInProgress=false;
                 console.log('Ошибка набора параметров '+ip);
                 socDestroy();
                 return;
@@ -3499,7 +3564,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                 if (isCode2fa) {
                   data.twoFactorStep=true;
                 }
-                if (dataP.login==='esp32') {
+                if (isEsp32) {
                   wsf.send(`authRes,${JSON.stringify({data})}`);
                 }
                 else {
@@ -3508,6 +3573,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                 socDestroy(true,false,message);
               }
               if ((!api.hasOwnProperty('auth')) || (!api.auth.hasOwnProperty('set'))) {
+                authInProgress=false;
                 console.log('Отсутствует метод для авторизации api.auth.set');
                 sendAuthFail(authUnavailableTxt);
                 return;
@@ -3518,8 +3584,9 @@ wss.on('connection', async (wsf, request, socket)=> {
               //или не авторизован но метод auth.set
               //блокируем одновременную отправку с одного ip множественных попыток авторизации
               const blockPrKey='ipinfo_bk_'+ip,
-                    blockPrV=await setBlockPr(blockPrKey,500,300);
+                    blockPrV=await setBlockPr(blockPrKey,500,300,wsf);
               if (blockPrV===false) {
+                authInProgress=false;
                 console.log(`Error set  blockPrV for auth`);
                 socDestroy();
                 return;
@@ -3594,12 +3661,18 @@ wss.on('connection', async (wsf, request, socket)=> {
                 }
                 await setAuth();
               } finally {
+                if (!isAuthed()) {
+                  authInProgress=false;
+                }
                 await redis.client.del(blockPrKey).catch((err)=>console.log('Ошибка снятия блокировки входа',blockPrKey,err));
               }
             }
             else {
               socDestroy();
             }
+          }
+          else if (authInProgress) {
+            return;
           }
           else if (type==='method') {
             //console.log('Received: ' + dataP);
@@ -3613,9 +3686,6 @@ wss.on('connection', async (wsf, request, socket)=> {
                 eventData=eventData.substring(tekIndexZ+1);
                 if ((!camMethods.hasOwnProperty(method)) && ((!apiStr.hasOwnProperty(method)) || (!isBrowserMethod(method)))) {
                   console.log('Попытка вызова несуществующего метода '+method);
-                  if (keysSockets.hasOwnProperty(request.keySocket)) {
-                    delete keysSockets[request.keySocket];
-                  }
                   socDestroy(true,true);
                   return;
                 }              
@@ -3628,17 +3698,35 @@ wss.on('connection', async (wsf, request, socket)=> {
                 }
                 if (camMethods.hasOwnProperty(method)) {
                   camMethods[method](args).then((resApi)=>{
-                    wsf.send(packMessageMP(`${nameGW},${id}`,encode({data:resApi})), { binary: true });
+                    if (wsf.readyState===WebSocket.OPEN) {
+                      wsf.send(packMessageMP(`${nameGW},${id}`,encode({data:resApi})), { binary: true });
+                    }
+                  }).catch((err)=>{
+                    console.error('Ошибка camMethods '+method,err);
+                    if (wsf.readyState===WebSocket.OPEN) {
+                      wsf.send(packMessageMP(`${nameGW},${id}`,encode({error:'srv.methodError'})), { binary: true });
+                    }
                   });                  
                 }
                 else {
                   args.push(request.keySocket);
                   apiStr[method](...args).then((resApi)=>{
+                    if (wsf.readyState!==WebSocket.OPEN) {
+                      return;
+                    }
                     if (typeof resApi==='undefined') {
                       wsf.send(packMessageMP(`${nameGW},${id}`,encode({data:'No result'})), { binary: true });
                     }
-                    else {
+                    else if (isBinBuf(resApi)) {
                       wsf.send(packMessageMP(`${nameGW},${id}`,resApi), { binary: true });                  
+                    }
+                    else {
+                      wsf.send(packMessageMP(`${nameGW},${id}`,encode({error:'srv.methodError'})), { binary: true });
+                    }
+                  }).catch((err)=>{
+                    console.error('Ошибка apiStr '+method,err);
+                    if (wsf.readyState===WebSocket.OPEN) {
+                      wsf.send(packMessageMP(`${nameGW},${id}`,encode({error:'srv.methodError'})), { binary: true });
                     }
                   });
                 }
@@ -3664,9 +3752,6 @@ wss.on('connection', async (wsf, request, socket)=> {
                 eventData=eventData.substring(tekIndexZ+1);
                 if ((!apiStr.hasOwnProperty(method)) || (!isBrowserMethod(method))) {
                   console.log('Попытка вызова несуществующего метода '+method);
-                  if (keysSockets.hasOwnProperty(request.keySocket)) {
-                    delete keysSockets[request.keySocket];
-                  }
                   socDestroy(true,true);
                   return;
                 }              
@@ -3690,10 +3775,7 @@ wss.on('connection', async (wsf, request, socket)=> {
                   }
                 }
               } catch (err) {
-                console.error('Ошибка вызова method '+((typeof method!=='undefined')?method:String(data)),err);
-                if (typeof id!=='undefined') {
-                  wsf.send(`${nameGW},${id},error`);
-                }
+                console.error('Ошибка вызова methodUnidirectional '+((typeof method!=='undefined')?method:String(data)),err);
               }
             }
             else {
@@ -3706,7 +3788,7 @@ wss.on('connection', async (wsf, request, socket)=> {
               try {
                   //console.log('dataP.data',dataP.data);
                   tekIndexZ=eventData.indexOf(',');
-                  id=eventData.substring(0,tekIndexZ);
+                  const id=eventData.substring(0,tekIndexZ);
                   eventData=eventData.substring(tekIndexZ+1);
                   if (resolveClientObj.hasOwnProperty(id)) {
                     //c id все правильно
@@ -3767,7 +3849,9 @@ wss.on('connection', async (wsf, request, socket)=> {
   wsf.on('error', function(error) {
     console.error('Ошибка соединения:', error);
   });
-});
+};
+wss.on('connection', onWsConnection);
+wssGateway.on('connection', onWsConnection);
 
 //очистка подвисших сокетов, продление ключа 
 const interval = setInterval(async ()=> {
@@ -3870,7 +3954,7 @@ wss.on('close', function close() {
 });
 
 //'k_blok_'+req.headers['key']
-const setBlockPr=(keyIn,delayIn,maxCountI)=>new Promise(async (resolve) => {
+const setBlockPr=(keyIn,delayIn,maxCountI,wsfIn)=>new Promise(async (resolve) => {
   //механизм блокировки одновременного изменения ключей
   try {
     if (typeof delayIn!=='number') {
@@ -3884,6 +3968,10 @@ const setBlockPr=(keyIn,delayIn,maxCountI)=>new Promise(async (resolve) => {
     const setBlockPrR=()=>{
       setTimeout(async () => {
         try {
+          if ((wsfIn) && (wsfIn.readyState!==WebSocket.OPEN)) {
+            resolve(false);
+            return;
+          }
           blockPr=await redis.client.sendCommand(['SET', keyIn, 'v', 'NX','EX', '90']);
           if (blockPr==='OK') {
               //console.log(tekCountI);
@@ -3921,6 +4009,7 @@ const setBlockPr=(keyIn,delayIn,maxCountI)=>new Promise(async (resolve) => {
 
 module.exports={
   server:wss,
+  serverGateway:wssGateway,
   keysSockets,
   api,
   callL2,

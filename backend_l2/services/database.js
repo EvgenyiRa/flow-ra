@@ -186,36 +186,42 @@ function simpleExecute(context) {
       }
       try {
         var isManualCommit=(typeof context.isManualCommit==='boolean')?context.isManualCommit:false,
-            conn;
+            conn,
+            isRelease=false;
         if (isManualCommit) {
           delete context.isManualCommit;            
           conn=await poolPromise.connect();
           await conn.query('BEGIN');
           var resDB=await conn.query(statement,binds);                  
-          let timeoutId,isRelease=false;
-          const manualCommit=async ()=>{
+          let timeoutId;
+          const finishManual=async (sqlEnd)=>{
             if (!isRelease) {
-              clearTimeout(timeoutId);            
-              await conn.query('COMMIT');
-              conn.release();
-              isRelease=true; 
-            }                 
-          }
-          const manualRollback=async ()=>{
-            if (!isRelease) {
-              clearTimeout(timeoutId);                            
-              await conn.query('ROLLBACK');
-              conn.release();
               isRelease=true;
-            }  
-          }
+              clearTimeout(timeoutId);
+              try {
+                await conn.query(sqlEnd);
+              } finally {
+                try {
+                  conn.release();
+                } catch (e) {
+                  console.log(e);
+                }
+              }
+            }
+          };
+          const manualCommit=async ()=>{
+            await finishManual('COMMIT');
+          };
+          const manualRollback=async ()=>{
+            await finishManual('ROLLBACK');
+          };
           resolve({resDB,manualCommit,manualRollback});
           timeoutId=setTimeout(async ()=>{
-            if (!isRelease) {
-              await conn.query('ROLLBACK');
-              conn.release();
-              isRelease=true;
-            }  
+            try {
+              await finishManual('ROLLBACK');
+            } catch (err) {
+              console.error('database manualCommit timeout rollback err',err);
+            }
           },30000);
         }
         else {  
@@ -223,12 +229,18 @@ function simpleExecute(context) {
           resolve(result);
         }  
       } catch (err) {
-        if (isManualCommit) {
+        if ((isManualCommit) && (conn) && (!isRelease)) {
+          isRelease=true;
           try {
             await conn.query('ROLLBACK');
-            conn.release();
-          } catch (err) {
-            console.log(err);
+          } catch (e) {
+            console.log(e);
+          } finally {
+            try {
+              conn.release();
+            } catch (e) {
+              console.log(e);
+            }
           }
         }
         reject(err);
@@ -371,32 +383,40 @@ function doubleExecute(context) {
   else if (dbConfig.dbtype==='pg') {
     return new Promise(async (resolve, reject) => {
       let statement=context.execsql,
-          binds = [];
+          binds = [],
+          conn;
       try {
-        const conn=await poolPromise.connect();
+        conn=await poolPromise.connect();
         await conn.query('BEGIN');
-         try  {
-            const result=[];
-            for (var i = 0; i < statement.length; i++) {
-              binds = [];
-              const item=statement[i];
-              if (!!item.params) {
-                  binds=item.params;
-              }
-              const resultOne=await conn.query(item.sql,binds);
-              result.push(resultOne);
-            }
-            await conn.query('COMMIT');
-            conn.release();
-            resolve(result);
-         } catch (err) {
-           await conn.query('ROLLBACK');
-           conn.release();
-           reject(err);
-         }
-       //});
+        const result=[];
+        for (var i = 0; i < statement.length; i++) {
+          binds = [];
+          const item=statement[i];
+          if (!!item.params) {
+            binds=item.params;
+          }
+          const resultOne=await conn.query(item.sql,binds);
+          result.push(resultOne);
+        }
+        await conn.query('COMMIT');
+        resolve(result);
       } catch (err) {
+        if (conn) {
+          try {
+            await conn.query('ROLLBACK');
+          } catch (e) {
+            console.log(e);
+          }
+        }
         reject(err);
+      } finally {
+        if (conn) {
+          try {
+            conn.release();
+          } catch (e) {
+            console.log(e);
+          }
+        }
       }
     });
   }

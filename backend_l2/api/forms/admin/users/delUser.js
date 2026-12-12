@@ -1,6 +1,7 @@
 'use strict';
 const execquery = require('../../../../db_apis/execquery.js'),
       common = require('../../../../services/common.js'),
+      {revokeUserSessions} = require('../../../../forApi/userSessions.js'),
       dbConfig=require('../../../../configs/configs.js').database;
 
 module.exports=async (user_id,authKey)=> {
@@ -48,9 +49,10 @@ module.exports=async (user_id,authKey)=> {
                       ${sqlDelUser}
                       ${sqlDelRights}
                      END;`:
-                     [sqlDelUser/*,sqlDelRights*/]
+                     [sqlDelUser,sqlDelRights]
           };        
           await execquery.find2(data);
+          await revokeUserSessions(user_id);
           result={res:'ok'};
           //console.log('context',context);
           //common.setParamsForSQL(params,context);

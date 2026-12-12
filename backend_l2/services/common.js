@@ -209,7 +209,7 @@ module.exports.getCheckRight=(rigth,userRights)=> {
   }
   if (Array.isArray(rigth)) {
     for (let r in rigth) {
-      if (getCheckRight(rigth[r])) {
+      if (module.exports.getCheckRight(rigth[r],userRights)) {
         return true;
       }
     }

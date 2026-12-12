@@ -34,11 +34,12 @@ module.exports=async (groupId,login,fio,email,usersExist,authKey)=> {
                 //console.log(resCheckParams);                
                 return [];
               }
-              usersExist.push(userObj.id);
+              const escLike=(s)=>s.replace(/[\\%_]/g,'\\$&');
+              usersExist=[...usersExist,userObj.id];
               const context = {            
                 params:[
                   login?.toLowerCase().trim() || '',
-                  fio?.toLowerCase().trim() || '',
+                  escLike(fio?.toLowerCase().trim() || ''),
                   email?.toLowerCase().trim() || '',
                   usersExist,
                   groupId
@@ -48,6 +49,17 @@ module.exports=async (groupId,login,fio,email,usersExist,authKey)=> {
                              (s.valide_val ->> 'def')::int defval
                         FROM rep_settings s
                        Where s.sysname='addGroupsChannels'
+                     ),
+                     check_admin as (
+                      SELECT g.id
+                        FROM chat_groups g
+                        JOIN chat_groups_admin ga
+                          on ga.chat_groups_id=g.id
+                         and ga.user_id=${userObj.id}
+                         and ga.status=1
+                       WHERE g.id=$5
+                         and g.type in (2,3)
+                         and g.status=1
                      ),
                      chat_groups_s as (
                         /*контакты пользователя*/
@@ -62,15 +74,13 @@ module.exports=async (groupId,login,fio,email,usersExist,authKey)=> {
                          Where gm.user_id=${userObj.id} 
                      ),
                      chat_groups_e as (
-                        /*уже добавленные контакты, возможно попытка добавить еще раз*/
+                        /*уже добавленные участники группы/канала*/
                         Select gm.user_id,
                                gm.status 
                           From chat_groups_members gm
-                          Join chat_groups g
-                            on g.id=gm.chat_groups_id
-                           and g.type=1
-                           and g.status=1
-                           and g.id=$5
+                          Join check_admin ca
+                            on ca.id=gm.chat_groups_id
+                         Where gm.status is null or gm.status!=4
                      )
                       SELECT R.USER_ID id,
                             R.FIO fio,
@@ -83,6 +93,8 @@ module.exports=async (groupId,login,fio,email,usersExist,authKey)=> {
                               ELSE json_agg(p.id ORDER BY COALESCE(p.gen,0) DESC, p.id desc)
                             END as photo
                         FROM REP_USERS R
+                        join check_admin ca
+                          on true
                         Left join chat_groups_s gu
                           on gu.user_id=r.user_id
                         Left join chat_groups_e ge
@@ -106,7 +118,7 @@ module.exports=async (groupId,login,fio,email,usersExist,authKey)=> {
                          and ub.user_id is null /*не в заблокированных пользователях*/
                          and cb.group_id is null /*не в заблокированных группах*/
                          and (not r.user_id=ANY($4::int[])) /*исключаем уже добавленные*/
-                         and ((LOWER(r.login) LIKE $1) or (LOWER(r.fio) LIKE $2) or (LOWER(r.email) LIKE $3))
+                         and (($1!='' and LOWER(r.login)=$1) or ($2!='' and LOWER(r.fio) LIKE $2 ESCAPE '\\') or ($3!='' and LOWER(r.email)=$3))
                          and (Coalesce(sv.val,s.defval)=1)
                         group by  R.USER_ID,
                                   R.FIO,

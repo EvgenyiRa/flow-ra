@@ -64,8 +64,11 @@ module.exports=async (params,authKey,...others)=> {
                   Select gm.user_id,
                          gm.chat_groups_id
                     from chat_groups_members gm
+                    join group_info gi
+                      on gi.chat_groups_id=gm.chat_groups_id
                    where gm.user_id!=$3::numeric
                      and gm.chat_groups_id=$1::numeric
+                     and (gi.chat_groups_type=1 or gm.status in (1,6))
                      AND EXISTS (SELECT 1 FROM del_msgs)
                 ),
                 usersBroadcast as (

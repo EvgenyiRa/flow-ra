@@ -8,6 +8,7 @@ const query = require('../../db_apis/query.js'),
       commonWorkUsers = require('../../forApi/commonWorkUsers.js'),
       checkCountEmailUser = require('../../forApi/checkCountEmailUser.js'),
       sendCodeEmailUser = require('../../forApi/sendCodeEmailUser.js'),
+      authLdap = require('../../forApi/authLdap.js'),
       maxSecEmailConfirm=commonWorkUsers.maxSecEmailConfirm;
       
 module.exports=async (params,authKey)=> {
@@ -17,7 +18,11 @@ module.exports=async (params,authKey)=> {
   }
   var res={err:1};
   let msgErrParams='No valid params';
-  if ((typeof params==='object') && (typeof params['funcName']==='string') 
+  if (authLdap.isOn()) {
+    res.txt=authLdap.offMessage;
+    return {data:res};
+  }
+  if ((typeof params==='object') && (params!==null) && (typeof params['funcName']==='string') 
         && (validFuncName.hasOwnProperty(params['funcName']))        
       ) 
   {
@@ -53,8 +58,8 @@ module.exports=async (params,authKey)=> {
               if ((resDB[0].code===resCheckParams.val.code.toLowerCase())  && (resDB[0].err_count<=maxCountErr)) {              
                 const diffInSeconds = resDB[0].diff_seconds;//3 минуты на активацию
                 if (diffInSeconds<maxSecEmailConfirm) {
-                  userObj.email=resDB[0].email.toLowerCase();
-                  await query.find0({
+                  const newEmail=resDB[0].email.toLowerCase();
+                  const updRows=await query.find0({
                       sql:`WITH ruOld AS (
                             SELECT email
                               FROM REP_USERS
@@ -63,9 +68,17 @@ module.exports=async (params,authKey)=> {
                           ruUpd AS (
                             update rep_users
                                set email=$1
-                              where user_id=${userObj.id}    
+                              where user_id=${userObj.id}
+                                and not exists (
+                                  select 1
+                                    from rep_users u2
+                                   where u2.user_id!=${userObj.id}
+                                     and u2.status=4
+                                     and lower(u2.email)=lower($1)
+                                )
                           RETURNING email
-                          )
+                          ),
+                          insLog AS (
                           INSERT INTO rep_users_logs(user_id, action, params_new, params_old, user_id_changer, insdate, tab_name,ip)                            
                               SELECT ${userObj.id},
                                       'updEmail', 
@@ -74,13 +87,25 @@ module.exports=async (params,authKey)=> {
                                       ${userObj.id},
                                       CURRENT_TIMESTAMP,
                                       'rep_users',
-                                      '${userObj.authId}'
+                                      $2
                               FROM ruUpd n
-                              JOIN ruOld o ON 1=1`,
-                      params:[userObj.email]
+                              JOIN ruOld o ON 1=1
+                          )
+                          SELECT email FROM ruUpd`,
+                      params:[newEmail,String(userObj.authId ?? '')]
                   });
+                  if (updRows.length===0) {
+                    res.txt='srv.emailRegisteredEdit';
+                    return {data:res};
+                  }
+                  await query.find0({
+                    params:[userObj.id],
+                    sql:`DELETE FROM rep_users_email WHERE user_id=$1`
+                  });
+                  await redis.client.del('emailChangeAllowed_'+userObj.authId);
+                  userObj.email=newEmail;
                   await redis.client.set('usr_'+authKey, JSON.stringify(userObj),{EX : configs.redis.ex});                                     
-                  res={err:0};
+                  res={err:0,email:userObj.email};
                 }
                 else {
                   res.txt=msg('srv.activationExpired',{n:maxSecEmailConfirm/60});  
@@ -92,7 +117,7 @@ module.exports=async (params,authKey)=> {
                   await query.find({
                     params:[resDB[0].insdate],
                     sql:`update rep_users_email 
-                            set err_count=${++resDB[0].err_count}                           
+                            set err_count=coalesce(err_count,0)+1                           
                           where user_id=${userObj.id}
                             and date_trunc('second', insdate)=date_trunc('second', $1::timestamp)`
                   });  
@@ -109,10 +134,28 @@ module.exports=async (params,authKey)=> {
           if (!resCheckParams.prOk) {
             console.log(resCheckParams);                
             throw msgErrParams;
-          }                    
+          }
+          const targetEmail=resCheckParams.val.email.toLowerCase(),
+                allowedEmail=await redis.client.get('emailChangeAllowed_'+userObj.authId);
+          if ((typeof allowedEmail!=='string') || (allowedEmail!==targetEmail)) {
+            res.txt='srv.paramsCheckError';
+            return {data:res};
+          }
+          const countEmail=await query.find0({
+            params:[targetEmail],
+            sql:`Select count(1) val
+                   from rep_users
+                  where user_id!=${userObj.id}
+                    and lower(email)=lower($1)
+                    and status=4`
+          });
+          if (countEmail[0].val>0) {
+            res.txt='srv.emailRegisteredEdit';
+            return {data:res};
+          }
           const resCheckCountEmailUser=await checkCountEmailUser(userObj);                
           if (resCheckCountEmailUser==='') {
-            const resSendCodeEmailUser=await sendCodeEmailUser(resCheckParams.val.email,userObj);
+            const resSendCodeEmailUser=await sendCodeEmailUser(targetEmail,userObj);
             if (resSendCodeEmailUser) {                              
               res.maxSecEmailConfirm=maxSecEmailConfirm;
               res.err=0;

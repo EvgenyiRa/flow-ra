@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
       }).catch(err => console.log('SW registration failed:', err));
   });
   navigator.serviceWorker.addEventListener('message',async (event) => {
-    if (event.data.type === 'MARK_MSG_READ') {
+    if (event.data?.type === 'MARK_MSG_READ') {
       const { groupId, msgIds } = event.data;
       //уведомление о нескольких сообщениях (пересылка) - прочитаны все
       const cntRead=((Array.isArray(msgIds)) && (msgIds.length>0))?msgIds.length:1;
@@ -18,6 +18,9 @@ if ('serviceWorker' in navigator) {
       //обновляем инфу возле контакта о кол-ве непрочитанных сообщений
       const refTC=getTableContactsRef();
       refTC?.current?.setState((prevState)=>{
+        if (!Array.isArray(prevState?.rowsTrue)) {
+          return null;
+        }
         var tabViewContactsType=+prevState?.tabViewContactsType || 0;              
         var newRowIndex=prevState.rowsTrue.findIndex(el=>el.chat_groups_id===groupId);
         if ((newRowIndex>-1) && (prevState.rowsTrue[newRowIndex].msgs_count>0)) {

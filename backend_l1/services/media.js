@@ -144,7 +144,8 @@ const rooms={},
 const closedKeep=600000,//сколько помнить закрытые сокеты и комнаты, мс
       memberClearTimeout=20000,//после закрытия сокета (не звонок) участник ждёт переподключения, мс
       produceDelReplyTimeout=5000,//ожидание ответа участника на webRtcProduceDel (вкладка могла закрыться), мс
-      joinWaitStep=1000;//шаг ожидания очистки прежнего соединения при входе, мс
+      joinWaitStep=1000,//шаг ожидания очистки прежнего соединения при входе, мс
+      joinWaitMaxTries=25;//максимум шагов ожидания освобождения слота участника (больше memberClearTimeout)
 
 setInterval(()=>{
   const old=Date.now()-closedKeep;
@@ -580,9 +581,24 @@ const webRtc=async (ctx,data)=>{
       }
       case 'consumeNew': {
         const rtpCapabilities=data.rtpCapabilities;
-        //поток другой комнаты на другом воркере - тоже false (у каждого воркера свой router)
-        if (!room.mw.router.canConsume({ producerId:data.producerId, rtpCapabilities })) {
-          console.warn(`webRtc consumeNew: пользователь ${uid} не может принять поток ${data.producerId} - несовместимый кодек или поток уже закрыт`);
+        if ((typeof data.producerId!=='string') || (data.producerId.length===0)) {
+          return { type: 'error', data: 'No producer available' };
+        }
+        //проверяем, что запрашиваемый producerId принадлежит другому активному участнику ИМЕННО ЭТОЙ комнаты
+        //(несколько комнат на одном воркере делят общий router)
+        let inRoom=false;
+        for (const memberKey in room.members) {
+          const m=room.members[memberKey];
+          if ((!m) || (m===member)) {
+            continue;
+          }
+          if ((m.producer?.audio?.id===data.producerId) || (m.producer?.video?.id===data.producerId)) {
+            inRoom=true;
+            break;
+          }
+        }
+        if ((!inRoom) || (!room.mw.router.canConsume({ producerId:data.producerId, rtpCapabilities }))) {
+          console.warn(`webRtc consumeNew: пользователь ${uid} не может принять поток ${data.producerId} - нет в комнате, несовместимый кодек или поток уже закрыт`);
           return { type: 'error', data: 'No producer available' };
         }
         return {
@@ -631,8 +647,12 @@ const join=async (p)=>{
   const room=getRoom(p.rid,p.kind);
   //запись от прежнего, уже закрытого соединения пользователя - удаляем сразу
   dropStaleMember(room,uid);
-  //прежнее соединение ещё открыто - ждём его очистки (переподключение)
+  //прежнее соединение ещё открыто - ждём его очистки (переподключение), но не дольше joinWaitMaxTries шагов
+  let waitTries=0;
   while (room.members[uid]) {
+    if (++waitTries>joinWaitMaxTries) {
+      return { type: 'error', data: 'Already in room' };
+    }
     await sleep(joinWaitStep);
     if (rooms[p.rid]!==room) {
       //комната звонка уже закрыта

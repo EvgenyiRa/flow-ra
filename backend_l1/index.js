@@ -162,6 +162,7 @@ else {
         //вебсокеты загружаются только в main (mediasoup - в процессе media)
         webSocket=(role===roleMain)?require('./services/webSocket.js'):null,
         wss=(webSocket)?webSocket.server:null,
+        wssGateway=(webSocket)?webSocket.serverGateway:null,
         //в каждой роли - только свои маршруты: /auth в main, /files в files, /export в export
         routers=(role===roleFiles)?
           {files:require('./services/routerFiles.js')}:
@@ -171,16 +172,14 @@ else {
 
   console.log(`Worker ${role} ${process.pid} (slot ${process.env.CLUSTER_WORKER_SLOT}): starting`);
 
+  //необработанный отказ одного асинхронного действия не должен завершать рабочий процесс вместе со всеми соединениями/звонками
+  process.on('unhandledRejection',(reason)=>{
+    console.error(`Unhandled rejection (${role}):`,reason);
+  });
+
   if (role===roleMain) {
     //вызовы других процессов: уведомления браузерам от media (relayApi), методы l2 от files (api)
     require('./services/apiRelay.js').serve(roleMain,[webSocket.relayApi,webSocket.api]);
-  }
-  else {
-    //контроллеры файлов и выгрузок запускают асинхронные действия без ожидания (удаление при ошибке и т.п.) - их ошибка
-    //не должна завершать процесс вместе с идущими загрузками/скачиваниями
-    process.on('unhandledRejection',(reason)=>{
-      console.error('Unhandled rejection',reason);
-    });
   }
 
   const notFound=(res)=>{
@@ -252,14 +251,15 @@ else {
       }
       if ((first==='api') || (first==='gateway')) {
         try {
-          wss.handleUpgrade(request, socket, head, function done(ws) {
+          const targetWss=((first==='gateway') && (wssGateway))?wssGateway:wss;
+          targetWss.handleUpgrade(request, socket, head, function done(ws) {
             if (first==='api') {
               const key=performance.now()+randomBytes(8).toString('hex');
               webSocket.keysSockets[key]=ws;
               request.keySocket=key;
             }
             request.first=first;
-            wss.emit('connection', ws, request, socket);
+            targetWss.emit('connection', ws, request, socket);
           });
         } catch (err) {
           console.error(err);
@@ -293,6 +293,11 @@ else {
         if (wss) {
           console.log('Terminate sockets');
           for (const client of wss.clients) {
+            client.terminate();
+          }
+        }
+        if (wssGateway) {
+          for (const client of wssGateway.clients) {
             client.terminate();
           }
         }

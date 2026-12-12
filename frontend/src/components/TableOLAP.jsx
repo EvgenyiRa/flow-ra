@@ -109,50 +109,53 @@ class TableOLAP extends React.Component {
         }
 
         //Cоздаем панель действий если есть подходящие элементы
+        const escHtml=(v)=>String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
         this.panel=$(document.createDocumentFragment());
         let thisV=this;
+        const panelIdEsc=escHtml(thisV.props.obj.id);
         if ((!!thisV.props.obj.addRow) || (!!thisV.props.obj.deleteRow) || (!!thisV.props.obj.dopAction) || (!!thisV.props.obj.editRow) || (thisV.graf)){
           let b_tab=this.panel;
           $(b_tab).prepend('<ul class="ul_cons top-level" style="margin:0.3em 0 0.3em 0;padding: 0;">');
           var ul_v=$(b_tab).find('ul.ul_cons.top-level');          
           if (!!thisV.props.obj.addRow) {
-              $(ul_v).append(`<li id="`+thisV.props.obj.id+`" class="li_cons li_cons_top tableDBaddRow" style="background: none;">
-                                  <a id="`+thisV.props.obj.id+`" title="${(typeof thisV.props.obj.addTitle==='string')?thisV.props.obj.addTitle:tx('table.addRow')}" class="tableDBaddRow">
+              $(ul_v).append(`<li id="${panelIdEsc}" class="li_cons li_cons_top tableDBaddRow" style="background: none;">
+                                  <a id="${panelIdEsc}" title="${escHtml((typeof thisV.props.obj.addTitle==='string')?thisV.props.obj.addTitle:tx('table.addRow'))}" class="tableDBaddRow">
                                       <img src="`+addImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
           }
           if (!!thisV.props.obj.editRow) {
-              $(ul_v).append(`<li id="`+thisV.props.obj.id+`" class="li_cons li_cons_top tableDBeditRow" style="background: none;">
-                                  <a id="`+thisV.props.obj.id+`" title="${(typeof thisV.props.obj.editTitle==='string')?thisV.props.obj.editTitle:tx('table.editRow')}" class="tableDBeditRow">
+              $(ul_v).append(`<li id="${panelIdEsc}" class="li_cons li_cons_top tableDBeditRow" style="background: none;">
+                                  <a id="${panelIdEsc}" title="${escHtml((typeof thisV.props.obj.editTitle==='string')?thisV.props.obj.editTitle:tx('table.editRow'))}" class="tableDBeditRow">
                                       <img src="`+editImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
           }
           if (!!thisV.props.obj.deleteRow) {
-              $(ul_v).append(`<li id="`+thisV.props.obj.id+`" class="li_cons li_cons_top tableDBdeleteRow" style="background: none;">
-                                  <a id="`+thisV.props.obj.id+`" title="${(typeof thisV.props.obj.deleteTitle==='string')?thisV.props.obj.deleteTitle:tx('table.deleteRow')}" class="tableDBdeleteRow">
+              $(ul_v).append(`<li id="${panelIdEsc}" class="li_cons li_cons_top tableDBdeleteRow" style="background: none;">
+                                  <a id="${panelIdEsc}" title="${escHtml((typeof thisV.props.obj.deleteTitle==='string')?thisV.props.obj.deleteTitle:tx('table.deleteRow'))}" class="tableDBdeleteRow">
                                       <img src="`+deleteImg+`" style="height:1.8em;width:auto;">
                                   </a>
                               </li>`);
           }
           if (!!thisV.props.obj.dopAction) {
-              $(ul_v).append(`<li id="`+thisV.props.obj.id+`" class="li_cons li_cons_top tableDBdopActionBlok" style="background: none;">
-                                <img src="`+actionsImg+`" style="height:1.8em;width:auto;" title="${tx('table.moreActions')}">
+              $(ul_v).append(`<li id="${panelIdEsc}" class="li_cons li_cons_top tableDBdopActionBlok" style="background: none;">
+                                <img src="`+actionsImg+`" style="height:1.8em;width:auto;" title="${escHtml(tx('table.moreActions'))}">
                                 <ul class="tableDBdopAction ul_cons second-level"></ul>
                               </li>`);
 
               var ul_sl=$(ul_v).find('ul.tableDBdopAction.ul_cons.second-level');
               thisV.props.obj.dopAction.forEach((item) => {
-                $(ul_sl).append(`<li class="li_cons tableDBdopAction" id="`+item.id+`">
-                                    <a id="`+item.id+`">`+item.label+`</a>
+                const itemIdEsc=escHtml(item.id);
+                $(ul_sl).append(`<li class="li_cons tableDBdopAction" id="${itemIdEsc}">
+                                    <a id="${itemIdEsc}">${escHtml(item.label)}</a>
                                  </li>`);
               })
           }
           //график
           if (thisV.graf) {
-              $(ul_v).append(`<li id="`+thisV.props.obj.id+`" class="li_cons li_cons_top table_graf" style="background: none;">
-                                  <a id="`+thisV.props.obj.id+`" title="${tx('olap.graph3d')}" class="tableDBaddRow">
+              $(ul_v).append(`<li id="${panelIdEsc}" class="li_cons li_cons_top table_graf" style="background: none;">
+                                  <a id="${panelIdEsc}" title="${escHtml(tx('olap.graph3d'))}" class="tableDBaddRow">
                                       <img src="`+grafTabImg+`" style="height:2.1em;width:auto;margin:0 0 0.3em 0;">
                                   </a>
                               </li>`);
@@ -164,16 +167,18 @@ class TableOLAP extends React.Component {
 
        //создаем список незадействованных полей
        this.getUlTabPol=() => {
+         const polIdEsc=escHtml(props.obj.id);
          let res='<div style="position:relative">'+
-                      '<a class="TabOLAPPol" id="'+props.obj.id+'" draggable="true">'+tx('olap.fields')+'&#9660;</a>'+
-                      '<ul class="tableOLAP dbl-border" id="'+props.obj.id+'">';
+                      '<a class="TabOLAPPol" id="'+polIdEsc+'" draggable="true">'+escHtml(tx('olap.fields'))+'&#9660;</a>'+
+                      '<ul class="tableOLAP dbl-border" id="'+polIdEsc+'">';
          if ((this.state.data.hasOwnProperty('tab_pol')) && (Array.isArray(this.state.data['tab_pol'])) && (this.state.data.tab_pol.length>0)) {
            this.state.data.tab_pol.forEach((item) => {
-             res+='<li id="'+item.SYSNAME+'" draggable="true" class="tab_pol liTableOLAP"><a id="'+item.SYSNAME+'">'+txs(item.NAME)+'</a></li>';
+             const sysEsc=escHtml(item.SYSNAME);
+             res+='<li id="'+sysEsc+'" draggable="true" class="tab_pol liTableOLAP"><a id="'+sysEsc+'">'+escHtml(txs(item.NAME))+'</a></li>';
            });
          }
          else {
-            res+='<li id="null"><a>'+tx('olap.noFields')+'</a></li>';
+            res+='<li id="null"><a>'+escHtml(tx('olap.noFields'))+'</a></li>';
          }
          res+='</ul></div>';
          return res;
@@ -190,7 +195,9 @@ class TableOLAP extends React.Component {
       if (!!this.props.obj.grafFilter) {
           itemsClone=this.props.obj.grafFilter(itemsClone,this.state.$itemsStrgrouping,this.state.$itemsStrgroupingBeg);
       }
-      newWin.tableHtml=itemsClone;
+      if (newWin) {
+        newWin.tableHtml=itemsClone;
+      }
     }
 
     getVoidDel() {
@@ -752,11 +759,11 @@ class TableOLAP extends React.Component {
       //ячейки шапки таблицы
       const b_tab=$(".divForTableOLAP[id='"+thisV.props.obj.id+"']"),
             tabHeadTd=$(b_tab).find('td.td_pok_name,td.td_str_name,td.td_val_name');
-      //определяем пришедший элемент
-      let elIn=$(tabHeadTd).filter('[id="'+idIn+'"]:first');
+      //определяем пришедший элемент (без подстановки idIn в строку CSS-селектора)
+      let elIn=$(tabHeadTd).filter((_,el)=>(el.id===idIn)).first();
       if ($(elIn).length===0) {
-        //значит это несипользуемые поля
-        elIn=$(b_tab).find('div.TabOLAPPol li.tab_pol[id="'+idIn+'"]');
+        //значит это неиспользуемые поля
+        elIn=$(b_tab).find('div.TabOLAPPol li.tab_pol').filter((_,el)=>(el.id===idIn));
       }
       //console.log(elIn);
       //текущий элемент
@@ -844,7 +851,7 @@ class TableOLAP extends React.Component {
         else if ($(elOut).hasClass('td_val_name')) {
             addOut('tab_val');
         }
-        else if (($(elOut).is('a.TabOLAPPol')) || ($(elOut).find('a.TabOLAPPol').lenght>0)) {
+        else if (($(elOut).is('a.TabOLAPPol')) || ($(elOut).find('a.TabOLAPPol').length>0)) {
             addOut('tab_pol');
         }
 

@@ -244,15 +244,36 @@ const checkLdap=async (cfg,p,pwd)=>{
   }
 }
 
+const releaseLockLua=`if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end`;
+
 const getLock=async (key)=>{
+  const token=crypto.randomBytes(16).toString('hex');
   for (let i=0;i<lockTries;i++) {
-    if ((await redis.client.sendCommand(['SET',key,'v','NX','EX',String(lockEx)]))==='OK') {
-      return true;
+    if ((await redis.client.sendCommand(['SET',key,token,'NX','EX',String(lockEx)]))==='OK') {
+      return token;
     }
     await new Promise((resolve)=>setTimeout(resolve,lockDelay));
   }
-  return false;
+  return null;
 }
+
+const resolveFreeEmail=async (emailIn,excludeUserId=null)=>{
+  if ((typeof emailIn!=='string') || (emailIn==='')) {
+    return null;
+  }
+  const rows=await query.find0((excludeUserId!==null)?{
+    params:[emailIn,excludeUserId],
+    sql:`SELECT 1 FROM rep_users WHERE status=4 AND lower(email)=lower($1) AND user_id!=$2 LIMIT 1`
+  }:{
+    params:[emailIn],
+    sql:`SELECT 1 FROM rep_users WHERE status=4 AND lower(email)=lower($1) LIMIT 1`
+  });
+  if (rows.length>0) {
+    console.warn(`LDAP: email "${emailIn}" уже закреплён за другим активным пользователем - поле email пропущено`);
+    return null;
+  }
+  return emailIn;
+};
 
 //пользователь rep_users по логину домена (без учёта регистра): {userId} | {message} (вход запрещён)
 const syncUser=async (u,ip)=>{
@@ -272,7 +293,8 @@ const syncUser=async (u,ip)=>{
     const row=rows[0];
     if (row.status===4) {
       //данные в домене поменялись: обновляем ФИО и email (email пустой в домене - остаётся прежний)
-      const email=(u.email!==null)?u.email:row.email;
+      const freeEmail=(u.email!==null)?(await resolveFreeEmail(u.email,row.user_id)):null,
+            email=(freeEmail!==null)?freeEmail:row.email;
       if ((row.fio!==u.fio) || (row.email!==email)) {
         await query.find0({
           params:[row.user_id,u.fio,email,ip],
@@ -298,8 +320,9 @@ const syncUser=async (u,ip)=>{
     }
     if (row.status===1) {
       //незавершённая регистрация с этим логином (email не подтверждён, входа не было) - запись получает данные домена
+      const safeEmail=await resolveFreeEmail(u.email,row.user_id);
       await query.find0({
-        params:[row.user_id,u.fio,u.email,u.phone,getHashPwd(crypto.randomBytes(32).toString('hex')).hash,ip],
+        params:[row.user_id,u.fio,safeEmail,u.phone,getHashPwd(crypto.randomBytes(32).toString('hex')).hash,ip],
         sql:`WITH ruOld AS (
                 SELECT fio, email, phone, status
                   FROM rep_users
@@ -325,12 +348,13 @@ const syncUser=async (u,ip)=>{
     return {message:'srv.ldapBlocked'};
   }
   //первый вход: пароль случайный (вход по паролю rep_users невозможен), hash - как при регистрации
+  const safeEmail=await resolveFreeEmail(u.email,null);
   const res=await query.find0({
     params:[
       u.fio,
       u.login,
       getHashPwd(crypto.randomBytes(32).toString('hex')).hash,
-      u.email,
+      safeEmail,
       u.phone,
       crypto.randomBytes(64).toString('hex'),
       ip
@@ -379,8 +403,9 @@ const login=async (loginIn,pwd,visContacts,pwaEndpoint,lang,ip,keySocket)=>{
     }
     return result;
   }
-  const keyLock='ldapUserLock_'+resLdap.user.login.toLowerCase();
-  if (!(await getLock(keyLock))) {
+  const keyLock='ldapUserLock_'+resLdap.user.login.toLowerCase(),
+        lockToken=await getLock(keyLock);
+  if (lockToken===null) {
     result.authMessage='srv.loginInProgress';
     return result;
   }
@@ -388,7 +413,7 @@ const login=async (loginIn,pwd,visContacts,pwaEndpoint,lang,ip,keySocket)=>{
   try {
     resSync=await syncUser(resLdap.user,ip);
   } finally {
-    await redis.client.del(keyLock);
+    await redis.client.sendCommand(['EVAL',releaseLockLua,'1',keyLock,lockToken]).catch(()=>{});
   }
   if (typeof resSync.message==='string') {
     result.authMessage=resSync.message;

@@ -4,16 +4,22 @@ const redis = require('redis'),
 
 const client = redis.createClient({url:`redis://${configs.redis.host}:${configs.redis.port}`,password:configs.redis.password});
 
-let b1Key;
+const isMainRole=((process.env.ROLE || 'main')==='main');
+let b1Key=(isMainRole)?(performance.now()+randomBytes(32).toString('hex')):undefined;
 
-client.connect().then(()=> {
-  console.log('Redis connected');
-  /*создаем ключ для некоторых методов чтобы точно понимать что это пришло от системного кода l1
-    (только процесс main, см. index.js: остальные процессы методы B1 не вызывают и не должны перезаписывать его ключ)*/
-  if ((process.env.ROLE || 'main')==='main') {
-    b1Key=performance.now()+randomBytes(32).toString('hex');
-    client.set('b1Key',b1Key);
+/*записываем системный ключ b1Key при первом подключении и при каждом переподключении после перезапуска Redis
+  (только процесс main, см. index.js: остальные процессы методы B1 не вызывают и не должны перезаписывать его ключ)*/
+client.on('ready', ()=> {
+  console.log('Redis ready');
+  if (isMainRole) {
+    client.set('b1Key',b1Key).catch((err)=>{
+      console.log('Redis set b1Key error',err);
+    });
   }
+});
+
+client.connect().catch((err)=> {
+  console.log('Redis connect error', err);
 });
 
 client.on('error', (err) => {

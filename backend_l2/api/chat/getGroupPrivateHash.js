@@ -12,13 +12,9 @@ module.exports=async (authKey)=> {
       if (user!==false) {
         var userObj=JSON.parse(user.json);
         var keyR='groupPrivateHashOne'+userObj.authId;
-        if (await redis.client.exists(keyR)) {
-          result=await redis.client.get(keyR);          
-        }
-        else {
-          result=randomBytes(16).toString('hex');
-        }
-        redis.client.set(keyR, result,{EX : lifeKey}); 
+        const current=await redis.client.get(keyR);
+        result=(typeof current==='string' && current.length>0)?current:randomBytes(16).toString('hex');
+        await redis.client.set(keyR,result,{EX:lifeKey}); 
       } 
     } catch (err) {
       console.log(err);

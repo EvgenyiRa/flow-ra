@@ -33,8 +33,8 @@ module.exports=async (settingId,val,authKey)=> {
               }  
             }
           }
-          const userData=JSON.parse(user.json)
-          if ((cacheSettings[settingId].type===1) && (cacheSettings[settingId].valValid[val]===true)) {            
+          const userData=JSON.parse(user.json);
+          if ((Object.hasOwn(cacheSettings,settingId)) && (cacheSettings[settingId].type===1) && (cacheSettings[settingId].valValid[val]===true)) {            
             const context = {
               sql:`WITH ruOld AS (
                       SELECT sv.val
@@ -66,10 +66,10 @@ module.exports=async (settingId,val,authKey)=> {
                                 ${userData.id},
                                 CURRENT_TIMESTAMP,
                                 'rep_users_settings',
-                                '${userData.authId}'
+                                $3
                         FROM combined n
                         LEFT JOIN ruOld o ON true`,
-              params:[settingId,val]
+              params:[settingId,val,String(userData.authId ?? '')]
             };
             //console.log('context',context);
             //common.setParamsForSQL(params,context);

@@ -192,14 +192,14 @@
                                 BEGIN 
                                     tab_name:='${tabname}';
                                     DELETE FROM rep_tab_info
-                                    WHERE name LIKE tab_name;
+                                    WHERE name = tab_name;
                                     GET DIAGNOSTICS row_count = ROW_COUNT; 
                                     IF (row_count>0) THEN
                                         EXECUTE 'DROP TABLE IF EXISTS '||tab_name;
                                     END IF;                                 
                                 END $$;`;
                         //console.log('sqlDel',sqlDel);
-                        $conn.query(sqlDel);
+                        await $conn.query(sqlDel);
                     }
                 } catch (err) {
                     console.error('getOlap err del oneTab',err);
@@ -351,7 +351,7 @@
                 const dataTypes=database.getDataTypesPg();
                 if (!!!tabname) {
                     //pg не сохраняет инфу о дате создания таблицы, исправляем это, чтобы чистить БД корректно
-                    $conn.query(`INSERT INTO rep_tab_info VALUES ($1,NOW())`,[tab_temp]);
+                    await $conn.query(`INSERT INTO rep_tab_info VALUES ($1,NOW())`,[tab_temp]);
                     const sqlObj={sql:$sql_true}
                     common.setParamsForSQL($params_val_true,sqlObj);
                     $sql_true=sqlObj.sql;
@@ -690,7 +690,6 @@
                         else {
                             $data['pr_null']=778;
                             $data['pr_null_text']=msg('srv.olapPokEmpty',{name:$tab_pok_cool[i]['SYSNAME']});
-                            res.status(200).json({ object: $data });
                             break;
                         }
                     }
@@ -1056,16 +1055,27 @@
                                             END LOOP;
                                         END $$;`;
                         //console.log('sqlDeleteTabOld',sqlDeleteTabOld);
-                        $conn.query(sqlDeleteTabOld).then(()=>{
+                        try {
+                            await $conn.query(sqlDeleteTabOld);
+                        } catch (err) {
+                            console.error('getOlap err sqlDeleteTabOld',err);
+                        } finally {
                             try {
-                                $conn.release(); 
+                                $conn.release();
                             } catch (err) {
                                 console.log(err);
-                            }    
-                        })
+                            }
+                        }
                     }
                 } catch (err) {
                     console.error('getOlap err del allOldTabs',err);
+                    if ($dbt==='pg') {
+                        try {
+                            $conn.release();
+                        } catch (e) {
+                            console.log(e);
+                        }
+                    }
                 }
             }
         }

@@ -34,11 +34,12 @@ module.exports=async (login,fio,email,usersExist,authKey)=> {
                 //console.log(resCheckParams);                
                 return [];
               }
-              usersExist.push(userObj.id);
+              const escLike=(s)=>s.replace(/[\\%_]/g,'\\$&');
+              usersExist=[...usersExist,userObj.id];
               const context = {            
                 params:[
                   login?.toLowerCase().trim() || '',
-                  fio?.toLowerCase().trim() || '',
+                  escLike(fio?.toLowerCase().trim() || ''),
                   email?.toLowerCase().trim() || '',
                   usersExist],
                 sql:`with settings as (
@@ -55,8 +56,7 @@ module.exports=async (login,fio,email,usersExist,authKey)=> {
                           From chat_groups_members gm
                           Join chat_groups g
                             on g.id=gm.chat_groups_id
-                           and g.type in (1,2,3)
-                           and g.status in (1,2)
+                           and ((g.type=1 and g.status in (1,2)) or (g.type in (2,3) and g.status=1 and gm.status in (1,6)))
                          where gm.user_id=${userObj.id}
                      ),
                      chat_groups_s as (
@@ -97,7 +97,7 @@ module.exports=async (login,fio,email,usersExist,authKey)=> {
                        Where r.status=4
                          and ub.user_id is null /*не в заблокированных*/
                          and (not r.user_id=ANY($4::int[])) /*исключаем уже добавленные*/
-                         and ((LOWER(r.login) LIKE $1) or (LOWER(r.fio) LIKE $2) or (LOWER(r.email) LIKE $3))
+                         and (($1!='' and LOWER(r.login)=$1) or ($2!='' and LOWER(r.fio) LIKE $2 ESCAPE '\\') or ($3!='' and LOWER(r.email)=$3))
                          and ((Coalesce(sv.val,s.defval)=1)
                               or ((Coalesce(sv.val,s.defval)=2) 
                                   and (exists (Select 1
@@ -106,7 +106,8 @@ module.exports=async (login,fio,email,usersExist,authKey)=> {
                                                    on gm.chat_groups_id = gm2.chat_groups_id
                                                   and gm2.type in (2,3) 
                                                   and gm2.status=1
-                                                where gm.user_id=r.user_id                                              
+                                                where gm.user_id=r.user_id
+                                                  and gm.status in (1,6)                                              
                                                )
                                       )
                                  )

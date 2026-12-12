@@ -34,9 +34,10 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
                 //console.log(resCheckParams);                
                 return [];
               }
+              const escLike=(s)=>s.replace(/[\\%_]/g,'\\$&');
               const paramsDb=[
                 groupSysname,
-                groupName, 
+                escLike(groupName), 
                 groupsExist,
                 groupType
               ];
@@ -46,12 +47,14 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
                         /*уже добавленные группы*/
                         Select gm.chat_groups_id,
                                g.type,
-                               g.status
+                               g.status,
+                               gm.status member_status
                           From chat_groups_members gm
                           Join chat_groups g
                             on g.id=gm.chat_groups_id
                            and g.type=$4
                          where gm.user_id=${userObj.id}
+                           and (gm.status is null or gm.status!=4)
                      )
                      Select t.*,
                           CASE 
@@ -68,7 +71,7 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
                               g.id chat_groups_id,
                               g.insdate group_insdate,
                               g.type chat_groups_type,
-                              /*gm.status chat_groups_status,*/
+                              gs.member_status chat_groups_status,
                               g.creator_id chat_groups_creator_id,
                               false is_chat_groups_admin,
                               gs.status exists_status
@@ -80,9 +83,9 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
                          and (g.is_public=true or ($1!='' and $2=''))
                          and (not g.id=ANY($3::int[])) /*исключаем уже добавленные*/
                          and ${((groupSysname.length>0) && (groupName?.length>0))?
-                         '(lower(g.sysname) like $1 or lower(g.name) like $2)'
-                         :(groupSysname.length>0)?'lower(g.sysname) like $1'
-                         :'lower(g.name) like $2'} 
+                         `(lower(g.sysname)=$1 or lower(g.name) like $2 escape '\\')`
+                         :(groupSysname.length>0)?'lower(g.sysname)=$1'
+                         :`lower(g.name) like $2 escape '\\'`} 
                     ) t
                    left join chat_groups_photo p 
                      on p.chat_groups_id=t.id
@@ -94,6 +97,7 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
                             t.chat_groups_id,
                             t.group_insdate,
                             t.chat_groups_type,
+                            t.chat_groups_status,
                             t.chat_groups_creator_id,
                             t.is_chat_groups_admin,
                             t.exists_status
@@ -104,11 +108,14 @@ module.exports=async (groupSysname,groupName,groupsExist,groupType,authKey)=> {
               const resultDB = await query.find0(context);
               for (const el of resultDB) {
                 if (el.exists_status===null) {
+                  if (el.phone==='0') {
+                    await redis.client.set(`photoGrpAccess_${userObj.id}_${el.id}`,'1',{EX:600});
+                  }
                   result.push(el);  
                 }
                 else {
                   const err=(el.chat_groups_status===2)?'srv.alreadyRequested'
-                        :((item.chat_groups_status===3)?'srv.requestPendingAdmin'
+                        :((el.chat_groups_status===3)?'srv.requestPendingAdmin'
                         :'srv.alreadyAdded');
                   return {err};
                 }  

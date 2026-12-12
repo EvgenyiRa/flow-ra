@@ -11,6 +11,10 @@ const configs=require('./configs/configs.js'),
 
 console.log("Start F-control-server (level 2)");
 
+process.on('unhandledRejection',(reason)=>{
+  console.error('Unhandled rejection in backend_l2:',reason);
+});
+
 const api = new Map();
 
 const apiPath = 'api';
@@ -133,7 +137,10 @@ const watch = (pathIn) => {
         else {
             process.exit(1);
         }
-    })
+    }).catch((err)=>{
+        console.error(err);
+        process.exit(1);
+    });
   } catch (err) {
     console.error(err);
 

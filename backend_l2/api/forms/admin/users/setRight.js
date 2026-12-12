@@ -16,6 +16,15 @@ module.exports=async (type,data,authKey)=> {
           if (!common.getCheckRight('Admin',userInfo.rights)) {
             return result;
           }
+          const pIn=data?.exec_params_in;
+          if ((typeof pIn!=='object') || (pIn===null)
+              || (typeof pIn.rightName!=='string') || (pIn.rightName.trim().length===0) || (pIn.rightName.length>100)
+              || (/[<>"'\\]/.test(pIn.rightName))
+              || (typeof pIn.rightSysName!=='string') || (!/^[A-Za-z0-9_.-]{1,64}$/.test(pIn.rightSysName))
+              || ((type==='edit') && ((!Number.isInteger(pIn.right_id)) || ((pIn.right_id===1004) && (pIn.rightSysName!=='Admin'))))
+              || ((type!=='add') && (type!=='edit'))) {
+            return result;
+          }
           if (configs.database.dbtype!=='pg') {
             data={exec_params_in:data.exec_params_in};
             if (type==='add') {

@@ -1,6 +1,7 @@
 'use strict';
 const query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
+      {syncUserRightsRedis} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js');
 
 module.exports=async (checkedIn,userIdIn,rightIdIn,authKey)=> {
@@ -63,6 +64,7 @@ module.exports=async (checkedIn,userIdIn,rightIdIn,authKey)=> {
             }  
           }  
           await query.find3(data);
+          await syncUserRightsRedis(userIdIn);
           result={res:'ok'};
           //console.log('context',context);
           //common.setParamsForSQL(params,context);

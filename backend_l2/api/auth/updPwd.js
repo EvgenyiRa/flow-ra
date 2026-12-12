@@ -6,11 +6,13 @@ const query = require('../../db_apis/query.js'),
       emailTpl = require('../../forApi/emailTpl.js'),
       {msg} = require('../../forApi/i18n.js'),
       configs = require('../../configs/configs.js'),
+      workParams = require('../../forApi/workParams.js'),
       getHashPwd = require('../../forApi/getHashPwd'),
       checkPwd = require('../../forApi/checkPwd.js'),
       commonWorkUsers = require('../../forApi/commonWorkUsers.js'),
       redisMutex = require('../../forApi/redisMutex.js'),
       authLdap = require('../../forApi/authLdap.js'),
+      {revokeUserSessions} = require('../../forApi/userSessions.js'),
       authDel=require('./del.js'),
       dbConfig = configs.database;
 
@@ -23,6 +25,13 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
       return result;
     }
     if ((typeof pwdOld==='string') && (typeof pwdNew==='string') && (typeof keyAuth==='string')) {
+      const pwdRule=workParams.getParamsCheck('password');
+      pwdRule.valueMissing=true;
+      const resCheckPwd=workParams.check({password:pwdNew},{password:pwdRule});
+      if ((!resCheckPwd.prOk) || (pwdOld.length>1024)) {
+        result.err='srv.paramsCheckError';
+        return result;
+      }
       try {
         let user=await common.getUserRedis(keyAuth);
         if (user!==false) {
@@ -55,7 +64,7 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
           //console.log('context',context);
           if (rows.length>0) {
             if (checkPwd(pwdOld,rows[0]['PASSWORD'])) {
-              if ((userData.email!==null) & (userData.email!=='')) {
+              if ((typeof userData.email==='string') && (userData.email!=='')) {
                 const hashNew=getHashPwd(pwdNew);
                 context=(dbConfig.dbtype!=='pg')?
                   {
@@ -64,12 +73,13 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
                           WHERE USER_ID=${userData.id}`
                   }:
                   {
+                    params:[rows[0]['PASSWORD'],hashNew.hash],
                     sql:`WITH ruOld AS (
-                          SELECT '${rows[0]['PASSWORD']}' password
+                          SELECT $1::text password
                          ),
                          ruUpd AS (
                           update rep_users
-                             set password='${hashNew.hash}'
+                             set password=$2
                            where user_id=${userData.id}    
                           RETURNING password
                           )
@@ -86,35 +96,30 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
                     isManualCommit:true
                   };
                 const resDB=await query.find(context);
-                
-                if (typeof userData.email==='string') {
-                  const {subject,html}=emailTpl.build('pwdChanged',userData.lang);
-                  const emailOptions={
-                    from: (!!configs.email.from)?configs.email.from:configs.email.auth.user, // sender address
-                    to:userData.email, // list of receivers
-                    subject,
-                    html
-                  };
-                  //console.log('emailOptions',emailOptions);
-                  const emailResult = await email.send(emailOptions);
-                  //console.log('emailResult',emailResult);
-                  const prOkSendE=isEmailSent(emailResult);
-                  if (!prOkSendE) {                                    
-                    console.log('Err send email for updPwd',emailResult?.response);
-                    result.err=msg('srv.updPwdNoticeFailed',{email:userData.email});
-                    if (dbConfig.dbtype==='pg') {
-                      await resDB.manualRollback();
-                    }
-                  }
-                  else {
-                    result.r=1;
-                    if (dbConfig.dbtype==='pg') {
-                      await resDB.manualCommit();
-                    }
+                const {subject,html}=emailTpl.build('pwdChanged',userData.lang);
+                const emailOptions={
+                  from: (!!configs.email.from)?configs.email.from:configs.email.auth.user, // sender address
+                  to:userData.email, // list of receivers
+                  subject,
+                  html
+                };
+                //console.log('emailOptions',emailOptions);
+                const emailResult = await email.send(emailOptions);
+                //console.log('emailResult',emailResult);
+                const prOkSendE=isEmailSent(emailResult);
+                if (!prOkSendE) {                                    
+                  console.log('Err send email for updPwd',emailResult?.response);
+                  result.err=msg('srv.updPwdNoticeFailed',{email:userData.email});
+                  if (dbConfig.dbtype==='pg') {
+                    await resDB.manualRollback();
                   }
                 }
                 else {
-                  result.err='srv.userNoEmail';  
+                  result.r=1;
+                  if (dbConfig.dbtype==='pg') {
+                    await resDB.manualCommit();
+                  }
+                  await revokeUserSessions(userData.id,keyAuth);
                 }
               }
               else {
@@ -137,7 +142,7 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
               result.err=msg('srv.oldPwdWrong',{n:(commonWorkUsers.maxCountPwdErr-resCheckErr.n)});
               if (resCheckErr.n>=commonWorkUsers.maxCountPwdErr) {
                 result.authOff=true;
-                await authDel(authKey);
+                await authDel(keyAuth);
               }
             }
           }

@@ -88,6 +88,12 @@ DO $$
 	EXECUTE 'CREATE INDEX IF NOT EXISTS i_rep_users_lfes_lower
     	ON rep_users USING btree
     	  (lower(login::text),lower(fio::text), lower(email::text), status)';
+
+	EXECUTE 'CREATE UNIQUE INDEX IF NOT EXISTS ui_rep_users_active_login
+    	ON rep_users USING btree (lower(login::text)) WHERE (status = 4)';
+
+	EXECUTE 'CREATE UNIQUE INDEX IF NOT EXISTS ui_rep_users_active_email
+    	ON rep_users USING btree (lower(email::text)) WHERE ((status = 4) AND (email IS NOT NULL) AND (email <> ''''))';
     
 
     EXECUTE 'CREATE TABLE IF NOT EXISTS rep_rights

@@ -56,7 +56,11 @@ self.addEventListener('push', (event)=>{
 });
 
 self.addEventListener('message', (event)=>{
-    selfShowNotification(event,'message')
+    //игнорируем служебные сообщения Workbox/расширений (например {type:'SKIP_WAITING'}), принимаем только уведомления от страницы
+    if ((!event.data) || (typeof event.data!=='object') || (event.data.type) || ((!event.data.title) && (!event.data.body))) {
+        return;
+    }
+    selfShowNotification(event,'message');
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -65,6 +69,9 @@ self.addEventListener('notificationclick', (event) => {
     const data = notification.data;
 
     notification.close();
+    if ((!data) || (typeof data!=='object')) {
+        return;
+    }
 
     if (action === 'mark-read') {
         const url = '/auth/delmsgstateuser';
@@ -86,7 +93,7 @@ self.addEventListener('notificationclick', (event) => {
                 if (res.ok) {
                     const text = await res.text();
                     if (text === 'ok') {
-                        // Оповещаем открытые окна (опционально, для обновления UI)
+                        // Оповещаем открытые окна (без передачи секретного userHash в скрипты страницы)
                         const clientsList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
                         for (const client of clientsList) {
                             client.postMessage({
@@ -94,16 +101,8 @@ self.addEventListener('notificationclick', (event) => {
                                 groupId: data.groupId,
                                 msgId: data.msgId,
                                 msgIds: payloadObj.msgIds,
-                                userHash: data.userHash,
                             });
                         }
-                        /*// Показываем уведомление об успехе (можно убрать)
-                        await self.registration.showNotification('Сообщение помечено как прочитанное', {
-                            body: 'Вы больше не увидите его как непрочитанное',
-                            icon: '/logo192.png',
-                            requireInteraction: false,
-                            silent: true,
-                        });*/
                     }
                 } else {
                     console.error('Ошибка сервера:', res.status);
@@ -114,7 +113,7 @@ self.addEventListener('notificationclick', (event) => {
     }
     else if (action === 'open-chat' || action === '') {
         // Открываем или фокусируем нужный чат
-        const urlToOpen = (typeof data?.groupId==='number')?`/#/chat/${data.groupId}`:`/#/videochatgen`;
+        const urlToOpen = ((Number.isInteger(data.groupId)) && (data.groupId>0))?`/#/chat/${data.groupId}`:`/#/videochatgen`;
         event.waitUntil(
             clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
                 for (const client of clientList) {

@@ -19,6 +19,7 @@ class YandexMapEmbed extends React.Component {
     this.refAlertPlus = React.createRef();
     this.refInLat = React.createRef();
     this.refInLon = React.createRef();
+    this.zoomInputId=`zoom_${Math.random().toString(36).slice(2,10)}`;
     if ((props.hasOwnProperty('obj')) && (props.obj.hasOwnProperty('isSetCurrentPosition')) && props.obj.isSetCurrentPosition) {
       this.setCurrentPosition();
     }
@@ -33,17 +34,17 @@ class YandexMapEmbed extends React.Component {
             lat: pos.coords.latitude,
             lon: pos.coords.longitude,
           });
-          this.refInLat.current.setState({value:pos.coords.latitude});
-          this.refInLon.current.setState({value:pos.coords.longitude});
+          this.refInLat.current?.setState({value:pos.coords.latitude});
+          this.refInLon.current?.setState({value:pos.coords.longitude});
         },
         (err) => {
           console.error('Ошибка геолокации:', err);
-          this.refAlertPlus.current.handleShow(tx('map.noCoords'));
+          this.refAlertPlus.current?.handleShow(tx('map.noCoords'));
         },
         { enableHighAccuracy: true }
       );
     } else {
-      this.refAlertPlus.current.handleShow(tx('map.noGeo'));
+      this.refAlertPlus.current?.handleShow(tx('map.noGeo'));
     }
   }
 
@@ -54,11 +55,23 @@ class YandexMapEmbed extends React.Component {
 
   render() {
     const Map=()=>{
-      if ((this.state.lon!==null) && (this.state.lat!==null)) {
-        return <a href={`https://yandex.ru/maps/?pt=${this.state.lon},${this.state.lat},pm2rdl1&z=${this.state.zoom}&l=map`} title={tx('map.openYandex')} target="_blank">
+      const lat=+this.state.lat,
+            lon=+this.state.lon,
+            zoom=Math.min(18,Math.max(0,Math.round(+this.state.zoom || 16)));
+      if ((this.state.lon!==null) && (this.state.lat!==null) && (this.state.lon!=='') && (this.state.lat!=='')
+          && (Number.isFinite(lat)) && (Number.isFinite(lon))
+          && (lat>=-90) && (lat<=90) && (lon>=-180) && (lon<=180)) {
+        return <a
+                  href={`https://yandex.ru/maps/?pt=${lon},${lat},pm2rdl1&z=${zoom}&l=map`}
+                  title={tx('map.openYandex')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerPolicy="no-referrer"
+                >
                   <img
-                    src={`https://static-maps.yandex.ru/1.x/?ll=${this.state.lon},${this.state.lat}&size=650,450&z=${this.state.zoom}&l=map&pt=${this.state.lon},${this.state.lat},pm2rdl`}
+                    src={`https://static-maps.yandex.ru/1.x/?ll=${lon},${lat}&size=650,450&z=${zoom}&l=map&pt=${lon},${lat},pm2rdl`}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
                   />
                 </a>
       }
@@ -132,7 +145,7 @@ class YandexMapEmbed extends React.Component {
         <div className='zoom'>
           <input 
             type="range" 
-            id="zoom" 
+            id={this.zoomInputId}
             name="zoom" 
             min="0" 
             max="18" 
@@ -142,7 +155,7 @@ class YandexMapEmbed extends React.Component {
               this.setState({zoom:+e.target.value})
             }} 
           />
-          <label for="zoom">{tx('map.zoom')}</label>
+          <label htmlFor={this.zoomInputId}>{tx('map.zoom')}</label>
         </div>
         <Map/>  
       </div>

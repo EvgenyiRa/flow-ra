@@ -22,8 +22,8 @@ async function post(req, res, next) {
               //console.log(`Error filesGet fs.readFileSync`,err);
               return res.status(200).json({ message: 'Ошибка получения файла' });
             }
-            const fileType=req.body.path.split('.').pop(),
-                  mimeType=mime.getType(fileType);            
+            const fileType=req.body.path.split('.').pop();
+            let mimeType=mime.getType(fileType) || 'application/octet-stream';            
             const fileBuffer = Buffer.from(fileVal, 'binary');
             if (req.body.type==='base64') {
               fileVal = fileBuffer.toString('base64');
@@ -72,7 +72,7 @@ async function post(req, res, next) {
           }
         } catch (err) {
           console.log(`Error filesGet`,err);
-          return res.status(400);
+          return res.status(400).end();
         }
     }
     else {

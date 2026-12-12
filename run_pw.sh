@@ -199,7 +199,7 @@ docker run \
     --add-host="localhost:172.18.0.12" \
     --shm-size=2gb \
     --ipc=host \
-    -p 7900:7900 \
+    -p 127.0.0.1:7900:7900 \
     -e DISPLAY=:99 \
     -e TARGET_URL="$TARGET_URL" \
     -e CONTAINER_NAME="$CONTAINER_NAME" \

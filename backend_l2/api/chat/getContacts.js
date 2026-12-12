@@ -76,7 +76,7 @@ module.exports=async (params,authKey)=> {
                       SELECT DISTINCT
                               g.id id,
                               g.name fio,
-                              g.sysname login, 
+                              case when (g.is_public=true or gm.status in (1,6)) then g.sysname else null end login, 
                               gm.creator_id::text email,/*используем для передачи id пользователя пригласившего в группу*/ 
                               case when g.is_public=true then '1' else '0' end phone,
                               g.id chat_groups_id,
@@ -91,6 +91,7 @@ module.exports=async (params,authKey)=> {
                         join chat_groups_members gm
                           on g.id=gm.chat_groups_id
                          and gm.user_id=${userObj.id}
+                         and gm.status in (1,2,3,5,6)
                         left join chat_groups_admin ga
                           on ga.chat_groups_id=g.id
                          and ga.user_id=${userObj.id}/*проверка принадлежности к админам*/
@@ -119,7 +120,8 @@ module.exports=async (params,authKey)=> {
                   SELECT DISTINCT ON (m.chat_groups_id) m.chat_groups_id, m.insdate
                     FROM chat_msgs m
                     join gen g
-                      on g.chat_groups_id=m.chat_groups_id                 
+                      on g.chat_groups_id=m.chat_groups_id
+                     and (g.chat_groups_type=1 or g.chat_groups_status in (1,6))                 
                    ORDER BY m.chat_groups_id, m.insdate DESC
                 )
                 Select g.id,

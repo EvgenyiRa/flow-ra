@@ -306,13 +306,13 @@ class ContactsView extends Component {
                       <Row>
                         <Col style={{maxWidth: '7rem',fontWeight:800}}>{tx('aside.addedDate')}:</Col>
                         <Col>
-                          {item.group_insdate.toLocaleString(
+                          {(item.group_insdate)?(new Date(item.group_insdate)).toLocaleString(
                             getLangTag(), 
                             {
                               dateStyle: "short",  // формат даты
                               timeStyle: "medium"   // формат времени
                             }
-                          )}
+                          ):''}
                         </Col>
                       </Row>
                       :null
@@ -966,7 +966,9 @@ export async function getModalGroupEdit(
                 style={{cursor:'pointer'}}
                 onClick={()=>{
                   var parModal=document.querySelector('div.fade.groupeEditStage1.modal.show');
-                  parModal.style.visibility='hidden';
+                  if (parModal) {
+                    parModal.style.visibility='hidden';
+                  }
                   refWinModalArr.current.add({
                     size:'sm',
                     modalShow:true,
@@ -974,7 +976,9 @@ export async function getModalGroupEdit(
                     bodyStyle:{padding:0},
                     footerStyle:{display:'none'},
                     handleButtonCancel:(thisWM2)=>{
-                      parModal.style.visibility='visible';
+                      if (parModal) {
+                        parModal.style.visibility='visible';
+                      }
                       thisWM2.state.delFromMass();
                     },
                     body:
@@ -1003,7 +1007,9 @@ export async function getModalGroupEdit(
         var resCheck=inputsAllBuild.check();
         if (!resCheck) {                
           var parModal=document.querySelector('div.fade.groupeEditStage1.modal.show');
-          parModal.style.visibility='hidden';
+          if (parModal) {
+            parModal.style.visibility='hidden';
+          }
           var getGroupMembers=()=>{
             var refTableAPIusers=createRef();
             var getButUserInfo=(cell,row,refWinModalIn,prevWMnum)=>{
@@ -1013,13 +1019,17 @@ export async function getModalGroupEdit(
                   style={{float: 'right',padding: '0 0.3rem'}}
                   onClick={()=>{
                     const parModalIn=document.querySelector(`div.fade.groupeEditStage${prevWMnum}.modal.show`);
-                    parModalIn.style.visibility='hidden';
+                    if (parModalIn) {
+                      parModalIn.style.visibility='hidden';
+                    }
                     getDataContact(
                       currUser,
                       row,
                       refWinModalIn,
                       (thisWMIn)=>{
-                        parModalIn.style.visibility='visible';
+                        if (parModalIn) {
+                          parModalIn.style.visibility='visible';
+                        }
                         thisWMIn.setDefState();
                         //thisWMIn.state.delFromMass();
                       }
@@ -1081,13 +1091,13 @@ export async function getModalGroupEdit(
                         placeholder: '...',
                       }),
                       formatter:(cell,row)=>{
-                        return cell.toLocaleString(
+                        return (cell)?(new Date(cell)).toLocaleString(
                           getLangTag(), 
                           {
                             dateStyle: "short",  // формат даты
                             timeStyle: "medium"   // формат времени
                           }
-                        );
+                        ):'';
                       }
                     },
                     {dataField:'chat_groups_status',text:tx('user.status'),headerAttrs: (column, colIndex) => ({ 'width': `200px` }),
@@ -1380,7 +1390,7 @@ export async function getModalGroupEdit(
                                             }
                                             if (newRows.length>0) {
                                               refContactsViewAdd.current.setState((prevState)=>{
-                                                return {items:[...prevState.items,...response0]}
+                                                return {items:[...prevState.items,...newRows]}
                                               });
                                             }  
                                           }
@@ -1520,7 +1530,9 @@ export async function getModalGroupEdit(
               modalShow:true,
               header:tx('aside.whoOf',{who,kind}),
               handleButtonCancel:(thisWM2)=>{
-                parModal.style.visibility='visible';
+                if (parModal) {
+                  parModal.style.visibility='visible';
+                }
                 refWinModal3.current.state.delFromMass();
                 thisWM2.state.delFromMass();
               },
@@ -1545,12 +1557,16 @@ export async function getModalGroupEdit(
                     if (resSG) {
                       getGroupMembers();
                     }
-                    else {
+                    else if (parModal) {
                       parModal.style.visibility='visible';
                     }
-                  })   
+                  }).catch(()=>{
+                    if (parModal) {
+                      parModal.style.visibility='visible';
+                    }
+                  });
                 }
-                else {
+                else if (parModal) {
                   parModal.style.visibility='visible';
                 }
               }
@@ -1933,7 +1949,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
             break;  
           }
         }
-        if ((params?.pwaTitle) && (!usePwaInstallButton.getState().visContacts) || (usePwaInstallButton.getState().groupId!==params.chatGroupsId)) {
+        if ((params?.pwaTitle) && ((!usePwaInstallButton.getState().visContacts) || (usePwaInstallButton.getState().groupId!==params.chatGroupsId))) {
           sendPwaPush(
             params.pwaTitle,
             params.pwaMsg,
@@ -2717,7 +2733,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
                     type: 'chatGroupMembersAdd',//`chatGroup${typeMAU}Add`,
                     params:{
                       chatGroupsId:item.id,
-                      usersIds:[currUser.id]                      
+                      usersIds:[currUser.id],
+                      sysname:item.login
                     } 
                   }).then((res)=>{
                     refLoading.current.handleHide();
@@ -2758,6 +2775,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
                     else {
                       refAlertPlus.current.handleShow(res?.err || tx('aside.requestFailed'));  
                     }
+                  }).catch(()=>{
+                    refLoading.current?.handleHide();
+                    refAlertPlus.current?.handleShow(tx('aside.requestFailed'));
                   });                                        
                 }
               }
@@ -2838,7 +2858,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
                               }
                               if (newRows.length>0) {
                                 refContactsViewAdd.current.setState((prevState)=>{
-                                  return {items:[...prevState.items,...response0]}
+                                  return {items:[...prevState.items,...newRows]}
                                 });
                               }  
                             }
@@ -3214,7 +3234,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
                               type: 'chatGroupMembersAdd',
                               params: {
                                 chatGroupsId: item.id,
-                                usersIds: [currUser.id]
+                                usersIds: [currUser.id],
+                                sysname: item.login
                               }
                             }).then((res) => {
                               refLoading.current.handleHide();

@@ -26,7 +26,7 @@ module.exports=async (photoId,authKey)=> {
                   Where p.id=$1
                   Group By p.chat_groups_id`
           });
-          if (resCheck[0].cnt>0) {            
+          if ((resCheck.length>0) && (resCheck[0].cnt>0)) {            
               const context = {
                 params:[photoId],
                 sql:`With pgn as (

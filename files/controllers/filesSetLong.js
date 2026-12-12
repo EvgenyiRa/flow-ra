@@ -13,17 +13,28 @@ async function post(req, res, next) {
       const writeStream = fs.createWriteStream(pathNormal);
       // При получении запроса, мы направляем поток данных в файл
       req.pipe(writeStream);
-      req.on('end', () => {
-        res.status(200).json({ result: 'ok' });
+      req.on('close', () => {
+        if (!req.complete) {
+          writeStream.destroy();
+        }
       });
       req.on('error', (err) => {
-          console.log('Error filesSetLong stream',err);
-          writeStream.destroy();
+        console.log('Error filesSetLong stream',err);
+        writeStream.destroy();
+        if (!res.headersSent) {
           res.status(400).end();
+        }
+      });
+      writeStream.on('finish', () => {
+        if (!res.headersSent) {
+          res.status(200).json({ result: 'ok' });
+        }
       });
       writeStream.on('error', (err) => {
         console.error('Error on writeStream:', err);
-        res.status(500).json({ error: 'Write stream error' });
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Write stream error' });
+        }
       });
       writeStream.on('close', () => {
         if (!writeStream.writableFinished) {

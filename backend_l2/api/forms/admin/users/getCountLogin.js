@@ -11,10 +11,17 @@ module.exports=async (type,login,user_id,authKey)=> {
       try {
         const user=await common.getUserRedis(authKey);
         if (typeof user!=='boolean') {
+          const userInfo=JSON.parse(user.json);
+          if (!common.getCheckRight('Admin',userInfo.rights)) {
+            return result;
+          }
+          if ((type==='edit') && ((!Number.isInteger(user_id)) || (user_id<=0))) {
+            return result;
+          }
           const data1 = {
             sql:`SELECT COUNT(1) ${database.getQuotes('COUNT')}
                    FROM REP_USERS
-                  WHERE login=:login
+                  WHERE lower(login)=lower(:login)
                     AND STATUS=4`,
             params:{login}          
           };

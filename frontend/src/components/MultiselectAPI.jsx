@@ -58,7 +58,8 @@ class MultiselectAPI extends React.Component {
   }
 
   handleSetCheckeds(value) {
-    const newOptions=[...this.state.options];
+    const newOptions=this.state.options.map((el)=>({...el}));
+    let nextChecked=value;
     if (!this.multiple) {
       newOptions.forEach((item, i) => {
           delete newOptions[i].selected;
@@ -68,24 +69,23 @@ class MultiselectAPI extends React.Component {
       });
     }
     else {
+      const vals=(Array.isArray(value))?[...value]:[],
+            valSet=new Set(vals);
+      nextChecked=vals;
       newOptions.forEach((item, i) => {
           delete newOptions[i].selected;
-          for (var j = 0; j < value.length; i++) {
-            if (value[j]===item.value) {
-              newOptions[i].selected=true;
-              value.splice(j, 1);
-              break;
-            }
+          if (valSet.has(item.value)) {
+            newOptions[i].selected=true;
           }
       });
     }
     this.setState({
       options:newOptions,
-      checkedOptions:value
+      checkedOptions:nextChecked
     });
     if ((!!this.props.obj.paramGroup) & (!!this.props.obj.setParamGroup)) {
       let newObj = { ...this.props.obj.paramGroup };
-      newObj[this.props.obj.parChealdID]=value;
+      newObj[this.props.obj.parChealdID]=nextChecked;
       this.props.obj.setParamGroup(newObj);
     }
   }

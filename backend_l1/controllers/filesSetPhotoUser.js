@@ -51,12 +51,13 @@ module.exports.post=async (req,res)=>{
       if (keyEx) {
         //сохраняем инфу в БД, получаем id фото
         const resSet=await api.chat.setPhotoUser(req.headers.token),
-              resSetInfo=(decode(resSet)).data;
-        if (typeof resSetInfo==='number') {
-          var userData=JSON.parse(await redis.client.get(keyUserRedis));      
+              resSetInfo=((Buffer.isBuffer(resSet)) || (resSet instanceof Uint8Array))?(decode(resSet)).data:null,
+              rawUser=await redis.client.get(keyUserRedis);
+        if ((typeof resSetInfo==='number') && (typeof rawUser==='string')) {
+          var userData=JSON.parse(rawUser);      
           req.on('error', (err) => {
             console.log(err);       
-          }) 
+          });
           const bb = busboy({ 
             headers: req.headers,
             limits: {
@@ -65,60 +66,53 @@ module.exports.post=async (req,res)=>{
             },
             defCharset:'utf8'
           });
-          const files=[];
-          let isErr=false;
-          const namesFiles={};
+          const files=[],
+                namesFiles=new Set();
+          let isErr=false,
+              photoDeleted=false;
           const targetUrl=`${configs.filesServer}/files/setlong`;
-          const fileDelOne=async (keyIn)=>{            
-            if (files[keyIn].name!=='mini') {
-              //в БД и там же будет удалено с ФС
-              var resDel=await api.chat.delPhotoUser(resSetInfo,req.headers.token),
-                  resDelInfo=(decode(resDel)).data;
+          const filesDel=async ()=>{
+            if (photoDeleted) {
+              return;
+            }
+            photoDeleted=true;
+            try {
+              //удаляем запись в БД и оба файла (полное и mini) на файловом сервере
+              const resDel=await api.chat.delPhotoUser(resSetInfo,req.headers.token),
+                    resDelInfo=((Buffer.isBuffer(resDel)) || (resDel instanceof Uint8Array))?(decode(resDel)).data:null;
               if (resDelInfo?.ok!==true) {
                 console.log('no del user photo '+resSetInfo);              
               }
-            }     
-          }
-          const filesDel=async ()=>{
-            //удаляем которые уже отправлены
-            for (const oneFile of files) {
-              fileDelOne(oneFile.k)    
+            } catch (err) {
+              console.error('filesSetPhotoUser filesDel err',err);
             }
-          }
+          };
           const awaitDetected=(keyIn)=>{
             return new Promise((resolve) => {
               const getTimeout=()=>{
                 setTimeout(()=>{
-                  const stateOne=filesState[keyIn].state;
+                  const stateOne=filesState[keyIn]?.state;
                   if ((stateOne===3) || (isErr)) {
                     resolve(true);  
                   }
                   else {
                     getTimeout();  
                   }
-                },250) 
+                },250);
               };
               getTimeout();
-            })                     
-          }
+            });
+          };
           const filesState={};//распознавание мим-типа работает асинхронно, 
           //поэтому к концу обработки файлов они могут быть еще не распознаны, поэтому ведем по ним состояния
           bb.on('file', (name, file, info) => {
-            //name=decodeURIComponent(name);
-            /*if (isErr) {
-              //приводит к неожиданным последствиям 
-              //file.destroy();  
-            }*/
-            if (namesFiles.hasOwnProperty(name))  {
+            if (namesFiles.has(name)) {
               console.log('Дубль имени файла');
               isErr=true;      
-              //приводит к неожиданным последствиям          
-              //file.destroy();                
             }
             else {
-              namesFiles[name]=true;  
+              namesFiles.add(name);
             }                                          
-            //const fileNameTrue=`/tmp/${req.params['path']}`;
             const fileKey=String(performance.now()).replace('.','')+randomBytes(lengthDopKey).toString('hex');
             filesState[fileKey]={state:1,isClose:false};//начало обработки
             const filePath=`userphoto/${userData.id}/${((name==='mini')?'mini/':'')+resSetInfo}`;
@@ -129,23 +123,16 @@ module.exports.post=async (req,res)=>{
                 'Path':filePath
               },
             }, (resFS) => {
-              resFS.on('data', (chunk) => {
-                //console.log(`Received response: ${chunk}`);
-              });
-          
-              resFS.on('end', () => {
-                //console.log('File sent successfully!');
-              });
+              if (resFS.statusCode!==200) {
+                isErr=true;
+              }
+              resFS.resume();
             });
           
             reqFS.on('error', (err) => {
+              isErr=true;
               console.error(err);
-              //приводит к неожиданным последствиям
-              //file.destroy();
-              //res.writeHead(404).end();
             });      
-            // Пайпим файл в HTTP запрос          
-            //file.pipe(reqFS);
             pipeline(
               file,
               reqFS,
@@ -156,14 +143,9 @@ module.exports.post=async (req,res)=>{
               }
             );                                          
             file.on('limit', () => {
-                // When Busboy finds a file that exceeds the limit, it will emit a 'limit' event,
-                // and pause the readable stream. We need to handle this event, and notify the client.
                 isErr=true;
                 reqFS.destroy();
-                console.error(`Превышен максимальнодопустимый размер файла ${MAX_FILE_SIZE_MB} МБ для ${req.params['path']}`);
-                //приводит к неожиданным последствиям 
-                //file.destroy();
-                //res.writeHead(404).end();
+                console.error(`Превышен максимально допустимый размер файла ${MAX_FILE_SIZE_MB} МБ (${name})`);
             });
             
             let totalSize = 0,  // Переменная для хранения общего размера данных
@@ -249,10 +231,20 @@ module.exports.post=async (req,res)=>{
           });
           bb.on('filesLimit', () => {
             console.error('File count limit exceeded');
-            if (!res.writableEnded) {
+            isErr=true;
+            filesDel();
+            if (!res.headersSent) {
               res.writeHead(404).end();
             }  
-          });    
+          });
+          bb.on('error', (err) => {
+            console.error('busboy filesSetPhotoUser error:', err);
+            isErr=true;
+            filesDel();
+            if (!res.headersSent) {
+              res.writeHead(404).end();
+            }
+          });
           bb.on('finish',async () => {
             if (!isErr) {
               //смотрим чтобы у всех файлов было закончено распознавание мим-типа                
@@ -262,15 +254,17 @@ module.exports.post=async (req,res)=>{
                   await awaitDetected(key);
                 }
               }
-              if (!isErr) { 
-                if (!res.writableEnded) {               
+              if ((!isErr) && (files.length>0)) { 
+                if (!res.headersSent) {               
                   res.writeHead(200).end(String(resSetInfo));
                 }
+                return;
               }
             }
-            /*else {
-              res.writeHead(404).end();  
-            }*/  
+            await filesDel();
+            if (!res.headersSent) {
+              res.writeHead(404).end();
+            }
           });
           req.pipe(bb);
         }  

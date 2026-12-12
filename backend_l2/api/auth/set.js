@@ -69,6 +69,33 @@ module.exports=async (login,pwd,visContacts,pwaEndpoint,langIn,ip,keySocket)=> {
             if (typeof user!=='boolean') {
                 const userObj=JSON.parse(user.json);
                 if (userObj.ip===ip) {
+                  //проверяем актуальный статус пользователя и его права в БД (блокировка/удаление/снятие прав)
+                  const rowsU=await query.find0({
+                    params:[userObj.id],
+                    sql:`SELECT fio, login, email, phone, status, hash
+                           FROM rep_users
+                          WHERE user_id=$1`
+                  });
+                  if ((rowsU.length===0) || (+rowsU[0].status!==4)) {
+                    await redis.client.del('usr_'+login);
+                    return result;
+                  }
+                  const rowsR=await query.find0({
+                    params:[userObj.id],
+                    sql:`SELECT ur.right_id "RIGHT_ID",
+                                r.name "RIGHT_NAME",
+                                r.sysname "RIGHT_SYSNAME"
+                           FROM rep_users_rights ur
+                           JOIN rep_rights r
+                             ON r.rights_id=ur.right_id
+                          WHERE ur.user_id=$1`
+                  });
+                  userObj.fio=rowsU[0].fio;
+                  userObj.login=rowsU[0].login;
+                  userObj.email=rowsU[0].email;
+                  userObj.phone=rowsU[0].phone;
+                  userObj.hash=rowsU[0].hash;
+                  userObj.rights=(rowsR.length>0)?rowsR:false;
                   if (lang!==null) {
                     userObj.lang=lang;
                   }

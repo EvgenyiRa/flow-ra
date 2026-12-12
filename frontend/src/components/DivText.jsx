@@ -30,7 +30,7 @@ class DivText extends React.Component {
       this.state = {
         value:'',
         header:(!!this.props.obj.header)?this.props.obj.header:'',
-        divStyle:(!!props.obj.divStyle)?!props.obj.divStyle:{}
+        divStyle:(!!props.obj.divStyle)?props.obj.divStyle:{}
       }
       if (!!this.props.obj.id) {
           this.id=this.props.obj.id

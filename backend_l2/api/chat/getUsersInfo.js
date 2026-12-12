@@ -7,12 +7,13 @@ module.exports=async (params,authKey)=> {
     /*console.log('params',params);
     console.log('authKey',authKey);*/
     var result={};
-    if ((typeof params==='object') && (typeof params['groupId']==='number') && (Array.isArray(params['allUsers'])) && (params['allUsers'].length>0) && (typeof authKey==='string')) {
+    if ((typeof params==='object') && (params!==null) && (typeof params['groupId']==='number')
+        && (Array.isArray(params['allUsers'])) && (params['allUsers'].length>0) && (params['allUsers'].length<=200)
+        && (typeof authKey==='string')) {
       try {
         var user=await common.getUserRedis(authKey);
         if (typeof user!=='boolean') {
           var userObj=JSON.parse(user.json);          
-          var lim=10;          
           var context = {
             params:[params.groupId,params['allUsers']],
             sql: `SELECT r.fio,
@@ -21,12 +22,15 @@ module.exports=async (params,authKey)=> {
                     join chat_groups_members gm
                       on g.id=gm.chat_groups_id
                      and gm.user_id=${userObj.id}
+                     and (g.type=1 or gm.status in (1,6))
                     join chat_groups_members gm2
                       on gm2.chat_groups_id=g.id
-                     and gm2.user_id=ANY($2::integer[])                                        
+                     and gm2.user_id=ANY($2::integer[])
+                     and (g.type=1 or gm2.status in (1,6))                                        
                     join REP_USERS R
                       on gm2.user_id=r.user_id
                    where g.id=$1
+                     and g.status=1
                    order by r.fio`     
           };
           //console.log('context.SQL',context.sql);

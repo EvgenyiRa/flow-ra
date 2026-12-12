@@ -35,18 +35,23 @@ module.exports.get=async (req,res)=>{
         const keyEx=await redis.client.exists('usr_'+key);        
         if (keyEx) {
           const msgInfoJSON=await api.chat.getMsgForMedia(msgId,key),
-                msgInfo=(decode(msgInfoJSON)).data;
-          if ((typeof msgInfo==='object') && (msgInfo.hasOwnProperty('chat_groups_id'))) {                
-            //const fileNameTrue=`/tmp/${params['path']}`;
+                msgInfo=((Buffer.isBuffer(msgInfoJSON)) || (msgInfoJSON instanceof Uint8Array))?(decode(msgInfoJSON)).data:null;
+          if ((typeof msgInfo==='object') && (msgInfo!==null) && (msgInfo.hasOwnProperty('chat_groups_id'))) {                
             //если 6 тип то чекаем ключ файла
             let keyFile;            
             if ((msgInfo.type===6) && (typeof kFile==='string')) {
-              const info=JSON.parse(msgInfo.txt);
-              for (const fileOne of info.files) {
-                if (fileOne.k===kFile) {
-                  keyFile=kFile;
-                  break;
-                }  
+              try {
+                const info=JSON.parse(msgInfo.txt);
+                if (Array.isArray(info?.files)) {
+                  for (const fileOne of info.files) {
+                    if (fileOne?.k===kFile) {
+                      keyFile=kFile;
+                      break;
+                    }  
+                  }
+                }
+              } catch (err) {
+                console.log('filesGet bad msg txt json',err?.message);
               }
             }
             else if (msgInfo.type!==6) {
@@ -135,6 +140,8 @@ module.exports.get=async (req,res)=>{
     isOk=false;      
   }
   if (!isOk) {
-    res.writeHead(404).end();
+    if (!res.headersSent) {
+      res.writeHead(404).end();
+    }
   }
 }

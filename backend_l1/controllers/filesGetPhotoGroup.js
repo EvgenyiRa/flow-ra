@@ -29,9 +29,9 @@ module.exports.get=async (req,res)=>{
         //проверяем пользователя
         const keyEx=await redis.client.exists('usr_'+key);        
         if (keyEx) {
-          //проверяем существование группы          
-          const checkGroupExists=await api.chat.getGroupExists(groupid,key),
-                checkGroupExistsInfo=(decode(checkGroupExists)).data;
+          //проверяем существование группы, доступ к ней и принадлежность фото группе
+          const checkGroupExists=await api.chat.getGroupExists(groupid,key,id),
+                checkGroupExistsInfo=((Buffer.isBuffer(checkGroupExists)) || (checkGroupExists instanceof Uint8Array))?(decode(checkGroupExists)).data:null;
           if (checkGroupExistsInfo?.ex!==true) {
             isOk=false;
           }
@@ -63,14 +63,18 @@ module.exports.get=async (req,res)=>{
                   );
                 }
                 else {
+                  resFS.resume();
                   res.writeHead(404).end();  
                 }  
-              }                  
+              }
+              else {
+                resFS.resume();
+              }
             });        
             reqFS.on('error', (err) => {
               console.log(err);              
-              if (res.statusCode!==200) {
-                if (!res.headersSent) res.writeHead(404).end();
+              if (!res.headersSent) {
+                res.writeHead(404).end();
               }
               else {
                 res.end();  
@@ -100,6 +104,8 @@ module.exports.get=async (req,res)=>{
     isOk=false;      
   }
   if (!isOk) {
-    res.writeHead(404).end();
+    if (!res.headersSent) {
+      res.writeHead(404).end();
+    }
   }
 }

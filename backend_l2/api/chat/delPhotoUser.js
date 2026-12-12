@@ -34,7 +34,8 @@ module.exports=async (photoId,authKey)=> {
                 headers: {
                   'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({path:filePath})
+                body: JSON.stringify({path:filePath}),
+                signal: AbortSignal.timeout(15000)
               }
             );
             const resFSDJSON = await resFSD.json();

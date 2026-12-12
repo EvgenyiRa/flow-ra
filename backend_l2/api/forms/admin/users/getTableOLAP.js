@@ -49,7 +49,6 @@ module.exports = async (dataIn,keyAuth) => {
         }
         const optionsXssPok = {
           whiteList: {
-            ...xss.whiteList,
             input: ['type', 'class', 'value']
           },
           onTagAttr: (tag, name, value) => {
@@ -60,7 +59,6 @@ module.exports = async (dataIn,keyAuth) => {
         };
         const optionsXssStr = {
           whiteList: {
-            ...xss.whiteList,
             input: ['type','value','class']
           },
           onTagAttr: (tag, name, value) => {
@@ -71,7 +69,6 @@ module.exports = async (dataIn,keyAuth) => {
         };
         const optionsXssVal = {
           whiteList: {
-            ...xss.whiteList,
             input: ['type', 'class', 'checked']
           },
           onTagAttr: (tag, name, value) => {
@@ -80,8 +77,10 @@ module.exports = async (dataIn,keyAuth) => {
             }
           }
         };
+        //экранирование HTML-спецсимволов в значениях из БД до склейки со служебными <input type="hidden">
+        const sqlEscHtml=(expr)=>`replace(replace(replace(replace(replace(${expr},'&','&amp;'),'<','&lt;'),'>','&gt;'),'"','&quot;'),'''','&#39;')`;
         const OlapObj={
-          sql_true: `SELECT U.FIO${db.getConcat()}
+          sql_true: `SELECT ${sqlEscHtml('U.FIO')}${db.getConcat()}
                             '<input type="hidden" value="'${db.getConcat()}CAST(U.USER_ID AS VARCHAR)${db.getConcat()}'" class="userId">
                              <input type="hidden" value="'${db.getConcat()}CAST(U.STATUS AS VARCHAR)${db.getConcat()}'" class="status">
                              <input type="hidden" value="'${db.getConcat()}coalesce(TO_CHAR(U.birthday,'YYYY-MM-DD'),'')${db.getConcat()}'" class="birthday">
@@ -89,9 +88,9 @@ module.exports = async (dataIn,keyAuth) => {
                             U.LOGIN,
                             U.EMAIL,
                             U.PHONE,
-                            R.NAME${db.getConcat()}
+                            ${sqlEscHtml('R.NAME')}${db.getConcat()}
                             '<input type="hidden" class="right_id" value="'${db.getConcat()}CAST(R.RIGHTS_ID AS VARCHAR)${db.getConcat()}'">`+
-                             `<input type="hidden" class="right_sysname" value="'${db.getConcat()}R.SYSNAME${db.getConcat()}'">' RIGHTS_NAME,
+                             `<input type="hidden" class="right_sysname" value="'${db.getConcat()}${sqlEscHtml('R.SYSNAME')}${db.getConcat()}'">' RIGHTS_NAME,
                             '<input type="checkbox" class="usr_right_value" checked>' VALUE
                     FROM REP_RIGHTS R
                     JOIN REP_USERS_RIGHTS UR
@@ -101,7 +100,7 @@ module.exports = async (dataIn,keyAuth) => {
                     ${sqlWhere}
                     UNION ALL
                     SELECT *
-                    FROM (SELECT U.FIO${db.getConcat()}
+                    FROM (SELECT ${sqlEscHtml('U.FIO')}${db.getConcat()}
                             '<input type="hidden" value="'${db.getConcat()}CAST(U.USER_ID AS VARCHAR)${db.getConcat()}'" class="userId">
                              <input type="hidden" value="'${db.getConcat()}CAST(U.STATUS AS VARCHAR)${db.getConcat()}'" class="status">
                              <input type="hidden" value="'${db.getConcat()}coalesce(TO_CHAR(U.birthday,'YYYY-MM-DD'),'')${db.getConcat()}'" class="birthday">
@@ -109,9 +108,9 @@ module.exports = async (dataIn,keyAuth) => {
                             U.LOGIN,
                             U.EMAIL,
                             U.PHONE,
-                            R.NAME${db.getConcat()}
+                            ${sqlEscHtml('R.NAME')}${db.getConcat()}
                             '<input type="hidden" class="right_id" value="'${db.getConcat()}CAST(R.RIGHTS_ID AS VARCHAR)${db.getConcat()}'">`+
-                             `<input type="hidden" class="right_sysname" value="'${db.getConcat()}R.SYSNAME${db.getConcat()}'">' RIGHTS_NAME,
+                             `<input type="hidden" class="right_sysname" value="'${db.getConcat()}${sqlEscHtml('R.SYSNAME')}${db.getConcat()}'">' RIGHTS_NAME,
                             '<input type="checkbox" class="usr_right_value">' VALUE
                     FROM REP_USERS U
                     LEFT JOIN REP_RIGHTS R
@@ -126,7 +125,7 @@ module.exports = async (dataIn,keyAuth) => {
                     WHERE T.RIGHTS_NAME!='<input type="hidden" value="">'`,
           tab_pok: [{"SYSNAME":"RIGHTS_NAME","NAME":"olap.colRight","XSS_OPTIONS":optionsXssPok}],
           tab_pol: [],
-          tab_str: [{"SYSNAME":"LOGIN","NAME":"olap.colLogin","XSS_OPTIONS":optionsXssStr},
+          tab_str: [{"SYSNAME":"LOGIN","NAME":"olap.colLogin"},
                       {"SYSNAME":"FIO","NAME":"olap.colFio","XSS_OPTIONS":optionsXssStr},
                       {"SYSNAME":"EMAIL","NAME":"Email"},
                       {"SYSNAME":"PHONE","NAME":"olap.colPhone"}

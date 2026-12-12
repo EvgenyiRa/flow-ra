@@ -15,15 +15,16 @@ module.exports=async (params,authKey)=> {
         const user=await common.getUserRedis(authKey);
         if (typeof user!=='boolean') {
           const userObj=JSON.parse(user.json);
+          const sysname=(typeof params.sysname==='string')?params.sysname.trim():'';
           var context = {
-            params:[params.usersIds,params.chatGroupsId],
+            params:[params.usersIds,params.chatGroupsId,sysname],
             sql:`WITH checkAdmin as (
                     /*могут в группы/каналы добавлять админы,
-                    или сам себя куда угодно,
+                    или сам себя (в приватную группу/канал - только по секретному sysname),
                     если сам себя в публичный канал, то сразу активен*/
                     Select g.id,
                            case when g.type=3 and g.is_public=true and array_length($1::int[], 1)=1 and ${userObj.id}=ANY($1::int[]) then 1
-                                when array_length($1::int[], 1)=1 and ${userObj.id}=ANY($1::int[]) then 3
+                                when array_length($1::int[], 1)=1 and ${userObj.id}=ANY($1::int[]) and (g.is_public=true or ($3::text!='' and lower(g.sysname)=lower($3::text))) then 3
                                 when ga.id is not null then 2
                                 else 0
                            end chat_groups_type,

@@ -670,6 +670,14 @@ export function VideoCallWindow() {
       };
       showNotice(tx(texts[params.action] || 'vc.ctl.other',{by}));
     });
+    //при обрыве WebSocket сервер немедленно выводит участника из звонка (callLeave) - сбрасываем локальный звонок и гудок
+    setCallbackWs('videoCallWsClosed',()=>{
+      const st=useStoreVideoCall.getState();
+      if (st.call!==null) {
+        st.clearCall();
+        showNotice(tx('vc.callEnded'));
+      }
+    });
     return ()=>{
       callNoticeFn=null;
       delCallbackWs('videoCallIncoming');
@@ -679,6 +687,7 @@ export function VideoCallWindow() {
       delCallbackWs('videoCallChat');
       delCallbackWs('videoCallJoinAnswer');
       delCallbackWs('videoCallControl');
+      delCallbackWs('videoCallWsClosed');
       clearTimeout(refNoticeTimer.current);
     }
   },[]);
@@ -745,7 +754,10 @@ export function VideoCallWindow() {
         new Promise(resolve=>setTimeout(resolve,3000))
       ]);
     }
-    useStoreVideoCall.getState().clearCall();
+    const curCall=useStoreVideoCall.getState().call;
+    if ((!callId) || (curCall?.callId===callId)) {
+      useStoreVideoCall.getState().clearCall();
+    }
   }
 
   //параметры компонента VideoChat (стабильны в течение звонка)

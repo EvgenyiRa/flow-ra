@@ -7,7 +7,7 @@ module.exports=async (params,authKey)=> {
     /*console.log('params',params);
     console.log('authKey',authKey);*/
     let result={err:'srv.unexpectedDb'};
-    if ((Array.isArray(params.usersIds)) && (params.usersIds.length>0) && (typeof authKey==='string')) {
+    if ((Array.isArray(params?.usersIds)) && (params.usersIds.length>0) && (params.usersIds.length<=100) && (typeof authKey==='string')) {
       try {
         const user=await common.getUserRedis(authKey);
         if (typeof user!=='boolean') {
@@ -30,8 +30,7 @@ module.exports=async (params,authKey)=> {
                       From chat_groups_members gm
                       Join chat_groups g
                         on g.id=gm.chat_groups_id
-                       /*and g.type in (2,3)*/
-                       and g.status=1
+                       and ((g.type=1 and g.status in (1,2)) or (g.type in (2,3) and g.status=1 and gm.status in (1,6)))
                      where gm.user_id=${userObj.id}
                   ),
                   contactsExist as (
@@ -55,9 +54,14 @@ module.exports=async (params,authKey)=> {
                       on sv.setting_id=s.id               
                      and sv.user_id=r.user_id                      
                     Left join contactsExist ce
-                      on ce.user_id=r.user_id                                                                                     
+                      on ce.user_id=r.user_id
+                    left join chat_users_block ub
+                      on ub.creator_id=r.user_id
+                     and ub.user_id=${userObj.id}                                                                                     
                    Where r.user_id=ANY($1::int[])
+                     and r.user_id!=${userObj.id}
                      and r.status=4
+                     and ub.user_id is null
                      and ((Coalesce(sv.val,s.defval)=1)
                            or ((Coalesce(sv.val,s.defval)=2) 
                                and (exists (Select 1
@@ -65,7 +69,8 @@ module.exports=async (params,authKey)=> {
                                               Join userG gm2 
                                                 on gm.chat_groups_id = gm2.chat_groups_id
                                                and gm2.chat_groups_type in (2,3)
-                                             where gm.user_id=r.user_id                                              
+                                             where gm.user_id=r.user_id
+                                               and gm.status in (1,6)                                              
                                            )
                                     )
                               )

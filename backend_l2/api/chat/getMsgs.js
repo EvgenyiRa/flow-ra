@@ -7,12 +7,19 @@ module.exports=async (params,authKey)=> {
     /*console.log('params',params);
     console.log('authKey',authKey);*/
     var result={rows:[],prev:0};
-    if ((typeof params==='object') && (typeof params['groupId']==='number') && (typeof authKey==='string')) {
+    if ((typeof params==='object') && (params!==null) && (typeof params['groupId']==='number') && (typeof authKey==='string')) {
+      const hasLastId=((params.hasOwnProperty('lastId')) && (typeof params.lastId==='number') && (Number.isFinite(params.lastId))),
+            hasTargetId=((params.hasOwnProperty('targetId')) && (hasLastId) && (typeof params.targetId==='number') && (Number.isFinite(params.targetId)));
+      if (((params.hasOwnProperty('lastId')) && (!hasLastId)) || ((params.hasOwnProperty('targetId')) && (!hasTargetId))) {
+        return result;
+      }
       try {
         var user=await common.getUserRedis(authKey);
         if (typeof user!=='boolean') {
           var userObj=JSON.parse(user.json);          
-          var lim=15;          
+          var lim=15,
+              maxTargetLim=5000,
+              effLim=(hasTargetId)?maxTargetLim:lim;          
           var context = {
             params:[params.groupId],
             sql:`SELECT *
@@ -61,30 +68,27 @@ module.exports=async (params,authKey)=> {
                             on s.msg_id=m.id
                            and s.user_id=${userObj.id}                                                                                   
                          where g.id=$1 and (m.type<>12 or ga.id is not null/*сообщения только админам*/)
-                          ${(params.hasOwnProperty('lastId'))?` and m.id<$2`:''}
-                          ${(params.hasOwnProperty('targetId'))?`and m.id>=$3`:''}
+                          ${(hasLastId)?` and m.id<$2`:''}
+                          ${(hasTargetId)?` and m.id>=$3`:''}
                          Order by m.id desc
-                        ${(!params.hasOwnProperty('targetId'))?
-                        `Limit ${lim+1}`
-                         :''
-                        }
+                         Limit ${effLim+1}
                         )
                 Order by id`     
           };
-          if (params.hasOwnProperty('lastId')) {
+          if (hasLastId) {
             context.params.push(params.lastId);
-            if (params.hasOwnProperty('targetId')) {
+            if (hasTargetId) {
               context.params.push(params.targetId);  
             }
           }
           //console.log('context.SQL',context.sql);
           //common.setParamsForSQL(params,context);
           var rowsDB=await query.find0(context);
-          if ((rowsDB.length>lim) && (!params.hasOwnProperty('targetId'))) {
+          if (rowsDB.length>effLim) {
             result.prev=1;
             rowsDB.shift();
           }
-          else if (params.hasOwnProperty('targetId')) {
+          else if (hasTargetId) {
             //явно смотрим наличие предыдущей строки
             context = {
               params:[params.groupId,params.targetId],

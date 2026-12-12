@@ -1,14 +1,19 @@
 'use strict';
-const redis=require('../services/redis.js');
+const crypto=require('crypto'),
+      redis=require('../services/redis.js');
+
+const releaseLockLua=`if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end`;
 
 module.exports=(params)=>new Promise(async (resolve,reject) => {  
   //механизм блокировки одновременного изменения ключей
   try {
-    if (typeof params!=='object') {
+    if ((typeof params!=='object') || (params===null)) {
       reject('No valid params');
+      return;
     }
     if (typeof params?.key!=='string') {
       reject('No valid key');
+      return;
     }
     if (typeof params.exIn!=='number') {
         params.exIn=90;
@@ -20,6 +25,7 @@ module.exports=(params)=>new Promise(async (resolve,reject) => {
         params.maxCountI=1000;
     }
     let tekCountI=0;
+    const lockToken=crypto.randomBytes(16).toString('hex');
     const setResult=async ()=>{
       var result=true;
       try {
@@ -46,19 +52,20 @@ module.exports=(params)=>new Promise(async (resolve,reject) => {
             }
             await redis.client.set(keyVal,String(result.n),{EX : (typeof params?.valEx==='number')?params.valEx:240});
           }
-          await redis.client.del(params.key);
         }        
       } catch (err) {
         console.log(err);
         result=false;        
+      } finally {
+        await redis.client.sendCommand(['EVAL',releaseLockLua,'1',params.key,lockToken]).catch(()=>{});
       }
       return result;
     }
-    let blockPr=await redis.client.sendCommand(['SET', params.key, 'v', 'NX','EX', String(params.exIn)]);
+    let blockPr=await redis.client.sendCommand(['SET', params.key, lockToken, 'NX','EX', String(params.exIn)]);
     const setBlockPrR=()=>{
       setTimeout(async () => {
         try {
-          blockPr=await redis.client.sendCommand(['SET', params.key, 'v', 'NX','EX', String(params.exIn)]);
+          blockPr=await redis.client.sendCommand(['SET', params.key, lockToken, 'NX','EX', String(params.exIn)]);
           if (blockPr==='OK') {
             //console.log(tekCountI);
             resolve(await setResult());
@@ -87,7 +94,7 @@ module.exports=(params)=>new Promise(async (resolve,reject) => {
       resolve(await setResult());
     }
   } catch (err) {
-    console.log(`Ошибка блокировки ключа ${params.key}`);
+    console.log(`Ошибка блокировки ключа ${params?.key}`);
     console.error(err);
     resolve(false);
   }
