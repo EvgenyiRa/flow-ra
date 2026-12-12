@@ -1,8 +1,9 @@
-const api=require('../services/webSocket.js').api,
+const {api,callL2}=require('../services/webSocket.js'),
       common = require('../services/common'),
       configs=require('../configs/configs'),
-      { encode, decode } = require('msgpackr'),
+      {encode}=require('msgpackr'),
       redis = require('../services/redis'),
+      formTimeout=45000,//оставляем время на ответ через nginx
       captchaLife=1200,//время жизни капчи, секунд (authGetCaptcha.js)
       captchaMaxErr=3,//неверных ответов на одну капчу - затем она удаляется (ответ - часто число от -20 до 42, перебирается за секунды)
       captchaMaxUse=3;//отправок формы (регистрация, восстановление доступа) по одной решённой капче
@@ -100,7 +101,22 @@ module.exports.post=async (req, res)=> {
         }).end(encode({data:{err:'srv.authUnavailable'}}));
       }
       delete params.funcName;
-      resApi=await api.forms.admin.users[funcName](params,'ip');
+      if (res.destroyed) {
+        return;
+      }
+      const controller=new AbortController();
+      const cancel=()=>controller.abort();
+      const timer=setTimeout(cancel,formTimeout);
+      res.once('close',cancel);
+      try {
+        resApi=await callL2(`forms.admin.users.${funcName}`,[params,'ip'],controller.signal);
+      } finally {
+        clearTimeout(timer);
+        res.off('close',cancel);
+      }
+      if (res.destroyed) {
+        return;
+      }
       if ((!Buffer.isBuffer(resApi)) && (!(resApi instanceof Uint8Array))) {
         return res.writeHead(200, {
           'Content-Type': 'application/octet-stream',

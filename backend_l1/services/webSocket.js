@@ -48,69 +48,78 @@ let socketSeq=0;
 const camStarters=new Map(),
       camStartRetry=5000;//повтор запуска камеры, если media недоступен, мс
 
-/*балансировка нагрузки: вибираем коннект для конкретного модуля с наименьшей нагрузкой*/
-const getConBalance=(wsfModuleNameIn,id)=>{
-    return new Promise((resolve) => {
-      if (socketsObj.hasOwnProperty(wsfModuleNameIn)) {
-        try {
-          let tekCon=socketsObj[wsfModuleNameIn];
-              keysTekCon=Object.keys(tekCon);
-          //console.log('keysTekCon',keysTekCon);
-          const runBalance=()=>{
-            if (keysTekCon.length===1) {
-                resolve({connect:tekCon[keysTekCon[0]],id:keysTekCon[0]});
-            }
-            else {
-              if (resolveBalanceObj.hasOwnProperty(id)) {
-                console.error('Error generate id for getConBalance - double');
-                resolve(false);
-                return;
-              }
-              resolveBalanceObj[id]={
-                resolve:resolve,
-                countAll:keysTekCon.length,
-                tekCount:0,
-                res:1000000000,
-                time:performance.now()
-              };
-              for (let key in tekCon) {
-                tekCon[key].send(`getQueueLength,${id}`);
-              }
-            }
-          }
+// У нескольких узлов одного модуля выбираем соединение с наименьшей очередью.
+const getConBalance=async (moduleName,id,waitForConnection)=>{
+  const connections=socketsObj[moduleName];
+  if (!connections) {
+    return false;
+  }
+  let keys=Object.keys(connections);
+  if (waitForConnection) {
+    for (let i=0;(keys.length===0) && (i<timeForRecover);i++) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      keys=Object.keys(connections);
+    }
+  }
+  if (keys.length===0) {
+    return false;
+  }
+  if (keys.length===1) {
+    return {connect:connections[keys[0]],id:keys[0]};
+  }
+  return new Promise((resolve)=>{
+    resolveBalanceObj[id]={
+      resolve,
+      countAll:keys.length,
+      tekCount:0,
+      res:Infinity,
+      time:performance.now()
+    };
+    for (const key of keys) {
+      connections[key].send(`getQueueLength,${id}`);
+    }
+  });
+};
 
-          if (keysTekCon.length>0) {
-              runBalance();
-          }
-          else {
-            //ждем пока появится приемлемый коннект
-            //здесь добавление в очередь (условно, аналог брокера сообщений)
-            let tekCount=0;
-            const timeout=1000,
-                  maxCount=timeForRecover;//3 часа на восстановление системы
-            let myIntQueue= setInterval(()=>{
-              tekCon={...socketsObj[wsfModuleNameIn]};
-              keysTekCon=Object.keys(tekCon);
-              if (keysTekCon.length>0) {
-                clearInterval(myIntQueue);
-                runBalance();
-              }
-              else {
-                ++tekCount;
-                if (tekCount>maxCount) {
-                  console.error(`Timeout for getConBalance ${wsfModuleNameIn}`);
-                  clearInterval(myIntQueue);
-                }
-              }
-            },timeout);
-          }
-        } catch (err) {
-          console.error(`Error getConBalance`,err);
-          resolve(false)
+// Отменяемые вызовы (формы входа) не ставим в очередь до переподключения l2.
+// Сигнал прерывает как выбор узла, так и ожидание ответа уже выбранного узла.
+const callL2=async (method,args,signal)=>{
+  const target=moduleByApiname[method];
+  if ((!target) || (signal?.aborted)) {
+    return false;
+  }
+  const id=performance.now()+randomBytes(lengthDopKey).toString('hex');
+  if ((resolveObj[id]) || (resolveBalanceObj[id])) {
+    console.error('Error generate id for resolve method - double');
+    return false;
+  }
+  const cancel=()=>{
+    resolveBalanceObj[id]?.resolve(false);
+    resolveObj[id]?.resolve(false);
+  };
+  signal?.addEventListener('abort',cancel,{once:true});
+  try {
+    const res=await getConBalance(target.moduleName,id,!signal);
+    if ((signal?.aborted) || (res?.connect?.readyState!==WebSocket.OPEN)) {
+      return false;
+    }
+    return await new Promise((resolve)=>{
+      resolveObj[id]={resolve,time:performance.now()};
+      res.connect.send(`method,${target.nameMethod},${id},${JSON.stringify(args)}`,(err)=>{
+        if (err) {
+          resolve(false);
         }
-      }
-    })
-}
+      });
+    });
+  } catch (err) {
+    console.error(`Error run method ${method}`,err);
+    return false;
+  } finally {
+    signal?.removeEventListener('abort',cancel);
+    delete resolveBalanceObj[id];
+    delete resolveObj[id];
+  }
+};
 
 function packMessageMP(header, binaryData) {
   // 1. Сериализуем заголовок
@@ -911,33 +920,7 @@ wss.on('connection', async (wsf, request, socket)=> {
           let i=0;
           const setApiTree=(apiIn,i)=>{
               if (i===(path.length-1)) {
-                  apiIn[path[i]] = (...args) => new Promise((resolve2) => {
-                    try {
-                      const id=performance.now()+randomBytes(lengthDopKey).toString('hex');
-                      getConBalance(moduleByApiname[method].moduleName,id).then((res)=>{
-                        //console.log('connect id',res.id);
-                        //getConBalance при ошибке отдаёт false - без проверки исключение здесь (необработанный отказ) завершало процесс main
-                        if ((!!res) && (!!res.connect)) {
-                          if (resolveObj.hasOwnProperty(id)) {
-                            console.error('Error generate id for resolve method - double');
-                            resolve2(false);
-                          }
-                          else {
-                            resolveObj[id]={
-                              resolve:resolve2,
-                              time:performance.now()
-                            };
-                            res.connect.send(`method,${moduleByApiname[method].nameMethod},${id},${JSON.stringify(args)}`);
-                          }
-                        }
-                        else {
-                          resolve2(false);
-                        }
-                      });
-                    } catch (err) {
-                      console.error(`Error run method ${method}`,err);
-                    }
-                  });
+                  apiIn[path[i]]=(...args)=>callL2(method,args);
                   apiStr[method]=apiIn[path[i]];
                   if (apiStrKeys[wsfModuleName].indexOf(method)<0)
                     apiStrKeys[wsfModuleName].push(method);
@@ -3940,5 +3923,6 @@ module.exports={
   server:wss,
   keysSockets,
   api,
+  callL2,
   relayApi
 };

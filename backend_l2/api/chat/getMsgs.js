@@ -106,6 +106,8 @@ module.exports=async (params,authKey)=> {
         }
       } catch (err) {
         console.log('err chat.getMsgs',err);
+        // Ошибка запроса не означает, что пользователь дошёл до начала истории.
+        result.err=true;
       }
     }
     return result;

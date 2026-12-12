@@ -112,7 +112,8 @@ find_node_bin() {
 ensure_http_bridge() {
   local upstream="$1"
   local uid state_file lock_file node_bin bridge_script
-  local desired_hash old_pid old_port old_hash bridge_url
+  local desired_hash old_pid old_port old_hash old_start bridge_url
+  local -a bridge_args
 
   uid="$(id -u)"
   state_file="/tmp/${cmd_name}-http-bridge-${uid}.state"
@@ -132,15 +133,16 @@ ensure_http_bridge() {
   {
     flock -x 9
     if [[ -r "$state_file" ]]; then
-      IFS=$'\t' read -r old_pid old_port old_hash < "$state_file" || true
-      if [[ -n "${old_pid:-}" && -n "${old_port:-}" && "${old_hash:-}" == "$desired_hash" ]] \
-         && kill -0 "$old_pid" 2>/dev/null \
+      IFS=$'\t' read -r old_pid old_port old_hash old_start < "$state_file" || true
+      # Поле 22 в /proc/PID/stat — время запуска. Имя процесса в скобках может содержать пробелы.
+      if [[ "$old_pid" =~ ^[1-9][0-9]*$ && "$old_port" =~ ^[1-9][0-9]{0,4}$ && "$old_start" =~ ^[0-9]+$ ]] \
+         && [[ "$old_hash" == "$desired_hash" && -O "/proc/$old_pid" ]] \
+         && mapfile -d '' -t bridge_args 2>/dev/null < "/proc/$old_pid/cmdline" \
+         && [[ "${bridge_args[1]:-}" == "$bridge_script" && "${bridge_args[2]:-}" == --serve ]] \
+         && [[ "$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$old_pid/stat" 2>/dev/null)" == "$old_start" ]] \
          && (exec 3<>"/dev/tcp/127.0.0.1/$old_port") 2>/dev/null; then
         printf 'http://127.0.0.1:%s\n' "$old_port"
         return 0
-      fi
-      if [[ -n "${old_pid:-}" ]] && kill -0 "$old_pid" 2>/dev/null; then
-        kill "$old_pid" 2>/dev/null || true
       fi
     fi
 

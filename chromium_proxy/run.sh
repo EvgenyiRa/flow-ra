@@ -52,24 +52,59 @@ fi
 mkdir -p "$PROFILE" || { echo "нет доступа к $PROFILE" >&2; exit 1; }
 
 is_profile_running() {
-    ps -u "$UID_NUM" -o args= | awk -v needle="--user-data-dir=$PROFILE" '
-    {
-        pos = index($0, needle)
-        if (pos > 0) {
-        nextch = substr($0, pos + length(needle), 1)
-        if (nextch == "" || nextch == " " || nextch == "\t") { found = 1 }
-        }
-    }
-    END { exit(found ? 0 : 1) }
-    '
+    local proc arg
+    local -a args
+    # Сравниваем отдельные аргументы Chromium, включая пути с пробелами.
+    for proc in /proc/[0-9]*; do
+        [[ -O "$proc" ]] || continue
+        mapfile -d '' -t args 2>/dev/null < "$proc/cmdline" || continue
+        (( ${#args[@]} )) || continue
+        case "${args[0]##*/}" in
+            chromium|chromium-browser|chrome) ;;
+            *) continue ;;
+        esac
+        for arg in "${args[@]}"; do
+            if [[ "$arg" == "--user-data-dir=$PROFILE" ]]; then
+                return 0
+            fi
+        done
+    done
+    return 1
 }
 
-# Снять lock и добавить поддержку русского языка в профиль, если браузер с ним не запущен
-if ! is_profile_running; then
-    rm -f "$PROFILE/SingletonLock" "$PROFILE/SingletonSocket" "$PROFILE/SingletonCookie"
+BRIDGE_STATE="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.state"
+BRIDGE_LOCK="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.lock"
+BRIDGE_LOG="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.log"
+PROXY_HASH="$(printf '%s' "$SOCKS_PROXY" | sha256sum | awk '{print $1}')"
+BRIDGE_PID=""
+BRIDGE_PORT=""
+BRIDGE_START=""
 
-    mkdir -p "$PROFILE/Default"
-    python3 -c '
+reuse_bridge() {
+    local pid port hash start
+    local -a args
+    [[ -r "$BRIDGE_STATE" ]] || return 1
+    IFS=$'\t' read -r pid port hash start < "$BRIDGE_STATE" || return 1
+    [[ "$pid" =~ ^[1-9][0-9]*$ && "$port" =~ ^[1-9][0-9]{0,4}$ && "$start" =~ ^[0-9]+$ ]] || return 1
+    [[ "$hash" == "$PROXY_HASH" && -O "/proc/$pid" ]] || return 1
+    mapfile -d '' -t args 2>/dev/null < "/proc/$pid/cmdline" || return 1
+    [[ "${args[1]:-}" == -c && "${args[3]:-}" == flow-ra-chromium-bridge ]] || return 1
+    # Поле 22 — время запуска процесса, после удаления PID и имени это поле 20.
+    [[ "$(awk '{sub(/^.*\) /, ""); print $20}' "/proc/$pid/stat" 2>/dev/null)" == "$start" ]] || return 1
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || return 1
+    BRIDGE_PID="$pid"
+    BRIDGE_PORT="$port"
+    BRIDGE_START="$start"
+}
+
+{
+    flock -x 9
+    # Меняем настройки и удаляем старые блокировки только у закрытого профиля.
+    if ! is_profile_running; then
+        rm -f "$PROFILE/SingletonLock" "$PROFILE/SingletonSocket" "$PROFILE/SingletonCookie"
+
+        mkdir -p "$PROFILE/Default"
+        python3 -c '
 import json, os, sys
 pref_path = sys.argv[1]
 prefs = {}
@@ -99,32 +134,11 @@ with open(tmp, "w", encoding="utf-8") as f:
     json.dump(prefs, f, ensure_ascii=False, separators=(",", ":"))
 os.replace(tmp, pref_path)
 ' "$PROFILE/Default/Preferences"
-fi
-
-BRIDGE_STATE="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.state"
-BRIDGE_LOCK="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.lock"
-BRIDGE_LOG="$RUNTIME_DIR/chromium-mas-bridge-${UID_NUM}.log"
-PROXY_HASH="$(printf '%s' "$SOCKS_PROXY" | sha256sum | awk '{print $1}')"
-BRIDGE_PID=""
-BRIDGE_PORT=""
-
-{
-    flock -x 9
-    if [ -r "$BRIDGE_STATE" ]; then
-    IFS=$'\t' read -r old_pid old_port old_hash < "$BRIDGE_STATE" || true
-    if [ -n "${old_pid:-}" ] && [ -n "${old_port:-}" ] && [ "${old_hash:-}" = "$PROXY_HASH" ] \
-        && kill -0 "$old_pid" 2>/dev/null \
-        && (exec 3<>"/dev/tcp/127.0.0.1/$old_port") 2>/dev/null; then
-        BRIDGE_PID="$old_pid"
-        BRIDGE_PORT="$old_port"
-    elif [ -n "${old_pid:-}" ] && kill -0 "$old_pid" 2>/dev/null; then
-        kill "$old_pid" 2>/dev/null || true
-    fi
     fi
 
-    if [ -z "$BRIDGE_PORT" ]; then
-    read -r BRIDGE_PID BRIDGE_PORT < <(
-        SOCKS_PROXY="$SOCKS_PROXY" BRIDGE_LOG="$BRIDGE_LOG" python3 -c '
+    if ! reuse_bridge; then
+        read -r BRIDGE_PID BRIDGE_PORT BRIDGE_START < <(
+            SOCKS_PROXY="$SOCKS_PROXY" BRIDGE_LOG="$BRIDGE_LOG" BRIDGE_STATE="$BRIDGE_STATE" PROXY_HASH="$PROXY_HASH" python3 -c '
 import asyncio, os, socket, struct, sys, urllib.parse
 
 u = urllib.parse.urlsplit(os.environ["SOCKS_PROXY"])
@@ -256,10 +270,26 @@ async def handle_client(cr: asyncio.StreamReader, cw: asyncio.StreamWriter):
 async def serve(w_fd: int):
     srv = await asyncio.start_server(handle_client, "127.0.0.1", 0)
     port = srv.sockets[0].getsockname()[1]
-    os.write(w_fd, f"{os.getpid()} {port}\n".encode("ascii"))
+    with open("/proc/self/stat") as stat:
+        start = stat.read().rsplit(") ", 1)[1].split()[19]
+    state = os.environ["BRIDGE_STATE"]
+    record = "{}\t{}\t{}\t{}\n".format(os.getpid(), port, os.environ["PROXY_HASH"], start)
+    tmp = f"{state}.{os.getpid()}.tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        out.write(record)
+    os.replace(tmp, state)
+    os.write(w_fd, f"{os.getpid()} {port} {start}\n".encode("ascii"))
     os.close(w_fd)
+    # Мост завершает себя сам, когда его запись заменена или удалена.
     async with srv:
-        await srv.serve_forever()
+        while True:
+            await asyncio.sleep(1)
+            try:
+                with open(state) as current:
+                    if current.read() != record:
+                        return
+            except FileNotFoundError:
+                return
 
 r_fd, w_fd = os.pipe()
 pid = os.fork()
@@ -292,22 +322,24 @@ else:
         sys.stderr.write("Не удалось запустить локальный HTTP->SOCKS5 мост\n")
         sys.exit(1)
     sys.stdout.write(data.decode("ascii"))
-'
-    )
-    if [ -z "${BRIDGE_PID:-}" ] || [ -z "${BRIDGE_PORT:-}" ]; then
-        echo "Не удалось получить порт локального моста" >&2
-        exit 1
-    fi
-    printf '%s\t%s\t%s\n' "$BRIDGE_PID" "$BRIDGE_PORT" "$PROXY_HASH" > "$BRIDGE_STATE"
-    chmod 600 "$BRIDGE_STATE"
+' flow-ra-chromium-bridge
+        )
+        if [[ -z "$BRIDGE_PID" || -z "$BRIDGE_PORT" || -z "$BRIDGE_START" ]]; then
+            echo "Не удалось получить порт локального моста" >&2
+            exit 1
+        fi
     fi
 } 9>"$BRIDGE_LOCK"
 
 cleanup() {
-    if [ -n "${BRIDGE_PID:-}" ] && ! is_profile_running; then
-    kill "$BRIDGE_PID" 2>/dev/null || true
-    rm -f "$BRIDGE_STATE"
-    fi
+    local record
+    printf -v record '%s\t%s\t%s\t%s' "$BRIDGE_PID" "$BRIDGE_PORT" "$PROXY_HASH" "$BRIDGE_START"
+    {
+        flock -x 9
+        if [[ -r "$BRIDGE_STATE" && "$(<"$BRIDGE_STATE")" == "$record" ]] && ! is_profile_running; then
+            rm -f -- "$BRIDGE_STATE"
+        fi
+    } 9>"$BRIDGE_LOCK"
 }
 trap cleanup EXIT
 

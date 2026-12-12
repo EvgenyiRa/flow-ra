@@ -132,6 +132,28 @@ function pipePair(a,b){
   b.pipe(a);
 }
 
+// Файл принадлежит конкретному запуску. При замене моста старый процесс
+// завершается сам, поэтому даже повторное использование PID безопасно.
+function publishBridge(port){
+  const file=process.env.BRIDGE_STATE_FILE;
+  if(!file){ return; }
+  const stat=fs.readFileSync('/proc/self/stat','utf8');
+  const start=stat.slice(stat.lastIndexOf(') ')+2).split(' ')[19];
+  const hash=crypto.createHash('sha256').update(process.env.UPSTREAM_SOCKS_URL).digest('hex');
+  const record=`${process.pid}\t${port}\t${hash}\t${start}\n`;
+  const tmp=`${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp,record,{mode:0o600,flag:'wx'});
+  fs.renameSync(tmp,file);
+  fs.watchFile(file,{interval:1000,persistent:false},()=>{
+    try{
+      if(fs.readFileSync(file,'utf8')===record){ return; }
+    }catch(err){
+      if(err.code!=='ENOENT'){ throw err; }
+    }
+    process.exit(0);
+  });
+}
+
 function serveBridge(upstream){
   const srv=http.createServer((req,res)=>{
     let target;
@@ -190,6 +212,7 @@ function serveBridge(upstream){
   srv.listen(0,'127.0.0.1',()=>{
     const addr=srv.address();
     if(typeof process.send==='function'){
+      publishBridge(addr.port);
       process.send({pid:process.pid,port:addr.port});
     }
   });
@@ -197,13 +220,11 @@ function serveBridge(upstream){
 
 function startDaemon(){
   const rawUrl=process.env.UPSTREAM_SOCKS_URL||'';
-  const stateFile=process.env.BRIDGE_STATE_FILE||'';
   if(!rawUrl){
     process.stderr.write('UPSTREAM_SOCKS_URL is required\n');
     process.exit(1);
   }
   parseSocksUrl(rawUrl);
-  const hash=crypto.createHash('sha256').update(rawUrl).digest('hex');
 
   const child=spawn(process.execPath,[__filename,'--serve'],{
     detached:true,
@@ -219,11 +240,6 @@ function startDaemon(){
 
   child.once('message',(msg)=>{
     clearTimeout(timer);
-    if(stateFile){
-      const tmp=`${stateFile}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp,`${msg.pid}\t${msg.port}\t${hash}\n`,{mode:0o600});
-      fs.renameSync(tmp,stateFile);
-    }
     child.disconnect();
     child.unref();
     process.stdout.write(`http://127.0.0.1:${msg.port}\n`);

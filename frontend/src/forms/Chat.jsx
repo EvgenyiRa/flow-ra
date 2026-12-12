@@ -139,6 +139,7 @@ function Chat(props) {
         refWinModalArr=useRef(),
         refConfirmPlus=useRef(),
         refTabMsgs=useRef(),
+        refPrevMsgsTable=useRef(null),
         refChatArea=useRef(),
         refRecBlock=useRef(),
         refTextGroup=useRef(),
@@ -388,75 +389,52 @@ function Chat(props) {
   
   //isGoToTarget - переход к сообщению из поиска: прокрутка afterLoadRows сразу к targetId (картинки
   //подгруженных сообщений не ждём) и ответ - после неё, иначе она перебила бы прокрутку к найденному сообщению
-  var getPrevMsgs=(targetId,isGoToTarget)=>{
-    return new Promise((resolve, reject) => {
+  const getPrevMsgs=async (targetId,isGoToTarget)=>{
+    const table=refTabMsgs.current;
+    if ((!table) || (refPrevMsgsTable.current===table)) {
+      return false;
+    }
+    // Сервер выбирает id < lastId. Оставляем кнопку подгрузки до успешного ответа.
+    const [marker,first]=table.state.rows;
+    if ((marker?.id!==-1) || (!first)) {
+      return false;
+    }
+    const params={groupId:table.props.obj.paramGroup.groupId,lastId:first.id};
+    if (typeof targetId==='number') {
+      params.targetId=targetId;
+    }
+    refPrevMsgsTable.current=table;
+    try {
+      let res;
+      refLoading.current.handleShow();
       try {
-        const table=refTabMsgs.current;
-        if ((table) && (!table.state.isLoadPrevMsgs) && (table.state.rows[0]?.id===-1)) {
-          refTabMsgs.current.state.isLoadPrevMsgs=true;
-          refTabMsgs.current.state.rows.shift();
-          refLoading.current.handleShow();
-          var params={
-            groupId:table.props.obj.paramGroup.groupId,
-            lastId:refTabMsgs.current.state.rows[1].id
-          }
-          if (typeof targetId==='number') {
-            params.targetId=targetId;  
-          }
-          api.chat.getMsgs(params).then(async(res)=>{
-            let loadingHidden=false;
-            const hideLoading=()=>{
-              if (!loadingHidden) {
-                loadingHidden=true;
-                if (refMounted.current) {
-                  refLoading.current?.handleHide();
-                }
-              }
-            };
-            try {
-              hideLoading();
-              if (refTabMsgs.current!==table) {
-                resolve(false);
-                return;
-              }
-              if ((typeof res==='object') && (Array.isArray(res['rows']))) {
-                const resBSR=await table.props.obj.beforeSetRes(res,table);
-                if (refTabMsgs.current!==table) {
-                  resolve(false);
-                  return;
-                }
-                resBSR.push(...refTabMsgs.current.state.rows);                
-                refTabMsgs.current.setState(
-                  {rows:resBSR},
-                  ()=>{
-                    if ((isGoToTarget===true) && (typeof targetId==='number')) {
-                      refTabMsgs.current.props.obj.afterLoadRows(undefined,undefined,targetId,(resAL)=>resolve(resAL!==false));
-                    }
-                    else {
-                      refTabMsgs.current.props.obj.afterLoadRows(undefined,undefined,params.lastId);
-                      resolve(true);
-                    }
-                  }
-                ); 
-              }
-              else {
-                delete refTabMsgs.current.state.isLoadPrevMsgs;
-                resolve(false);
-              }
-            } catch (e) {
-              hideLoading();
-              reject(e)
-            }
-          })
-        }
-        else {
-          resolve(false);
-        }
-      } catch (e) {
-        reject(e)
+        res=await api.chat.getMsgs(params);
+      } finally {
+        refLoading.current?.handleHide();
       }
-    });
-  }
+      if ((refTabMsgs.current!==table) || (res?.err) || (!Array.isArray(res?.rows))) {
+        return false;
+      }
+      const older=await table.props.obj.beforeSetRes(res,table);
+      if ((refTabMsgs.current!==table) || (table.state.rows[0]!==marker)) {
+        return false;
+      }
+      const anchor=((isGoToTarget) && (params.targetId!==undefined))?targetId:first.id;
+      return await new Promise(resolve=>{
+        // Сохраняем сообщения, пришедшие по WebSocket во время загрузки.
+        table.setState(prev=>({rows:older.concat(prev.rows.slice(1))}),()=>{
+          table.props.obj.afterLoadRows(undefined,undefined,anchor,resolve);
+        });
+      });
+    } catch (err) {
+      console.error('Ошибка подгрузки истории чата:',err);
+      return false;
+    } finally {
+      if (refPrevMsgsTable.current===table) {
+        refPrevMsgsTable.current=null;
+      }
+    }
+  };
   //переход к сообщению из поиска (showChatMsg), когда в таблице сообщения нужного чата
   var goToTargetMsg=async ()=>{
     const target=targetMsgGlob;
@@ -488,7 +466,7 @@ function Chat(props) {
         console.error('Ошибка перехода к сообщению из поиска:',err);
       }
     }
-    if (!refMounted.current) {
+    if ((!refMounted.current) || (refTabMsgs.current?.props.obj.paramGroup?.groupId!==target.groupId)) {
       return;
     }
     if (rowS===null) {
@@ -2151,6 +2129,7 @@ function Chat(props) {
     },*/
     afterLoadRows:(thisT,res,lastId,resolveIn)=>{
       //чат, сообщения которого загружены (запоминаем сразу: к концу ожидания картинок мог открыться другой)
+      const loadedTable=thisT??refTabMsgs.current;
       const loadedGroupId=thisT?.props?.obj?.paramGroup?.groupId;
       //помечаем сообщения как полученные
       if (typeof thisT?.props?.obj?.paramGroup?.groupId==='number')
@@ -2164,7 +2143,7 @@ function Chat(props) {
       }
       if (typeof refChatArea?.current?.style==='object')
         refChatArea.current.style.height = '0';
-      let countLoadImg=0,imgs=[],thisCountTO=0; 
+      let imgs=[],thisCountTO=0;
       const maxCountTO=210;
       const table = document.getElementById('chatMessages');      
       //может быть вызвано из 3 мест: 
@@ -2173,7 +2152,7 @@ function Chat(props) {
       // 3) при подгрузке предыдущих сообщений
       //получаем все рисунки таблицы, ждем пока загрузятся
       if (thisT!==undefined) {
-        imgs=table.querySelectorAll(`tbody td div.imgBlock img,tbody td div.yandexMapRoot img`);
+        imgs=Array.from(table.querySelectorAll(`tbody td div.imgBlock img,tbody td div.yandexMapRoot img`));
       }
       else if  (lastId!==undefined) {
         var msgAll=table.querySelectorAll(`tbody td .chat-message[data-msgid]`);
@@ -2192,11 +2171,6 @@ function Chat(props) {
             imgs.push(oneEl);
         }    
       }  
-      for (const img of imgs) {
-        img.onload = () => ++countLoadImg;
-        img.onerror = ()=>++countLoadImg;  
-      }
-      
       var markVisibleMessagesTimeOut=()=>{
         setTimeout(() => {
             markVisibleMessages();
@@ -2227,44 +2201,37 @@ function Chat(props) {
       }
       
       var runActions=()=>{
-        if ((!refMounted.current) || (!refChatArea.current) || (!refTabMsgs.current) || ((thisT) && (thisT!==refTabMsgs.current))) {
+        if ((!refMounted.current) || (!loadedTable) || (loadedTable!==refTabMsgs.current)) {
           //ушли из чата, пока грузились картинки - прокручивать уже нечего
           if (resolveIn!==undefined) {
             resolveIn(false);
           }
           return;
         }
-        refChatArea.current.style.height = `${refChatArea.current.scrollHeight}px`;
-        if (refTabMsgs.current.state?.isLoadPrevMsgs!==true) {
-          if ((thisT!==undefined) || ((resolveIn===undefined) && (checkLastMsgBottom())))
-            setEndChat();  
-          if (thisT!==undefined)  
-            markVisibleMessagesTimeOut();
-          if (thisT!==undefined) {
-            //сообщения чата загружены и прокручены в конец - теперь можно переходить к сообщению из поиска
-            refLoadedGroupId.current=loadedGroupId;
-            setTimeout(()=>refGoToTargetMsg.current?.(),0);
-          }
-          if (resolveIn!==undefined) {
-            resolveIn(true); 
-          }
+        if (refChatArea.current) {
+          refChatArea.current.style.height=`${refChatArea.current.scrollHeight}px`;
         }
-        else {
+        if (lastId!==undefined) {
           scrollToMessage(lastId);
-          if (thisT!==undefined)  
-            markVisibleMessagesTimeOut();
-          delete refTabMsgs.current.state.isLoadPrevMsgs;
-          if (resolveIn!==undefined) {
-            resolveIn(true); 
-          }              
         }
+        else if (thisT!==undefined) {
+          setEndChat();
+          refLoadedGroupId.current=loadedGroupId;
+          markVisibleMessagesTimeOut();
+          setTimeout(()=>refGoToTargetMsg.current?.(),0);
+        }
+        else if ((refPrevMsgsTable.current!==loadedTable) && (checkLastMsgBottom())) {
+          setEndChat();
+        }
+        resolveIn?.(true);
       }
 
       // обновляем высоту
       var setEndChatTO=()=>{
         ++thisCountTO;
         setTimeout(() => {
-          if ((countLoadImg===imgs.length) || (thisCountTO>maxCountTO) || (!refMounted.current)) {
+          // Новые сообщения и подгрузка истории могут ждать одни и те же картинки.
+          if ((!refMounted.current) || (loadedTable!==refTabMsgs.current) || (thisCountTO>maxCountTO) || (imgs.every(img=>img.complete))) {
             runActions();
           }
           else {
