@@ -2674,7 +2674,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                         edit:0,
                         type:8,                       
                         msgId:resSendObj.msgGM.msgId,
-                        autorId:resSendObj.usrNew.id,
+                        autorId:auth.id,
                         msgDate,
                         contact:{                        
                           id:resSendObj.usrNew.id,
@@ -3357,6 +3357,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     uid=+p?.userId,
                     exceptKey=((typeof p?.exceptKey==='string') && (p.exceptKey.length>0))?p.exceptKey:null;
               if ((Number.isInteger(uid)) && (uid>0)) {
+                const revoked=(Array.isArray(p.keys))?new Set(p.keys):null;
                 const keys=new Set(socketKeyByUserId[uid] || []);
                 for (const s of socketsBySid.values()) {
                   if ((s._uid===uid) && (typeof s._keySocket==='string')) {
@@ -3372,6 +3373,9 @@ const onWsConnection=async (wsf, request, socket)=> {
                         }
                       }
                     }
+                    continue;
+                  }
+                  if ((revoked) && (!revoked.has(key))) {
                     continue;
                   }
                   for (const s of [...socketsOfKey(key)]) {
@@ -3397,7 +3401,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                 wsf.typeWs='esp32';
               }
               //второй шаг входа (двухфакторная аутентификация): код из email + token, выданный при проверке пароля
-              const isCode2fa=(type==='auth') && (typeof dataP==='object') && (dataP!==null) && (dataP.hasOwnProperty('code2fa'));
+              const isCode2fa=(type==='auth') && (typeof dataP==='object') && (dataP!==null) && (Object.hasOwn(dataP,'code2fa'));
+              const isRestore=(type==='auth') && (!isCode2fa) && (dataP?.pwd===true);
               const setAuth=async ()=>{
                 const result={
                           auth:auth.res
@@ -3407,7 +3412,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     auth.id=auth.user.id;
                     result.message='Welcome';
 
-                    if (dataP.pwd===true) {
+                    if (isRestore) {
                       //переопределяем доступ к сокету по ключу на существующий
                       //(тот же ключ может быть и у других открытых вкладок - они остаются в socketsByKey)
                       if (keysSockets[request.keySocket]===wsf) {
@@ -3472,7 +3477,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     }
                   }               
                   result.key=request.keySocket;
-                  if ((!!ipInfo) && (dataP.pwd!==true)) {
+                  if ((!!ipInfo) && (!isRestore)) {
                     redis.client.del('ipinfo_'+ip);
                   }
                 }
@@ -3498,12 +3503,12 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
                 else {
                   //пароль в журнал не пишем (опечатка в нём - почти верный пароль, а журналы читают не только владельцы)
-                  const text='ip-'+ip+'; login-'+((dataP.pwd===true)?'(восстановление сессии)':String(dataP.login).substring(0,100));
+                  const text='ip-'+ip+'; login-'+((isRestore)?'(восстановление сессии)':String(dataP.login).substring(0,100));
                   if ((authServiceErr) || (auth.authMessage===authUnavailableTxt)) {
                     //l2 не ответил на вход - сбой сервиса, а не ошибка ввода: в счётчик неудачных попыток не идёт
                     result.message=authUnavailableTxt;
                   }
-                  else if (dataP.pwd===true) {
+                  else if (isRestore) {
                     //отозванный/истёкший ключ сессии или смена IP при переподключении - не перебор пароля:
                     //общий IP не блокируем, а клиент сразу очистит недействительный keyAuth
                     result.message=(typeof auth?.authMessage==='string')?auth.authMessage.substring(0,300):'srv.wrongLoginPwd';
@@ -3548,22 +3553,17 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
               }
 
-              let prErrParams=false;
+              const hasFields=(...fields)=>(dataP!==null) && fields.every(field=>Object.hasOwn(dataP,field));
+              let prErrParams=(dataP?.pwd===true) && (!isRestore);
               if (isCode2fa) {
-                if ((typeof dataP.token2fa!=='string') || (typeof dataP.code2fa!=='string') || (!dataP.hasOwnProperty('visContacts')) || (!dataP.hasOwnProperty('pwaEndpoint'))) {
-                  prErrParams=true;
-                }
+                prErrParams||=(typeof dataP.token2fa!=='string') || (typeof dataP.code2fa!=='string') || (!hasFields('visContacts','pwaEndpoint'));
               }
               else if (type==='auth') {
-                if ((!dataP.hasOwnProperty('login')) || (!dataP.hasOwnProperty('pwd')) || (!dataP.hasOwnProperty('visContacts')) || (!dataP.hasOwnProperty('pwaEndpoint'))
-                    || ((dataP.pwd===true) && ((typeof dataP.login!=='string') || (dataP.login.length===0) || (dataP.login.length>200)))) {
-                  prErrParams=true;
-                }
+                prErrParams||=(!hasFields('login','pwd','visContacts','pwaEndpoint'))
+                  || ((isRestore) && ((typeof dataP.login!=='string') || (dataP.login.length===0) || (dataP.login.length>200)));
               }
-              else if (type==='authClient') {
-                if ((!dataP.hasOwnProperty('webServerLogin')) || (!dataP.hasOwnProperty('webServerPwd')) || (!dataP.hasOwnProperty('login'))) {
-                    prErrParams=true;
-                }
+              else {
+                prErrParams||=!hasFields('webServerLogin','webServerPwd','login');
               }
               if (prErrParams) {
                 authInProgress=false;
@@ -3609,7 +3609,7 @@ const onWsConnection=async (wsf, request, socket)=> {
               const blockTxt=srvMsg('srv.loginBlocked',{n:configs.auth.countSecondBlock});
               //ключ снимается при любом исходе: оставшись после исключения (EX 90), он задерживал бы все входы с этого ip
               try {
-                if ((dataP.pwd!==true) && (await redis.client.exists('ipinfo_'+ip))) {
+                if ((!isRestore) && (await redis.client.exists('ipinfo_'+ip))) {
                   ipInfo=await redis.client.get('ipinfo_'+ip);
                 }
                 if (!!ipInfo) {
@@ -3675,7 +3675,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
                 //Ответ L2 может прийти уже после close и очистки сокета.
                 if ((socCleaned) || (wsf.readyState!==WebSocket.OPEN)) {
-                  const key=(dataP.pwd===true)?dataP.login:request.keySocket;
+                  const key=(isRestore)?dataP.login:request.keySocket;
                   if ((isAuthed()) && (auth.user?.authId) && (!keyHasOtherOpenSocket(key,wsf)) && (typeof api.auth.stateChangeB1==='function')) {
                     await api.auth.stateChangeB1(false,+auth.user.authId,redis.getB1Key());
                   }

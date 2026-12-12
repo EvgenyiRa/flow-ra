@@ -131,6 +131,9 @@ const watch = (pathIn) => {
         if (res) {
             console.log('Database module initialized successfully');
             await email.init();
+            if (configs.database.dbtype==='pg') {
+              wss.onGatewayOpen=await require('./forApi/userSessions.js').startSessionSync();
+            }
             await wss.init(api);
             if (configs.database.dbtype==='pg') {
               require('./services/pendingUploads.js').run();

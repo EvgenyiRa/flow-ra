@@ -4,6 +4,7 @@ const crypto=require('crypto'),
       database=require('../services/database.js'),
       configs=require('../configs/configs.js'),
       redis=require('../services/redis.js'),
+      {activateSession}=require('./userSessions.js'),
       sendAuthCodeEmail=require('./sendAuthCodeEmail.js'),
       {msg}=require('./i18n.js');
 
@@ -132,19 +133,14 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   user.keyu=keySocket;
   //язык сессии: письма пользователю из настроек (смена email/пароля)
   user.lang=lang;
-  await redis.client.set('usr_'+keySocket,JSON.stringify(user),{EX:configs.redis.ex});
-  //Показываем пользователя в сети только после успешной записи в Redis.
-  //Пока она выполнялась, блокировка или смена пароля могли отозвать сессию.
-  const active=await query.find0({
-    params:[user.authId,keySocket],
-    sql:`UPDATE rep_users_auth SET state=true,updstate=CURRENT_TIMESTAMP
-          WHERE id=$1 AND key_socket=$2 RETURNING id`
-  });
-  if (!active.length) {
-    await redis.client.del('usr_'+keySocket);
+  // Черновик не даёт доступа. Если за время записи ключ отозвали, повторная
+  // проверка строки входа и CAS не позволят активировать его заново.
+  const draft={...user,pending:true,rights:false};
+  const created=await redis.client.set('usr_'+keySocket,JSON.stringify(draft),{EX:configs.redis.ex,NX:true});
+  if (!created) {
     return false;
   }
-  return user;
+  return activateSession(keySocket,user,visContacts,pwaEndpoint,lang);
 }
 
 module.exports={

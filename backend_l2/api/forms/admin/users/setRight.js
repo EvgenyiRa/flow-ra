@@ -2,7 +2,7 @@
 const execquery = require('../../../../db_apis/execquery.js'),
       query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
-      {syncRightUsersRedis} = require('../../../../forApi/userSessions.js'),
+      {changeRights} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js');
 
 module.exports=async (type,data,authKey)=> {
@@ -126,12 +126,12 @@ module.exports=async (type,data,authKey)=> {
                 params:[data.exec_params_in.right_id,data.exec_params_in.rightName,data.exec_params_in.rightSysName]
               }
             }
-            result = await query.find0(data);
             if (type==='add') {
-              result={right_id:result[0].rights_id};
+              const rows=await query.find0(data);
+              result={right_id:rows[0].rights_id};
             }
             else {
-              await syncRightUsersRedis(pIn.right_id);
+              await changeRights(pIn.right_id,null,conn=>conn.query(data.sql,data.params));
               result={res:'ok'}; 
             }
           }            

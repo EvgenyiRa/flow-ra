@@ -90,6 +90,7 @@ const init=async (apiExportIn,keyFowGWIn)=> {
               }
               wsSend(`authClientMicro,${keyFowGW},${configs.microName},${JSON.stringify([...apiExport.keys()])}`);
               wsStat[keyFowGW].run=true;
+              module.exports.onGatewayOpen?.();
           };
 
           const loadApi=(methods)=>{

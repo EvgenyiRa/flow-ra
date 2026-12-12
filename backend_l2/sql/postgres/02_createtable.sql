@@ -60,6 +60,7 @@ DO $$
 			birthday date,
 			last_menu character varying(50),
 			hash varchar(128) NOT NULL,
+			rights_version bigint NOT NULL DEFAULT 0,
 			room_key varchar(22) NOT NULL DEFAULT gen_room_key(),
 			CONSTRAINT rep_users_hash_unique UNIQUE (hash),
 			CONSTRAINT rep_users_room_key_unique UNIQUE (room_key),
@@ -107,6 +108,14 @@ DO $$
 	EXECUTE 'COMMENT ON COLUMN rep_rights.rights_id IS ''Идентификатор права (1004 - Admin, добавленные - с 1005)''';
 	EXECUTE 'COMMENT ON COLUMN rep_rights.name IS ''Наименование права: ключ перевода frontend/src/messages.js (db.right.*) или текст (права, добавленные администратором)''';
 	EXECUTE 'COMMENT ON COLUMN rep_rights.sysname IS ''Системное имя права, по нему право проверяется в коде (например Admin)''';
+
+    CREATE TABLE IF NOT EXISTS rep_session_sync (
+      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      user_id numeric(17) NOT NULL,
+      revoked_keys text[] NOT NULL DEFAULT '{}',
+      keep_key text,
+      rights_version bigint
+    );
 
     EXECUTE 'CREATE TABLE IF NOT EXISTS rep_users_rights
  	(

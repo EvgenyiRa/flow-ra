@@ -1672,8 +1672,10 @@ function Chat(props) {
     if (!(groupInfo?.chat_groups_type>1)) {
       return;
     }
+    // Общее событие канала скрывает контакты. Администратору нужна полная карточка из истории.
+    const loadPrivate=(groupInfo.chat_groups_type===3) && (groupInfo.is_chat_groups_admin===true);
     for (const row of rows) {
-      if ((row.contact) && (!cacheUsers[row.contact.id]?.fio)) {
+      if ((!loadPrivate) && (row.contact) && (!cacheUsers[row.contact.id]?.fio)) {
         cacheUsers[row.contact.id]={...row.contact};
       }
     }

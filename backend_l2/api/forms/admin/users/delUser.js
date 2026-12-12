@@ -1,7 +1,8 @@
 'use strict';
 const execquery = require('../../../../db_apis/execquery.js'),
       common = require('../../../../services/common.js'),
-      {revokeUserSessions} = require('../../../../forApi/userSessions.js'),
+      database=require('../../../../services/database.js'),
+      {revokeInTransaction,finishRevocation} = require('../../../../forApi/userSessions.js'),
       dbConfig=require('../../../../configs/configs.js').database;
 
 module.exports=async (user_id,authKey)=> {
@@ -51,8 +52,18 @@ module.exports=async (user_id,authKey)=> {
                      END;`:
                      [sqlDelUser,sqlDelRights]
           };        
-          await execquery.find2(data);
-          await revokeUserSessions(user_id);
+          if (dbConfig.dbtype==='pg') {
+            const revoked=await database.transaction(async conn=>{
+              for (const sql of data.execsql) {
+                await conn.query(sql.replaceAll(':user_id','$1'),[user_id]);
+              }
+              return revokeInTransaction(conn,user_id);
+            });
+            await finishRevocation(revoked);
+          }
+          else {
+            await execquery.find2(data);
+          }
           result={res:'ok'};
           //console.log('context',context);
           //common.setParamsForSQL(params,context);

@@ -1,7 +1,7 @@
 'use strict';
 const query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
-      {syncUserRightsRedis} = require('../../../../forApi/userSessions.js'),
+      {changeRights} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js');
 
 module.exports=async (checkedIn,userIdIn,rightIdIn,authKey)=> {
@@ -63,8 +63,14 @@ module.exports=async (checkedIn,userIdIn,rightIdIn,authKey)=> {
                                       )`;
             }  
           }  
-          await query.find3(data);
-          await syncUserRightsRedis(userIdIn);
+          if (configs.database.dbtype==='pg') {
+            const context={sql:data.sql};
+            common.setParamsForSQL(data.params,context);
+            await changeRights(rightIdIn,userIdIn,conn=>conn.query(context.sql,context.params));
+          }
+          else {
+            await query.find3(data);
+          }
           result={res:'ok'};
           //console.log('context',context);
           //common.setParamsForSQL(params,context);

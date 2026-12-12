@@ -31,14 +31,47 @@ module.exports.getRandomInRange=(min, max)=> {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-//Активная сессия проверяется только по Redis (usr_<keyAuth>); при отзыве, блокировке или выходе ключ удаляется из Redis.
+// До завершения очистки Redis локально запрещаем отозванные ключи и устаревшие права.
+// Список запретов восстанавливает единственный процесс L2 до открытия RPC.
+const revoked=new Set(),pendingRights=new Map();
+module.exports.holdSessions=({revoked_keys,user_id,rights_version})=>{
+  for (const key of revoked_keys) {
+    revoked.add(key);
+  }
+  if (rights_version!==null) {
+    pendingRights.set(+user_id,Math.max(pendingRights.get(+user_id) || 0,+rights_version));
+  }
+};
+module.exports.releaseSessions=({revoked_keys,user_id,rights_version})=>{
+  for (const key of revoked_keys) {
+    revoked.delete(key);
+  }
+  if (pendingRights.get(+user_id)===+rights_version) {
+    pendingRights.delete(+user_id);
+  }
+};
+
+// Единственный источник сессии и прав — GET usr_<keyAuth>. Запрет не может дать доступ.
 module.exports.getUserRedis=async (keyAuth,throwOnError=false)=>{
-  if ((typeof keyAuth!=='string') || (keyAuth.length===0)) {
+  if ((typeof keyAuth!=='string') || (keyAuth.length===0) || (revoked.has(keyAuth))) {
     return false;
   }
   try {
+    if (redis.client.isReady===false) {
+      throw new Error('Redis недоступен');
+    }
     const json=await redis.client.get('usr_'+keyAuth);
-    return (json)?{json}:false;
+    if ((!json) || (revoked.has(keyAuth))) {
+      return false;
+    }
+    const user=JSON.parse(json);
+    if ((!user) || (user.pending)) {
+      return false;
+    }
+    if ((pendingRights.get(+user.id) || 0)>(user.rightsVersion || 0)) {
+      return {json:JSON.stringify({...user,rights:false})};
+    }
+    return {json};
   } catch (err) {
     if (throwOnError) {
       throw err;
@@ -59,7 +92,15 @@ module.exports.patchSession=async (key,patch)=>{
     if (!raw) {
       return false;
     }
-    const next=JSON.stringify({...JSON.parse(raw),...patch});
+    const current=JSON.parse(raw);
+    const updated={...current,...patch};
+    // После конфликта CAS повторно сверяем версию именно с прочитанным значением.
+    if ((patch.rightsVersion!==undefined) && ((current.rightsVersion || 0)>patch.rightsVersion)) {
+      updated.hash=current.hash;
+      updated.rights=current.rights;
+      updated.rightsVersion=current.rightsVersion;
+    }
+    const next=JSON.stringify(updated);
     if (await redis.client.sendCommand(['EVAL',replaceSession,'1',name,raw,next])) {
       return true;
     }

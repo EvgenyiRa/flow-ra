@@ -1,8 +1,7 @@
 'use strict';
 const execquery = require('../../../../db_apis/execquery.js'),
-      query = require('../../../../db_apis/query.js'),
       common = require('../../../../services/common.js'),
-      {syncRightUsersRedis} = require('../../../../forApi/userSessions.js'),
+      {changeRights} = require('../../../../forApi/userSessions.js'),
       dbConfig=require('../../../../configs/configs.js').database;
 
 module.exports=async (right_id,authKey)=> {
@@ -50,13 +49,15 @@ module.exports=async (right_id,authKey)=> {
                       END;`:
                       [sqlDelRight,sqlDelRights]
           };        
-          const affectedUsers=(dbConfig.dbtype==='pg')?(await query.find0({
-            params:[right_id],
-            sql:'SELECT DISTINCT user_id FROM rep_users_rights WHERE right_id=$1'
-          })).map(r=>r.user_id):[];
-          await execquery.find2(data);
-          if (affectedUsers.length>0) {
-            await syncRightUsersRedis(right_id,affectedUsers);
+          if (dbConfig.dbtype==='pg') {
+            await changeRights(right_id,null,async conn=>{
+              for (const sql of data.execsql) {
+                await conn.query(sql.replaceAll(':right_id','$1'),[right_id]);
+              }
+            });
+          }
+          else {
+            await execquery.find2(data);
           }
           result={res:'ok'};
           //console.log('context',context);

@@ -320,7 +320,7 @@ class ContactsView extends Component {
                     </>
                     :null
                   }    
-                  {(item.photo?.phone>0)?
+                  {((this.props.obj?.isGroup!==true) && (!!item.phone))?
                     <Row>
                       <Col style={{maxWidth: '7rem',fontWeight:800}}>{tx('olap.colPhone')}:</Col>
                       <Col>{item.phone}</Col>

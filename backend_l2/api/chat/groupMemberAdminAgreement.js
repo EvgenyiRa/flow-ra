@@ -165,11 +165,12 @@ module.exports=async (params,authKey)=> {
               result.user=resDB[0].val.user,
               result.groupInfo=resDB[0].val.groupInfo;
               //если админ принял, то надо создать сообщение с инфой о новом члене
-              if (params.agree===3) {
+              if ((params.agree===3) && (resDB[0].val.usrNew?.id>0)) {
+                result.usrNew=resDB[0].val.usrNew;
                 var resSMT=await setMsgTxt(
                   {
                     groupId:params.chatGroupsId, 
-                    txt:String(userObj.id),
+                    txt:String(result.usrNew.id),
                     edit:0,
                     type:8
                   },
@@ -177,7 +178,6 @@ module.exports=async (params,authKey)=> {
                   true
                 )
                 result.msgGM=resSMT;
-                result.usrNew=resDB[0].val.usrNew
               }
             }  
             return result;             
