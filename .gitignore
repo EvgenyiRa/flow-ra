@@ -25,6 +25,7 @@ conversation-book-old-new.diff
 .agent-exports/
 kimi-export-session*
 codex-session-*
+dsh-data/
 
 # Локальные конфиги прокси (примеры — .devcontainer/*-proxy.env.example, chromium_proxy/proxy.env.example)
 .devcontainer/agy-proxy.env
