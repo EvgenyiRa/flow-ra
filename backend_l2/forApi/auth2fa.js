@@ -45,8 +45,9 @@ if not code then
 end
 if code==ARGV[1] then
   local userId=redis.call('HGET',KEYS[1],'userId')
+  local version=redis.call('HGET',KEYS[1],'version')
   redis.call('DEL',KEYS[1])
-  return {0,userId}
+  return {0,userId,version}
 end
 local tries=redis.call('HINCRBY',KEYS[1],'tries',1)
 if tries>=tonumber(ARGV[2]) then
@@ -74,7 +75,7 @@ const create=async (row,lang)=>{
         key=keyPrefix+token;
   //сохраняем до отправки: код должен существовать к моменту получения письма
   await redis.client.multi()
-    .hSet(key,{userId:String(row['USER_ID']),code,tries:'0',time:String(Date.now())})
+    .hSet(key,{userId:String(row['USER_ID']),code,version:row['USER_HASH'],tries:'0',time:String(Date.now())})
     .expire(key,ttl)
     .exec();
   if (!(await sendAuthCodeEmail(email,code,ttl,lang))) {
@@ -93,7 +94,7 @@ const check=async (token,code)=>{
   const res=await redis.client.sendCommand(['EVAL',checkScript,'1',keyPrefix+token,code,String(maxTries)]),
         state=+res[0];
   if (state===0) {
-    return {state:'ok',userId:+res[1]};
+    return (res[2])?{state:'ok',userId:+res[1],version:res[2]}:{state:'expired'};
   }
   if (state<0) {
     return {state:'expired'};
@@ -106,7 +107,7 @@ const check=async (token,code)=>{
 
 //код подтверждён: авторизация (запись в rep_users_auth, данные пользователя в redis usr_<keySocket>)
 //lang - язык интерфейса (null - не передан); false - пользователь не найден/не активен
-const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket)=>{
+const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   const rows=await query.find0({
     params:[pwaEndpoint,userId],
     sql:`${userSelectSql}
@@ -118,16 +119,31 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket)=>{
   }
   const user=await database.authUser(rows,{ip});
   const resAuthLog=await query.find0({
-    params:[ip,visContacts,pwaEndpoint,keySocket,rows[0]['USER_ID'],lang],
-    sql:`INSERT INTO rep_users_auth (user_id, insdate, ip, vis_contacts, pwa_endpoint, key_socket, lang)
-              VALUES ($5, CURRENT_TIMESTAMP, $1, $2, $3, $4, $6)
+    params:[ip,visContacts,pwaEndpoint,keySocket,rows[0]['USER_ID'],lang,version || rows[0]['USER_HASH']],
+    sql:`INSERT INTO rep_users_auth (user_id, insdate, ip, vis_contacts, pwa_endpoint, key_socket, lang, state)
+              SELECT user_id,CURRENT_TIMESTAMP,$1,$2,$3,$4,$6,false FROM rep_users
+               WHERE user_id=$5 AND status=4 AND hash=$7 FOR SHARE
             RETURNING id`
   });
+  if (!resAuthLog.length) {
+    return false;
+  }
   user.authId=resAuthLog[0].id;
   user.keyu=keySocket;
   //язык сессии: письма пользователю из настроек (смена email/пароля)
   user.lang=lang;
   await redis.client.set('usr_'+keySocket,JSON.stringify(user),{EX:configs.redis.ex});
+  //Показываем пользователя в сети только после успешной записи в Redis.
+  //Пока она выполнялась, блокировка или смена пароля могли отозвать сессию.
+  const active=await query.find0({
+    params:[user.authId,keySocket],
+    sql:`UPDATE rep_users_auth SET state=true,updstate=CURRENT_TIMESTAMP
+          WHERE id=$1 AND key_socket=$2 RETURNING id`
+  });
+  if (!active.length) {
+    await redis.client.del('usr_'+keySocket);
+    return false;
+  }
   return user;
 }
 

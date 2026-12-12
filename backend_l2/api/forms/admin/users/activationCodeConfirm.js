@@ -1,152 +1,55 @@
 'use strict';
-const query = require('../../../../db_apis/query.js'),
-      workParams = require('../../../../forApi/workParams.js'),
-      getHashPwd = require('../../../../forApi/getHashPwd.js'),
-      commonWorkUsers = require('../../../../forApi/commonWorkUsers.js'),
-      authLdap = require('../../../../forApi/authLdap.js'),
-      {revokeUserSessions} = require('../../../../forApi/userSessions.js'),
-      {msg} = require('../../../../forApi/i18n.js'),
-      maxSecEmailConfirm=commonWorkUsers.maxSecEmailConfirm;
+const workParams=require('../../../../forApi/workParams.js'),
+      getHashPwd=require('../../../../forApi/getHashPwd.js'),
+      authLdap=require('../../../../forApi/authLdap.js'),
+      confirmEmailCode=require('../../../../forApi/confirmEmailCode.js'),
+      {revokeInTransaction,finishRevocation}=require('../../../../forApi/userSessions.js');
 
-module.exports=async (params,authKey)=> {
-  var res={err:1};
+module.exports=async (params,authKey)=>{
+  if (authLdap.isOn()) {
+    return {err:1,txt:authLdap.offMessage};
+  }
+  const invalid={err:1,txt:'srv.paramsCheckError'};
   try {
-    //вход через домен: регистрация и восстановление пароля в приложении выключены (выданные ранее коды не действуют)
-    if (authLdap.isOn()) {
-      res.txt=authLdap.offMessage;
-      return res;
+    const reset=Object.hasOwn(params,'password'),
+          rules=workParams.getParamsCheck(['email','code','password']);
+    rules.password.valueMissing=reset;
+    const {prOk,val}=workParams.check(params,rules);
+    if ((!prOk) || ((reset) && (val.password!==params.password))) {
+      return invalid;
     }
-    var validParams=workParams.getParamsCheck(['email','code','password']);
-    var resCheckParams=workParams.check(params,validParams);
-    if (!resCheckParams.prOk) {
-      console.log(resCheckParams);                
-      res.txt='srv.paramsCheckError';
-      return res;
-    }
-    resCheckParams.val.email=resCheckParams.val.email.toLowerCase();
-    var context = {
-      params:[resCheckParams.val.email],
-      sql:`select u.user_id,
-                  u.status,
-                  CURRENT_TIMESTAMP ctime,
-                  s.insdate,
-                  EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.insdate)) diff_seconds,
-                  s.code,
-                  coalesce(s.err_count,0) err_count
-             from rep_users_email s 
-             join rep_users u
-               on u.user_id=s.user_id
-            where s.email=$1
-            order by s.insdate DESC`
-    };
-    var resDB = await query.find0(context);
-    if (resDB.length>0) {
-      const maxCountErr=7;                  
-      if ((resDB[0].code===resCheckParams.val.code.toLowerCase()) && (resDB[0].err_count<=maxCountErr)) {
-        const resPwd=((typeof resCheckParams.val['password']==='string') && (resCheckParams.val['password'].length>0))?getHashPwd(resCheckParams.val['password']):undefined;                                         
-        if ((resDB[0].status===1) || ((resDB[0].status===4) && (resPwd!==undefined))) {
-          if (+resDB[0].diff_seconds<maxSecEmailConfirm) {
-            if (resDB[0].status===1) {
-              //повторная проверка уникальности login/email перед активацией (защита от двойной регистрации)
-              const conflictRows=await query.find0({
-                params:[resDB[0].user_id],
-                sql:`SELECT u2.login,
-                            u2.email,
-                            u1.login cur_login,
-                            u1.email cur_email
-                       FROM rep_users u1
-                       JOIN rep_users u2
-                         ON u2.user_id!=$1
-                        AND u2.status=4
-                        AND (lower(u2.login)=lower(u1.login)
-                             OR ((u1.email IS NOT NULL) AND (u1.email<>'') AND (lower(u2.email)=lower(u1.email))))
-                      WHERE u1.user_id=$1
-                      LIMIT 1`
-              });
-              if (conflictRows.length>0) {
-                const isEmailDup=((typeof conflictRows[0].email==='string') && (typeof conflictRows[0].cur_email==='string') && (conflictRows[0].email.toLowerCase()===conflictRows[0].cur_email.toLowerCase()));
-                res.txt=(isEmailDup)?'srv.emailRegistered':'srv.loginRegistered';
-                return res;
-              }
-            }
-            const updParams=(resPwd!==undefined)?[params.ip,resPwd.hash]:[params.ip];
-            const updRows=await query.find0({
-                sql:`WITH ruOld AS (
-                     SELECT status${(resPwd!==undefined)?`,password`:''}
-                       FROM REP_USERS
-                      WHERE USER_ID=${resDB[0].user_id}
-                    ),
-                    ruUpd AS (
-                      update rep_users
-                         set status=4
-                             ${(resPwd!==undefined)?`,password=$2`:''}
-                       where user_id=${resDB[0].user_id}
-                         and not exists (
-                           select 1
-                             from rep_users u2
-                            where u2.user_id!=${resDB[0].user_id}
-                              and u2.status=4
-                              and (lower(u2.login)=lower(rep_users.login)
-                                   or ((rep_users.email is not null) and (rep_users.email<>'') and (lower(u2.email)=lower(rep_users.email))))
-                         )
-                   RETURNING status${(resPwd!==undefined)?`,password`:''}
-                    ),
-                    insLog AS (
-                    INSERT INTO rep_users_logs(user_id, action, params_new, params_old, user_id_changer, insdate, tab_name,ip)                            
-                        SELECT ${resDB[0].user_id},
-                                'upd', 
-                                to_jsonb(n),
-                                to_jsonb(o),
-                                ${resDB[0].user_id},
-                                CURRENT_TIMESTAMP,
-                                'rep_users',
-                                $1
-                        FROM ruUpd n
-                        JOIN ruOld o ON 1=1
-                    )
-                    SELECT status FROM ruUpd`,
-                params:updParams
-            });
-            if (updRows.length===0) {
-              res.txt='srv.loginRegistered';
-              return res;
-            }
-            //одноразовое использование кода подтверждения
-            await query.find0({
-              params:[resDB[0].user_id],
-              sql:`DELETE FROM rep_users_email WHERE user_id=$1`
-            });
-            if (resPwd!==undefined) {
-              await revokeUserSessions(resDB[0].user_id);
-            }
-            res={err:0};
-          }
-          else {
-            res.txt=msg('srv.activationExpired',{n:maxSecEmailConfirm/60});  
-          }  
-        }
-        else if ((resDB[0].status===4) && (resPwd===undefined)) {
-          res.txt='srv.alreadyActivated';
-        }
+    const email=val.email.toLowerCase(),
+          purpose=(reset)?'reset':'register';
+    let revoked;
+    const result=await confirmEmailCode({purpose,email,code:val.code},async (conn,uid)=>{
+      const status=(reset)?4:1;
+      const {rows}=await conn.query(`SELECT status,login,email FROM rep_users
+        WHERE user_id=$1 AND status=$2 AND lower(email)=$3 FOR UPDATE`,[uid,status,email]);
+      if (!rows.length) {
+        return invalid;
       }
-      else {
-        if (resDB[0].err_count<=maxCountErr) {
-          res.txt='srv.wrongCode';
-          await query.find0({
-            params:[resCheckParams.val.email,resDB[0].insdate],
-            sql:`update rep_users_email 
-                    set err_count=coalesce(err_count,0)+1                           
-                  where email=$1
-                    and date_trunc('second', insdate)=date_trunc('second', $2::timestamp)`
-          });  
-        }
-        else {
-          res.txt=msg('srv.codeErrLimit',{n:maxCountErr});  
-        }
+      const pwd=(reset)?getHashPwd(val.password).hash:null;
+      await conn.query(`UPDATE rep_users SET status=4,password=COALESCE($2,password)
+        WHERE user_id=$1 AND status=$3`,[uid,pwd,status]);
+      await conn.query(`INSERT INTO rep_users_logs
+        (user_id,action,params_new,params_old,user_id_changer,insdate,tab_name,ip)
+        VALUES ($1,'upd',jsonb_build_object('status',4,'passwordChanged',$4::boolean),
+          jsonb_build_object('status',$2::numeric),$1,CURRENT_TIMESTAMP,'rep_users',$3)`,
+      [uid,status,params.ip,reset]);
+      if (reset) {
+        revoked=await revokeInTransaction(conn,uid);
       }
+      return {err:0};
+    });
+    if (revoked) {
+      await finishRevocation(revoked);
     }
+    return result;
   } catch (err) {
-    console.log(err);    
-  }  
-  return res;
-}
+    if (err.code==='23505') {
+      return {err:1,txt:(err.constraint==='ui_rep_users_active_email')?'srv.emailRegistered':'srv.loginRegistered'};
+    }
+    console.error('Ошибка подтверждения email',err.message);
+    return invalid;
+  }
+};

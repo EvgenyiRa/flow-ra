@@ -132,7 +132,9 @@ const watch = (pathIn) => {
             console.log('Database module initialized successfully');
             await email.init();
             await wss.init(api);
-            //cron();
+            if (configs.database.dbtype==='pg') {
+              require('./services/pendingUploads.js').run();
+            }
         }
         else {
             process.exit(1);

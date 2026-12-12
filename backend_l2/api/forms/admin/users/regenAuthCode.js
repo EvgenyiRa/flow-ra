@@ -24,7 +24,7 @@ module.exports=async (params,authKey)=> {
     var validParams=workParams.getParamsCheck(checkParams);              
     var resCheckParams=workParams.check(params,validParams);
     if (!resCheckParams.prOk) {
-      console.log(resCheckParams); 
+
       res.txt='srv.paramsCheckError';
       return res;
     }
@@ -34,50 +34,39 @@ module.exports=async (params,authKey)=> {
       sql:`select u.status,
                   u.user_id
               from rep_users u
-            where u.email=$1
+            where lower(u.email)=$1
               and u.status in (1,4)
-            order by u.user_id desc`
+            order by u.status desc,u.user_id desc`
     };
     var resDB = await query.find0(context);
+    if ((resDB.length>0) && (resDB[0].status===1) && (params.hasOwnProperty('password'))) {
+      return {err:1,txt:'srv.emailNotConfirmed'};
+    }
     if (resDB.length>0) {
-      const keyERC='regcheck'+resCheckParams.val.email,
-            existRegCheck=await redis.client.exists(keyERC);
-      if ((resDB[0].status===1) || ((resDB[0].status===4) && (params.hasOwnProperty('password'))) || (existRegCheck)) {
-        if ((resDB[0].status===1) && (!params.hasOwnProperty('password')) && (!existRegCheck)) {
-          res.txt='srv.paramsCheckRetry';
-        }
-        else {
-          if ((resDB[0].status===4) && (params.hasOwnProperty('password')) && (!existRegCheck)) {
-            //если будут повторно запрашивать смс, то условие станет не валидным
-            await redis.client.set(keyERC,resDB[0].user_id,{EX:maxSecEmailConfirm*10});
-          }
-          const resCheckSms=await checkCountEmail(resCheckParams.val.email);
-          if (resCheckSms==='') {
-            const actCode=randomBytes(3).toString('hex');                  
-            const resSendEmail=await sendCodeEmail(resCheckParams.val.email,actCode,normLang(params.lang));
-            if (resSendEmail) {
-              await query.find0({ //#14749
-                sql: `insert into rep_users_email (user_id,email,code,ip,insdate)
-                          values (${resDB[0].user_id},$1,'${actCode}',$2,CURRENT_TIMESTAMP)`,
-                params:[resCheckParams.val.email,params.ip],
-              });                 
-              res.maxSecEmailConfirm=maxSecEmailConfirm;
-              res.err=0;
-              //код подтверждения - только в письме: вернув его в ответе, любой по одному email
-              //подтвердил бы чужой ящик и сменил пароль (activationCodeConfirm с password)
-            }
-            else {
-              res.txt='srv.sendCodeEmailFailed';
-            }
-          }
-          else {
-            res.txt=resCheckSms;  
-          }
-        }
+      const {user_id:uid,status}=resDB[0],
+            email=resCheckParams.val.email,
+            purpose=(status===1)?'register':'reset',
+            cacheKey='regcheck:'+purpose+':'+email;
+      if (params.hasOwnProperty('password')) {
+        await redis.client.set(cacheKey,String(uid),{EX:maxSecEmailConfirm*10});
       }
-      else if ((resDB[0].status===4) && (!params.hasOwnProperty('password'))) {
-        res.txt='srv.alreadyActivated';
+      else if ((await redis.client.get(cacheKey))!==String(uid)) {
+        return {err:1,txt:(status===1)?'srv.paramsCheckRetry':'srv.alreadyActivated'};
       }
+      const limitError=await checkCountEmail(email);
+      if (limitError) {
+        return {err:1,txt:limitError};
+      }
+      const code=randomBytes(3).toString('hex');
+      if (!(await sendCodeEmail(email,code,normLang(params.lang)))) {
+        return {err:1,txt:'srv.sendCodeEmailFailed'};
+      }
+      await query.find0({
+        sql:`INSERT INTO rep_users_email (user_id,email,code,ip,insdate,purpose)
+             VALUES ($1,$2,$3,$4,CURRENT_TIMESTAMP,$5)`,
+        params:[uid,email,code,params.ip,purpose]
+      });
+      return {err:0,maxSecEmailConfirm};
     }
     else {
       res.txt='srv.notRegistered';

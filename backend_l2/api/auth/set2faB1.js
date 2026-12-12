@@ -24,7 +24,7 @@ module.exports=async (token,code,visContacts,pwaEndpoint,langIn,ip,keySocket,b1K
       }
       const resCheck=await auth2fa.check(token,code.trim().substring(0,32));
       if (resCheck.state==='ok') {
-        const user=await auth2fa.finish(resCheck.userId,ip,visContacts,pwaEndpoint,normLang(langIn),keySocket);
+        const user=await auth2fa.finish(resCheck.userId,ip,visContacts,pwaEndpoint,normLang(langIn),keySocket,resCheck.version);
         if (user!==false) {
           return {res:true,user};
         }

@@ -9,7 +9,8 @@ const execquery = require('../../../../db_apis/execquery.js'),
       sendCodeEmail = require('../../../../forApi/sendCodeEmail.js'),
       commonWorkUsers = require('../../../../forApi/commonWorkUsers.js'),
       authLdap = require('../../../../forApi/authLdap.js'),
-      {revokeUserSessions} = require('../../../../forApi/userSessions.js'),
+      database=require('../../../../services/database.js'),
+      {revokeInTransaction,finishRevocation} = require('../../../../forApi/userSessions.js'),
       configs=require('../../../../configs/configs.js'),
       randomBytes=require('crypto').randomBytes,
       {msg,normLang}=require('../../../../forApi/i18n.js'),
@@ -61,11 +62,14 @@ module.exports=async (params,authKey,...others)=> {
             validParams.user_id=workParams.getParamsCheck('user_id');  
           }            
           var resCheckParams=workParams.check(params,validParams);
-          if (!resCheckParams.prOk) {
-            console.log(resCheckParams);                
+          if ((!resCheckParams.prOk) || ((typeof resCheckParams.val.password==='string') && (params.password!==resCheckParams.val.password))) {
             return {err:msgErrParams};
           }
           if (isIp) {
+            const limitError=await checkCountEmail(resCheckParams.val.email);
+            if (limitError) {
+              return {err:limitError};
+            }
             resCheckParams.val.status=1;
             resCheckParams.val.birthday=null;
             resCheckParams.val.sex=null;
@@ -253,6 +257,14 @@ module.exports=async (params,authKey,...others)=> {
             common.setParamsForSQL(params,context);
             result = await execquery.find(data);  
           }
+          else if ((resCheckParams.val.typeAction==='edit') && ((resCheckParams.val.status!==4) || (resCheckParams.val.password!==null))) {
+            const revoked=await database.transaction(async (conn)=>{
+              await conn.query(data.sql,data.params);
+              return revokeInTransaction(conn,userId);
+            });
+            await finishRevocation(revoked);
+            return {res:'ok'};
+          }
           else {
             result = await query.find(data);
           }          
@@ -261,57 +273,45 @@ module.exports=async (params,authKey,...others)=> {
               result={user_id:result[0].rows[0].user_id};
             }
             else if (configs.database.dbtype==='pg') {
-              let resObj={user_id:userId};
-              if (isIp) {
-                resObj.user_id=-7;
-                const resCheckActivation=await checkCountEmail(resCheckParams.val.email);                    
-                if (resCheckActivation==='') {
-                  const actCode=randomBytes(3).toString('hex');
-                  const resSendCode=await sendCodeEmail(resCheckParams.val.email,actCode,lang);
-                  //console.log('emailResult',emailResult);
-                  if (!resSendCode) {                  
-                    await result.manualRollback();
-                    return {err:msg('srv.regEmailFailed',{email:resCheckParams.val.email})};
-                  }
-                  else {
-                    try {
-                      await query.find({ //#14749
-                        sql: `insert into rep_users_email (user_id,email,code,ip,insdate)
-                                  values (${userId},$1,'${actCode}',$2,CURRENT_TIMESTAMP)`,
-                        params:[resCheckParams.val.email,params.ip],
-                      });                
-                      resObj.maxSecEmailConfirm=maxSecEmailConfirm;
-                      await redis.client.set('regcheck'+resCheckParams.val.email,`${userId}_${actCode}`,{EX:maxSecEmailConfirm*10});
-                    } catch (err) {
-                      console.log(err);                                            
-                      await result.manualRollback();
-                      return {err:'srv.regEmailSaveFailed'};
-                    }
-                  }
-                }
-                else {
-                  await result.manualRollback();
-                  return {err:resCheckActivation};  
-                }  
+              if (!isIp) {
+                await result.manualCommit();
+                return {user_id:userId};
               }
-              await result.manualCommit();                                
-              return resObj;
+              const email=resCheckParams.val.email,
+                    actCode=randomBytes(3).toString('hex');
+              try {
+                if (!(await sendCodeEmail(email,actCode,lang))) {
+                  await result.manualRollback();
+                  return {err:msg('srv.regEmailFailed',{email})};
+                }
+                await result.manualCommit(conn=>conn.query(
+                  `INSERT INTO rep_users_email(user_id,email,code,ip,insdate,purpose)
+                   VALUES ($1,$2,$3,$4,CURRENT_TIMESTAMP,'register')`,
+                  [userId,email,actCode,params.ip]
+                ));
+              } catch (err) {
+                await result.manualRollback();
+                console.error('Ошибка сохранения регистрации',err.message);
+                return {err:'srv.regEmailSaveFailed'};
+              }
+              //Сбой кэша повторной отправки не отменяет уже подтверждённую запись.
+              await redis.client.set('regcheck:register:'+email,String(userId),{EX:maxSecEmailConfirm*10})
+                .catch(err=>console.error('Ошибка разрешения повторной отправки',err.message));
+              return {user_id:-7,maxSecEmailConfirm};
             }
             else if (configs.database.dbtype==='ora') {
               result={user_id:result.execout.user_id};              
             }
           }
           else {
-            if ((resCheckParams.val.status!==4) || (resCheckParams.val.password!==null)) {
-              await revokeUserSessions(userId);
-            }
             result={res:'ok'}; 
           }
           //console.log('context',context);
           //common.setParamsForSQL(params,context);
         }
       } catch (err) {
-        console.log(err);
+        console.error('Ошибка сохранения пользователя',err.message);
+        return {err:'srv.unexpected'};
       }
     }
     else {

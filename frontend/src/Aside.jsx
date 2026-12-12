@@ -532,13 +532,15 @@ const getMsgsCountBlock=(row)=>{
                           if (!first) {
                             return;
                           }
-                          const res=await api.chat.getFirstNoReadMsg(row.chat_groups_id,first.id);
+                          const hasGaps=table.state.rows.some(r=>r.gapBefore),
+                                lastId=(hasGaps)?table.state.rows.at(-1).id+1:first.id;
+                          const res=await api.chat.getFirstNoReadMsg(row.chat_groups_id,lastId);
                           if ((!isCurrent()) || (res?.err) || (!Array.isArray(res?.rows)) ||
                               (table.state.rows.find(item=>item.id>0)?.id!==first.id)) {
                             return;
                           }
-                          if (res.rows.length>0) {
-                            const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,res);
+                          if ((res.rows.length>0) && (!table.state.rows.some(r=>r.id===res.firstId))) {
+                            const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,(hasGaps)?undefined:res);
                             if ((!loaded) || (!isCurrent())) {
                               return;
                             }

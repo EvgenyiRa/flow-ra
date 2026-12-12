@@ -1,4 +1,4 @@
-import {init,api,wsClose} from './ws.js';
+import {init,api,wsClose,beginLogout} from './ws.js';
 import {decode} from 'msgpackr';
 import usePwaInstallButton from './store/pwaInstallButton';
 import {langStorageKey,tx} from './i18n.js';
@@ -138,14 +138,15 @@ export function getAuthorization() {
        if (keyAuth!==null) {
           
          init(keyAuth,true).then((resWsCon) => {
-            if (resWsCon.auth) {
+            if ((resWsCon.auth) && (localStorage.getItem('keyAuth')===keyAuth)) {
                 authorization=1;
                 userInfo=resWsCon.user;
-                localStorage.setItem('keyAuth',resWsCon.keyAuth);
             }
             else {
                 authorization=0;
-                clearLocalStorageKeepMedia();
+                if ((resWsCon.invalidSession) && (localStorage.getItem('keyAuth')===keyAuth)) {
+                  clearLocalStorageKeepMedia();
+                }
             }
             resolve(authorization);
          })
@@ -161,7 +162,7 @@ export function getAuthorization() {
 }
 
 export function delAuth() {
-  const keyAuth=localStorage.getItem('keyAuth');
+  const connected=beginLogout();
   //сразу синхронно очищаем локальный ключ сессии и cookie fkey (даже при обрыве сети или закрытии вкладки сессия в браузере уже сброшена)
   clearLocalStorageKeepMedia();
   authorization=0;
@@ -170,7 +171,7 @@ export function delAuth() {
     wsClose();
     window.location.reload();
   };
-  if ((keyAuth!==null) && (typeof api?.auth?.del==='function')) {
+  if ((connected) && (typeof api?.auth?.del==='function')) {
     try {
       Promise.race([
         Promise.resolve(api.auth.del()),
@@ -183,7 +184,7 @@ export function delAuth() {
       finishExit();
     }
   }
-  else if (keyAuth!==null) {
+  else {
     finishExit();
   }
 }

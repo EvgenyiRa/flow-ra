@@ -8,7 +8,9 @@ import { create } from 'zustand';
 //}
 export default create((set) => ({
   call: null,
-  setCall: (call) => set({ call }),
+  //Ключ комнаты повторяется в разных звонках.
+  generation:0,
+  setCall:(call)=>set(state=>({call,generation:state.generation+1})),
   patchCall: (patch) => set((state) => (
     (state.call===null)?{}:{ call: { ...state.call, ...patch } }
   )),

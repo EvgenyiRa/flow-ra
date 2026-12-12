@@ -23,8 +23,8 @@ module.exports=(tabAdd)=>{
                       on rus.endpoint=rua.pwa_endpoint
                       and rus.user_id=gm.user_id
                       and Coalesce(s.pwa_push,true)=true/*либо не сущесвует настройки для группы либо установлено разрешение явно на отправку сообщений*/
-                    Left join rep_users r
-                      on r.user_id=rus.user_id  
+                    Join rep_users r
+                      on r.user_id=gm.user_id AND r.status=4 AND rua.key_socket IS NOT NULL
                     /*пользователи неактивные но у которых есть подписка*/
                     union all
                   Select 2 rn,
@@ -40,7 +40,7 @@ module.exports=(tabAdd)=>{
                     join rep_users_pwa_subscriptions rus
                       on rus.user_id=gm.user_id
                     join rep_users r
-                      on r.user_id=rus.user_id  
+                      on r.user_id=rus.user_id AND r.status=4
                     left join rep_users_auth rua
                       on rua.user_id = gm.user_id
                       AND rua.state = true

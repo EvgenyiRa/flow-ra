@@ -1,8 +1,6 @@
 'use strict';
-const redis=require('../../services/redis.js'),
-      common=require('../../services/common.js'),
-      query = require('../../db_apis/query.js'),
-      configs = require('../../configs/configs.js');
+const common=require('../../services/common.js'),
+      query = require('../../db_apis/query.js');
 
 module.exports=async (hash,keyAuth)=> {
   var result=false;
@@ -19,7 +17,7 @@ module.exports=async (hash,keyAuth)=> {
                 WHERE user_id=${userInfo.id}`
         });
         userInfo.last_menu=hash;
-        await redis.client.set('usr_'+keyAuth,JSON.stringify(userInfo),{EX : configs.redis.ex});
+        await common.patchSession(keyAuth,{last_menu:hash});
         result=true;
       }
     } catch (err) {

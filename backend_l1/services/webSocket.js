@@ -135,7 +135,7 @@ function packMessageMP(header, binaryData) {
   buffer.writeUInt32BE(headerBuffer.length, 0);
   // 4. Копируем данные
   headerBuffer.copy(buffer, 4);
-  binaryData.copy(buffer, 4 + headerBuffer.length);
+  buffer.set(binaryData,4+headerBuffer.length);
   return buffer;
 }
 
@@ -231,6 +231,7 @@ const browserDeniedMethods=new Set([
   'chat.getRoomByKey',
   'chat.checkAccessPhoto',
   'chat.checkMember',
+  'chat.registerUpload',
   'chat.getGroupExists',
   'chat.getMsgForMedia',
   'chat.setPhotoUser',
@@ -1971,8 +1972,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                         id:currUser.id,
                         fio:currUser.fio,
                         login:currUser.login,
-                        email:currUser.email,
-                        phone:currUser.phone,
+                        email:(resSendObj.groupType===2)?currUser.email:null,
+                        phone:(resSendObj.groupType===2)?currUser.phone:null,
                         photo:currUser.photo
                       };
                     }
@@ -2065,8 +2066,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                   id:currUser.id,
                   fio:currUser.fio,
                   login:currUser.login,
-                  email:currUser.email,
-                  phone:currUser.phone,
+                  email:(resFwd.groupType===2)?currUser.email:null,
+                  phone:(resFwd.groupType===2)?currUser.phone:null,
                   photo:currUser.photo
                 };
               }
@@ -2236,8 +2237,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:currUser.email,
-                          phone:currUser.phone,
+                          email:null,
+                          phone:null,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2284,8 +2285,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:currUser.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:currUser.email,
-                          phone:currUser.phone,
+                          email:null,
+                          phone:null,
                           photo:currUser.photo
                         },
                         group:groupInfo,
@@ -2338,8 +2339,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:currUser.email,
-                          phone:currUser.phone,
+                          email:null,
+                          phone:null,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2395,8 +2396,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:currUser.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:currUser.email,
-                          phone:currUser.phone,
+                          email:null,
+                          phone:null,
                           photo:currUser.photo
                         },
                         group:resSendObj.group,
@@ -2531,8 +2532,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                           id:auth.id,
                           fio:currUser.fio,
                           login:currUser.login,
-                          email:currUser.email,
-                          phone:currUser.phone,
+                          email:null,
+                          phone:null,
                           photo:currUser.photo
                         },
                         pwaTitle,
@@ -2756,8 +2757,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                             id:auth.id,
                             fio:currUser.fio,
                             login:currUser.login,
-                            email:currUser.email,
-                            phone:currUser.phone,
+                            email:null,
+                            phone:null,
                             photo:currUser.photo
                           },
                           pwaTitle,
@@ -2782,8 +2783,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                               id:auth.id,
                               fio:currUser.fio,
                               login:currUser.login,
-                              email:currUser.email,
-                              phone:currUser.phone,
+                              email:null,
+                              phone:null,
                               photo:currUser.photo
                             },
                             pwaTitle8,
@@ -3364,6 +3365,13 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
                 for (const key of keys) {
                   if ((exceptKey!==null) && (key===exceptKey)) {
+                    if (typeof p.hash==='string') {
+                      for (const s of socketsOfKey(key)) {
+                        if (s._uid===uid) {
+                          sendFrontNoResolve(s,'sessionHash',{hash:p.hash});
+                        }
+                      }
+                    }
                     continue;
                   }
                   for (const s of [...socketsOfKey(key)]) {
@@ -3491,7 +3499,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                 else {
                   //пароль в журнал не пишем (опечатка в нём - почти верный пароль, а журналы читают не только владельцы)
                   const text='ip-'+ip+'; login-'+((dataP.pwd===true)?'(восстановление сессии)':String(dataP.login).substring(0,100));
-                  if (authServiceErr) {
+                  if ((authServiceErr) || (auth.authMessage===authUnavailableTxt)) {
                     //l2 не ответил на вход - сбой сервиса, а не ошибка ввода: в счётчик неудачных попыток не идёт
                     result.message=authUnavailableTxt;
                   }
@@ -3659,11 +3667,18 @@ const onWsConnection=async (wsf, request, socket)=> {
                   });
                   auth=JSON.parse(res).data;
                 }
+                //Ответ L2 может прийти уже после close и очистки сокета.
+                if ((socCleaned) || (wsf.readyState!==WebSocket.OPEN)) {
+                  const key=(dataP.pwd===true)?dataP.login:request.keySocket;
+                  if ((isAuthed()) && (auth.user?.authId) && (!keyHasOtherOpenSocket(key,wsf)) && (typeof api.auth.stateChangeB1==='function')) {
+                    await api.auth.stateChangeB1(false,+auth.user.authId,redis.getB1Key());
+                  }
+                  auth=false;
+                  return;
+                }
                 await setAuth();
               } finally {
-                if (!isAuthed()) {
-                  authInProgress=false;
-                }
+                authInProgress=false;
                 await redis.client.del(blockPrKey).catch((err)=>console.log('Ошибка снятия блокировки входа',blockPrKey,err));
               }
             }

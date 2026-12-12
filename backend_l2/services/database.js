@@ -194,27 +194,37 @@ function simpleExecute(context) {
           await conn.query('BEGIN');
           var resDB=await conn.query(statement,binds);                  
           let timeoutId;
-          const finishManual=async (sqlEnd)=>{
-            if (!isRelease) {
-              isRelease=true;
-              clearTimeout(timeoutId);
-              try {
-                await conn.query(sqlEnd);
-              } finally {
-                try {
-                  conn.release();
-                } catch (e) {
-                  console.log(e);
-                }
+          //Завершение захватывается до первого await. После автоотката COMMIT обязан вернуть ошибку.
+          const finishManual=async (sqlEnd,beforeCommit)=>{
+            if (isRelease) {
+              if (sqlEnd==='COMMIT') {
+                throw new Error('Транзакция уже завершена');
               }
+              return;
+            }
+            isRelease=true;
+            clearTimeout(timeoutId);
+            let discard;
+            try {
+              const value=(beforeCommit)?await beforeCommit(conn):undefined;
+              const done=await conn.query(sqlEnd);
+              if ((sqlEnd==='COMMIT') && (done.command!=='COMMIT')) {
+                throw new Error('PostgreSQL не подтвердил COMMIT');
+              }
+              return value;
+            } catch (err) {
+              try {
+                await conn.query('ROLLBACK');
+              } catch (errRollback) {
+                discard=errRollback;
+              }
+              throw err;
+            } finally {
+              conn.release(discard);
             }
           };
-          const manualCommit=async ()=>{
-            await finishManual('COMMIT');
-          };
-          const manualRollback=async ()=>{
-            await finishManual('ROLLBACK');
-          };
+          const manualCommit=(beforeCommit)=>finishManual('COMMIT',beforeCommit),
+                manualRollback=()=>finishManual('ROLLBACK');
           resolve({resDB,manualCommit,manualRollback});
           timeoutId=setTimeout(async ()=>{
             try {
@@ -231,13 +241,15 @@ function simpleExecute(context) {
       } catch (err) {
         if ((isManualCommit) && (conn) && (!isRelease)) {
           isRelease=true;
+          let discard;
           try {
             await conn.query('ROLLBACK');
           } catch (e) {
+            discard=e;
             console.log(e);
           } finally {
             try {
-              conn.release();
+              conn.release(discard);
             } catch (e) {
               console.log(e);
             }
@@ -250,6 +262,30 @@ function simpleExecute(context) {
 }
 
 module.exports.simpleExecute = simpleExecute;
+
+//Короткие операции в одной сессии PostgreSQL, без внешних запросов внутри транзакции.
+module.exports.transaction=async (work)=>{
+  const conn=await poolPromise.connect();
+  let discard;
+  try {
+    await conn.query('BEGIN');
+    const result=await work(conn);
+    const done=await conn.query('COMMIT');
+    if (done.command!=='COMMIT') {
+      throw new Error('PostgreSQL не подтвердил COMMIT');
+    }
+    return result;
+  } catch (err) {
+    try {
+      await conn.query('ROLLBACK');
+    } catch (errRollback) {
+      discard=errRollback;
+    }
+    throw err;
+  } finally {
+    conn.release(discard);
+  }
+};
 
 function doubleExecute(context) {
   if (dbConfig.dbtype==='mssql') {

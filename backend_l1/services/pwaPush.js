@@ -27,41 +27,36 @@ try {
 const pushTimeoutMs=10000;
 const blockedPushPorts=new Set([22,25,389,636,1025,3000,3778,5432,5435,6379,7777,7778,7779,7900,8025]);
 
-const isBlockedPushIp=(ip,isDev)=>{
-    let addr=String(ip || '').trim().toLowerCase();
-    if (addr.startsWith('::ffff:')) {
-        const v4=addr.slice(7);
-        if (net.isIP(v4)===4) {
-            addr=v4;
-        }
-    }
-    const ver=net.isIP(addr);
-    if (ver===4) {
-        const [a,b]=addr.split('.').map(Number);
-        if ((a===0) || (a===127) || ((a===169) && (b===254)) || (a>=224)) {
-            return true;
-        }
-        if (!isDev) {
-            if ((a===10) || ((a===172) && (b>=16) && (b<=31)) || ((a===192) && (b===168)) || ((a===100) && (b>=64) && (b<=127))) {
-                return true;
-            }
-        }
-        return false;
-    }
-    if (ver===6) {
-        if ((addr==='::') || (addr==='::1') || (/^fe[89ab][0-9a-f]:/i.test(addr)) || (addr.startsWith('ff'))) {
-            return true;
-        }
-        if ((!isDev) && (/^f[cd][0-9a-f]{2}:/i.test(addr))) {
-            return true;
-        }
-        return false;
-    }
-    return true;
+//Проверка двоичного адреса. Разрешаем только глобальные IPv6, включая проверку DNS при отправке.
+const nonPublicV4=new net.BlockList(),
+      globalV6=new net.BlockList(),
+      reservedV6=new net.BlockList();
+for (const [base,bits] of [
+  ['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],
+  ['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],
+  ['192.88.99.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],
+  ['203.0.113.0',24],['224.0.0.0',3]
+]) {
+  nonPublicV4.addSubnet(base,bits,'ipv4');
+}
+globalV6.addSubnet('2000::',3,'ipv6');
+reservedV6.addSubnet('2001::',23,'ipv6');
+reservedV6.addSubnet('2001:db8::',32,'ipv6');
+reservedV6.addSubnet('2002::',16,'ipv6');
+reservedV6.addSubnet('3fff::',20,'ipv6');
+const isBlockedPushIp=(addr)=>{
+  if (net.isIP(addr)===4) {
+    return nonPublicV4.check(addr,'ipv4');
+  }
+  return ((net.isIP(addr)!==6) || (!globalV6.check(addr,'ipv6')) || (reservedV6.check(addr,'ipv6')));
 };
 
-//в prod проверяем и результат DNS-резолвинга (защита от DNS rebinding во внутреннюю сеть)
-const prodPushHttpsAgent=new https.Agent({
+//Единственное HTTP-исключение — тестовый сервер из run_pw.sh с фиксированным IP.
+const mockPush=(url,isDev)=>((isDev) && (url.protocol==='http:') &&
+  (['flow-ra_playwright','172.18.0.11'].includes(url.hostname)) &&
+  (+url.port>1024) && (!blockedPushPorts.has(+url.port)) && (/^\/push\/\d+$/.test(url.pathname)));
+
+const pushHttpsAgent=new https.Agent({
     keepAlive:false,
     lookup:(hostname,options,callback)=>{
         dns.lookup(hostname,options,(err,address,family)=>{
@@ -70,14 +65,14 @@ const prodPushHttpsAgent=new https.Agent({
                 return;
             }
             if (Array.isArray(address)) {
-                if ((address.length===0) || (address.some((el)=>isBlockedPushIp(el?.address,false)))) {
+                if ((address.length===0) || (address.some((el)=>isBlockedPushIp(el?.address)))) {
                     callback(new Error('Blocked private IP in push endpoint DNS'));
                     return;
                 }
                 callback(null,address);
                 return;
             }
-            if (isBlockedPushIp(address,false)) {
+            if (isBlockedPushIp(address)) {
                 callback(new Error('Blocked private IP in push endpoint DNS'));
                 return;
             }
@@ -98,7 +93,11 @@ const parsePushEndpoint=(endpoint)=>{
         if ((url.username!=='') || (url.password!=='')) {
             return null;
         }
-        if ((url.protocol!=='https:') && (!((url.protocol==='http:') && (isDev)))) {
+        if (mockPush(url,isDev)) {
+            url.hostname='172.18.0.11';
+            return url;
+        }
+        if (url.protocol!=='https:') {
             return null;
         }
         if (url.port!=='') {
@@ -112,7 +111,7 @@ const parsePushEndpoint=(endpoint)=>{
             return null;
         }
         if (net.isIP(host)!==0) {
-            return (!isBlockedPushIp(host,isDev))?url:null;
+            return (!isBlockedPushIp(host))?url:null;
         }
         if (!host.includes('.')) {
             return null;
@@ -155,11 +154,11 @@ async function sendPushNotification(subscription, title, body, actions=[], data 
         data                      // будет доступно в Service Worker
     });
     const sendOpts={timeout:pushTimeoutMs};
-    if ((configs.app_env!=='dev') && (url.protocol==='https:')) {
-        sendOpts.agent=prodPushHttpsAgent;
+    if (url.protocol==='https:') {
+        sendOpts.agent=pushHttpsAgent;
     }
     try {
-        await webpush.sendNotification(subscription, payload, sendOpts);
+        await webpush.sendNotification({...subscription,endpoint:url.href},payload,sendOpts);
         return true;
     } catch (err) {
         // Если подписка недействительна - удаляем её

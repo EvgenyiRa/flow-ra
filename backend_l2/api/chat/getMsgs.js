@@ -18,7 +18,7 @@ module.exports=async (params,authKey)=> {
         if (typeof user!=='boolean') {
           var userObj=JSON.parse(user.json);          
           var lim=15,
-              maxTargetLim=5000,
+              maxTargetLim=60,
               effLim=(hasTargetId)?maxTargetLim:lim;          
           var context = {
             params:[params.groupId],
@@ -57,7 +57,7 @@ module.exports=async (params,authKey)=> {
                           left join REP_USERS R
                             on m.autor_id=r.user_id
                           left join chat_msgs m2
-                            on m2.id=m.parent_id
+                            on m2.id=m.parent_id AND m2.chat_groups_id=m.chat_groups_id
                           left join REP_USERS R2
                             on m2.autor_id=r2.user_id
                           left join chat_groups_admin ga
@@ -70,7 +70,7 @@ module.exports=async (params,authKey)=> {
                          where g.id=$1 and (m.type<>12 or ga.id is not null/*сообщения только админам*/)
                           ${(hasLastId)?` and m.id<$2`:''}
                           ${(hasTargetId)?` and m.id>=$3`:''}
-                         Order by m.id desc
+                         Order by m.id ${(hasTargetId)?'asc':'desc'}
                          Limit ${effLim+1}
                         )
                 Order by id`     
@@ -84,27 +84,40 @@ module.exports=async (params,authKey)=> {
           //console.log('context.SQL',context.sql);
           //common.setParamsForSQL(params,context);
           var rowsDB=await query.find0(context);
-          if (rowsDB.length>effLim) {
-            result.prev=1;
-            rowsDB.shift();
+          //Для перехода первой строкой идёт цель, для обычной подгрузки — ближайшие к lastId.
+          if (!hasTargetId) {
+            rowsDB.reverse();
           }
-          else if (hasTargetId) {
-            //явно смотрим наличие предыдущей строки
-            context = {
-              params:[params.groupId,params.targetId],
-              sql:`SELECT count(1) count_v
-                     from chat_groups g
-                     join chat_groups_members gm
-                       on g.id=gm.chat_groups_id
-                      and gm.user_id=${userObj.id}
-                     join chat_msgs m
-                       on m.chat_groups_id=g.id                         
-                    where g.id=$1 and m.id<$2`     
-            };
-            var rowsE=await query.find0(context);
-            if (rowsE[0].count_v>0) {
-              result.prev=1;  
+          let bytes=0,
+              count=0;
+          for (const row of rowsDB) {
+            bytes+=Buffer.byteLength(JSON.stringify(row));
+            if ((count===effLim) || (bytes>4*1024*1024)) {
+              break;
             }
+            count++;
+          }
+          if ((rowsDB.length>0) && (count===0)) {
+            return {...result,err:true};
+          }
+          const more=(rowsDB.length>count);
+          rowsDB.length=count;
+          if (hasTargetId) {
+            result.next=(more)?1:0;
+            if (count>0) {
+              const prev=await query.find0({
+                params:[params.groupId,rowsDB[0].id,userObj.id],
+                sql:`SELECT 1 FROM chat_msgs m
+                      WHERE m.chat_groups_id=$1 AND m.id<$2 AND (m.type<>12 OR EXISTS (
+                        SELECT 1 FROM chat_groups_admin WHERE chat_groups_id=$1 AND user_id=$3 AND status=1
+                      )) LIMIT 1`
+              });
+              result.prev=(prev.length)?1:0;
+            }
+          }
+          else {
+            result.prev=(more)?1:0;
+            rowsDB.reverse();
           }
           result.rows = rowsDB;
         }

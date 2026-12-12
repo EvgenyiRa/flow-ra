@@ -4,7 +4,7 @@ const query = require('../../db_apis/query.js'),
       common = require('../../services/common.js'),      
       {msg} = require('../../forApi/i18n.js'),
       workParams = require('../../forApi/workParams.js'),
-      configs = require('../../configs/configs.js'),      
+      confirmEmailCode=require('../../forApi/confirmEmailCode.js'),
       commonWorkUsers = require('../../forApi/commonWorkUsers.js'),
       checkCountEmailUser = require('../../forApi/checkCountEmailUser.js'),
       sendCodeEmailUser = require('../../forApi/sendCodeEmailUser.js'),
@@ -31,102 +31,32 @@ module.exports=async (params,authKey)=> {
       if (user!==false) {
         var userObj=JSON.parse(user.json);
         if (params.funcName==='confirm') {
-            var validParams=workParams.getParamsCheck(['code']);
-            var resCheckParams=workParams.check(params,validParams);
-            if (!resCheckParams.prOk) {
-              console.log(resCheckParams);                
-              throw msgErrParams;
+          const check=workParams.check(params,workParams.getParamsCheck(['code']));
+          const key='emailChangeAllowed_'+userObj.authId,
+                email=await redis.client.get(key);
+          if ((!check.prOk) || (!email)) {
+            return {data:{err:1,txt:'srv.paramsCheckError'}};
+          }
+          res=await confirmEmailCode({
+            purpose:'change',email,code:check.val.code,userId:userObj.id,authId:userObj.authId
+          },async (conn,uid)=>{
+            const {rows}=await conn.query(`SELECT u.email FROM rep_users u JOIN rep_users_auth a ON a.user_id=u.user_id
+              WHERE u.user_id=$1 AND u.status=4 AND a.id=$2 AND a.key_socket=$3 FOR UPDATE OF u`,
+            [uid,userObj.authId,authKey]);
+            if (!rows.length) {
+              return {err:1,txt:'srv.paramsCheckError'};
             }
-            var context = {
-              sql:`select CURRENT_TIMESTAMP ctime,
-                          s.insdate,
-                          s.email,
-                          s.code,
-                          coalesce(s.err_count,0) err_count,
-                          EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - s.insdate)) diff_seconds
-                      from rep_users_email s 
-                      join rep_users u
-                        on u.user_id=s.user_id
-                     where u.user_id=${userObj.id}
-                       and u.status=4
-                     order by s.insdate DESC
-                     LIMIT 1`
-            };
-            var resDB = await query.find0(context);
-            if (resDB.length>0) {
-              const maxCountErr=7;                
-              if ((resDB[0].code===resCheckParams.val.code.toLowerCase())  && (resDB[0].err_count<=maxCountErr)) {              
-                const diffInSeconds = resDB[0].diff_seconds;//3 минуты на активацию
-                if (diffInSeconds<maxSecEmailConfirm) {
-                  const newEmail=resDB[0].email.toLowerCase();
-                  const updRows=await query.find0({
-                      sql:`WITH ruOld AS (
-                            SELECT email
-                              FROM REP_USERS
-                             WHERE USER_ID=${userObj.id}
-                          ),
-                          ruUpd AS (
-                            update rep_users
-                               set email=$1
-                              where user_id=${userObj.id}
-                                and not exists (
-                                  select 1
-                                    from rep_users u2
-                                   where u2.user_id!=${userObj.id}
-                                     and u2.status=4
-                                     and lower(u2.email)=lower($1)
-                                )
-                          RETURNING email
-                          ),
-                          insLog AS (
-                          INSERT INTO rep_users_logs(user_id, action, params_new, params_old, user_id_changer, insdate, tab_name,ip)                            
-                              SELECT ${userObj.id},
-                                      'updEmail', 
-                                      to_jsonb(n),
-                                      to_jsonb(o),
-                                      ${userObj.id},
-                                      CURRENT_TIMESTAMP,
-                                      'rep_users',
-                                      $2
-                              FROM ruUpd n
-                              JOIN ruOld o ON 1=1
-                          )
-                          SELECT email FROM ruUpd`,
-                      params:[newEmail,String(userObj.authId ?? '')]
-                  });
-                  if (updRows.length===0) {
-                    res.txt='srv.emailRegisteredEdit';
-                    return {data:res};
-                  }
-                  await query.find0({
-                    params:[userObj.id],
-                    sql:`DELETE FROM rep_users_email WHERE user_id=$1`
-                  });
-                  await redis.client.del('emailChangeAllowed_'+userObj.authId);
-                  userObj.email=newEmail;
-                  await redis.client.set('usr_'+authKey, JSON.stringify(userObj),{EX : configs.redis.ex});                                     
-                  res={err:0,email:userObj.email};
-                }
-                else {
-                  res.txt=msg('srv.activationExpired',{n:maxSecEmailConfirm/60});  
-                }
-              }  
-              else {
-                if (resDB[0].err_count<=maxCountErr) {
-                  res.txt='srv.wrongCode'; 
-                  await query.find({
-                    params:[resDB[0].insdate],
-                    sql:`update rep_users_email 
-                            set err_count=coalesce(err_count,0)+1                           
-                          where user_id=${userObj.id}
-                            and date_trunc('second', insdate)=date_trunc('second', $1::timestamp)`
-                  });  
-                }
-                else {
-                  res.txt=msg('srv.codeErrLimit',{n:maxCountErr});  
-                }
-              }                                
-            }
+            await conn.query('UPDATE rep_users SET email=$1 WHERE user_id=$2 AND status=4',[email,uid]);
+            await conn.query(`INSERT INTO rep_users_logs
+              (user_id,action,params_new,params_old,user_id_changer,insdate,tab_name,ip)
+              VALUES ($1,'updEmail',jsonb_build_object('email',$2::text),jsonb_build_object('email',$3::text),
+                $1,CURRENT_TIMESTAMP,'rep_users',$4)`,[uid,email,rows[0].email,String(userObj.authId)]);
+            return {err:0,email};
+          });
+          if (res.err===0) {
+            await redis.client.sendCommand(['EVAL',"if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0",'1',key,email]);
+            await common.patchSession(authKey,{email});
+          }
         }
         else if (params.funcName==='regenAuthCode') {                    
           var validParams=workParams.getParamsCheck(['email']);              
@@ -171,7 +101,10 @@ module.exports=async (params,authKey)=> {
         }
       }
     } catch (err) {
-      console.log(err);                      
+      if (err.code==='23505') {
+        return {data:{err:1,txt:'srv.emailRegisteredEdit'}};
+      }
+      console.error('Ошибка смены email',err.message);
     }
   }
   return {data:res};

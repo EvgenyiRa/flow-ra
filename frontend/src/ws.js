@@ -1,7 +1,7 @@
 'use strict';
 import * as mediasoupClient from 'mediasoup-client';
 
-import {getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie} from './system.js';
+import {getAuth,getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie} from './system.js';
 import {getTableContactsRef} from './Aside';
 import useStoreChat from './store/chat';
 import usePwaInstallButton from './store/pwaInstallButton';
@@ -1160,18 +1160,17 @@ const resolvePendingFalse=(ws)=>{
 //(раньше каждый вызов открывал свой сокет, а предыдущие оставались открытыми)
 let reconnectPromise=null;
 const reconnect=()=>{
+  if (manualWsClose) {
+    return Promise.resolve({...wsStatDef});
+  }
   if (reconnectPromise===null) {
     //wsStat сбрасывается в начале init - после неудачной попытки ключ берём из localStorage
-    const keyAuth=wsStat.keyAuth || localStorage.getItem('keyAuth');
+    const keyAuth=localStorage.getItem('keyAuth');
     if (!keyAuth) {
       return Promise.resolve({...wsStatDef});
     }
-    reconnectPromise=init(keyAuth,true).then((resWsCon)=>{
+    reconnectPromise=init(keyAuth,true).finally(()=>{
       reconnectPromise=null;
-      if ((resWsCon?.auth) && (resWsCon.keyAuth)) {
-        localStorage.setItem('keyAuth',resWsCon.keyAuth);
-      }
-      return resWsCon;
     });
   }
   return reconnectPromise;
@@ -1272,6 +1271,8 @@ const setNewMsgContacts=(params,refTableContacts)=>{
 const wsStatDef={
   connect:false,
   auth:false,
+  message:undefined,
+  invalidSession:false,
   keyAuth:undefined,
   user:undefined,
   //двухфакторная аутентификация: {token,email,ttl,codeLength,triesLeft} - код отправлен на email/неверный код
@@ -1554,6 +1555,10 @@ const scheduleAutoReconnect=()=>{
     reconnect().then((resWsCon)=>{
       if (resWsCon?.auth) {
         autoReconnectAttempt=0;
+        //Если первое восстановление при открытии страницы сорвалось, на экране ещё форма входа.
+        if ((!getAuth()) && (!manualWsClose) && (localStorage.getItem('keyAuth')===resWsCon.keyAuth)) {
+          window.location.reload();
+        }
       }
       else if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
         scheduleAutoReconnect();
@@ -1594,7 +1599,7 @@ const init=(login,pwd,extra)=> {
     const resolveInit=(res)=>{
       if (!resolved) {
         resolved=true;
-        resolve(res);
+        resolve({...res});
       }
     }
     wsCloseCurrent=()=>{
@@ -1701,10 +1706,15 @@ const init=(login,pwd,extra)=> {
             } 
           }
           else if (type==='authRes') {
+            if ((wsClient!==wsThis) || (manualWsClose) || ((resDecode.data.data.auth) && (wsThis.readyState!==WebSocket.OPEN))
+              || ((pwd===true) && (localStorage.getItem('keyAuth')!==login))) {
+              resolveInit(wsStatDef);
+              wsThis.close();
+              return;
+            }
             gotAuthRes=true;
             const dataP=resDecode.data;
             wsStat.auth=dataP.data.auth;
-            console.log('Auth result',dataP.data);
             if (wsStat.auth) { 
               wasAuthed=true;
               autoReconnectAttempt=0; 
@@ -1724,6 +1734,10 @@ const init=(login,pwd,extra)=> {
             }
             else {
               wsStat.message=dataP.data.message;
+              wsStat.invalidSession=((pwd===true) && (wsStat.message==='srv.wrongLoginPwd'));
+              if ((wsStat.invalidSession) && (wsThis.readyState===WebSocket.CLOSED)) {
+                revokeLocalSessionAndReload();
+              }
               if (dataP.data.twoFactorStep===true) {
                 //двухфакторная аутентификация: сервер не закрывает сокет (закрытие могло бы опередить этот ответ) -
                 //закрываем сами, сняв обработчики: wsStat общий и со следующим подключением (ввод кода)
@@ -1758,7 +1772,12 @@ const init=(login,pwd,extra)=> {
             eventData=eventData.substring(tekIndexZ+1);
             const params=JSON.parse(eventData);
             let res={};            
-            if (methodName==='webRtcNewProduce') {
+            if (methodName==='sessionHash') {
+              if ((wsClient===wsThis) && (wsStat.user) && (typeof params.hash==='string')) {
+                wsStat.user.hash=params.hash;
+              }
+            }
+            else if (methodName==='webRtcNewProduce') {
               const vc=vcThis;
               if ((typeof vc==='object') && (vc.hasOwnProperty('className')) && (vc.className==='VideoChat') && (!vc._closed) && (vc.state.device) && (vc.state.recvTransport)) {
                 try {
@@ -1969,7 +1988,9 @@ const init=(login,pwd,extra)=> {
         if (wsClient===wsThis) {
           wsCloseCurrent=null;
           wsStat.connect=false;
-          wsStat.message=event.reason;
+          if (!gotAuthRes) {
+            wsStat.message=event.reason;
+          }
           if (!manualWsClose) {
             if (typeof callbacksWs['videoCallWsClosed']==='function') {
               try {
@@ -1978,11 +1999,11 @@ const init=(login,pwd,extra)=> {
                 console.log(err);
               }
             }
-            if ((event.reason==='Auth revoked') && (localStorage.getItem('keyAuth')!==null)) {
+            if ((event.reason==='Auth revoked') && (wsStat.keyAuth) && (localStorage.getItem('keyAuth')===wsStat.keyAuth)) {
               revokeLocalSessionAndReload();
             }
             else if (((wasAuthed) || (pwd===true)) && (localStorage.getItem('keyAuth')!==null)) {
-              if ((pwd===true) && (gotAuthRes) && (!wsStat.auth) && (wsStat.message!=='srv.authUnavailable')) {
+              if ((wsStat.invalidSession) && (localStorage.getItem('keyAuth')===login)) {
                 revokeLocalSessionAndReload();
               }
               else {
@@ -2009,6 +2030,13 @@ const init=(login,pwd,extra)=> {
   });
 }
 
+//Выход не открывает соединение и отменяет уже начатое восстановление.
+const beginLogout=()=>{
+    manualWsClose=true;
+    clearAutoReconnect();
+    return ((wsStat.auth) && (wsStat.connect) && (wsClient?.readyState===WebSocket.OPEN) && (reconnectPromise===null));
+}
+
 const wsClose=()=>{
     manualWsClose=true;
     clearAutoReconnect();
@@ -2025,6 +2053,7 @@ function setWsStat(wsStatIn) {
 
 export {
   init,
+  beginLogout,
   wsClose,
   api,
   apiStr,

@@ -32,7 +32,6 @@ import {api} from '../ws.js';
 import {tx,txs,setLang} from '../i18n.js';
 import LangSelect from '../components/LangSelect';
 
-let keyAuth;
 
 const maxSizeUserPhoto=10;
 
@@ -213,7 +212,10 @@ export function BlockPhotoEdit({
             var formData = new FormData();
             formData.append('origin', blob);
             formData.append('mini', blobMini);
-            keyAuth=localStorage.getItem('keyAuth') || keyAuth;
+            const keyAuth=localStorage.getItem('keyAuth');
+            if (!keyAuth) {
+              throw new Error('Нет сессии');
+            }
             const headersF={
               token: keyAuth
             }
@@ -502,7 +504,6 @@ function Settings() {
   var [loadBlocks, setLoadBlocks] = useState(null);  
     
   useEffect(() => {
-    keyAuth=localStorage.getItem('keyAuth');
     //получаем данные для динамических блоков
     const resBlock=[];
     api.forms.settings.gen().then((res)=>{

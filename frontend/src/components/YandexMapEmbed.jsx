@@ -61,6 +61,13 @@ class YandexMapEmbed extends React.Component {
       if ((this.state.lon!==null) && (this.state.lat!==null) && (this.state.lon!=='') && (this.state.lat!=='')
           && (Number.isFinite(lat)) && (Number.isFinite(lon))
           && (lat>=-90) && (lat<=90) && (lon>=-180) && (lon<=180)) {
+        const point=lat+','+lon;
+        if (this.state.visiblePoint!==point) {
+          return <div>
+            <div>{tx('map.lat')} {lat}, {tx('map.lon')} {lon}</div>
+            <Button type="button" onClick={()=>this.setState({visiblePoint:point})}>{tx('map.showExternal')}</Button>
+          </div>;
+        }
         return <a
                   href={`https://yandex.ru/maps/?pt=${lon},${lat},pm2rdl1&z=${zoom}&l=map`}
                   title={tx('map.openYandex')}
@@ -142,7 +149,7 @@ class YandexMapEmbed extends React.Component {
       <div className='yandexMapRoot'>
         <AlertPlus ref={this.refAlertPlus}/>
         <InputsPos/>
-        <div className='zoom'>
+        <div className='zoom' hidden={this.state.visiblePoint!==(+this.state.lat+','+(+this.state.lon))}>
           <input 
             type="range" 
             id={this.zoomInputId}

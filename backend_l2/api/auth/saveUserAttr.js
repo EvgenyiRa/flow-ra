@@ -42,26 +42,18 @@ module.exports=async (key,val,authKey,...others)=> {
           keysCkeck.push('password');  
         } 
         //символы ФИО - по языку интерфейса сессии
-        const userLang=await common.getUserRedis(authKey).then((u)=>((u!==false)?JSON.parse(u.json).lang:null)).catch(()=>null);
-        var keyObj=workParams.getParamsCheck(keysCkeck,userLang);
-        var paramsCheck={[key]:val};
-        if (key==='email') {
-          paramsCheck={
-            email:val.email,
-            password:val.pwd
-          }  
-        }
-        var resCheckKey=workParams.check(paramsCheck,keyObj);
-        if (!resCheckKey.prOk) {
-          console.log(resCheckKey);                
-          throw msgErrParams;
-        }
-        if (key==='email') {
-          resCheckKey.val.email=resCheckKey.val.email.toLowerCase();
-        }
-        var user=await common.getUserRedis(authKey);
-        if (user!==false) {
-          var userObj=JSON.parse(user.json);          
+        const user=await common.getUserRedis(authKey);
+        if (user) {
+          const userObj=JSON.parse(user.json),
+                keyObj=workParams.getParamsCheck(keysCkeck,userObj.lang),
+                paramsCheck=(key==='email')?{email:val.email,password:val.pwd}:{[key]:val},
+                resCheckKey=workParams.check(paramsCheck,keyObj);
+          if ((!resCheckKey.prOk) || ((key==='email') && (val.pwd!==resCheckKey.val.password))) {
+            throw msgErrParams;
+          }
+          if (key==='email') {
+            resCheckKey.val.email=resCheckKey.val.email.toLowerCase();
+          }
           if ((resCheckKey.val[key]===userObj[key]) || ((key==='email') && (typeof userObj.email==='string') && (resCheckKey.val.email===userObj.email.toLowerCase()))) {
             throw msgErrParams;  
           }          
@@ -105,7 +97,7 @@ module.exports=async (key,val,authKey,...others)=> {
               params:[resCheckKey.val[key]],
             });
             userObj[key]=resCheckKey.val[key];
-            await redis.client.set('usr_'+authKey, JSON.stringify(userObj),{EX : configs.redis.ex});
+            await common.patchSession(authKey,{[key]:userObj[key]});
             return {r:1};
           }  
           else if (key==='email') {

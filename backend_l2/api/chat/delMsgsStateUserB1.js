@@ -30,7 +30,7 @@ module.exports=async (groupId,msgId,userHash,msgIds,...others)=> {
                       join chat_msgs_state s
                         on s.msg_id=m.id
                        and s.user_id=r.user_id                                            
-                     Where r.hash=$3                        
+                     Where r.hash=$3 AND r.status=4
                  )
                  Delete From chat_msgs_state s
                   USING msgs_sa s2

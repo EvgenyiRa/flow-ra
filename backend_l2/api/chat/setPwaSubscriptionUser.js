@@ -7,46 +7,43 @@ const net = require('net'),
 //порты внутренних сервисов инфраструктуры, куда push-уведомления никогда не должны обращаться
 const blockedPushPorts=new Set([22,25,389,636,1025,3000,3778,5432,5435,6379,7777,7778,7779,7900,8025]);
 
-const isBlockedPushIp=(ip,isDev)=>{
-  let addr=String(ip || '').trim().toLowerCase();
-  if (addr.startsWith('::ffff:')) {
-    const v4=addr.slice(7);
-    if (net.isIP(v4)===4) {
-      addr=v4;
-    }
+//Проверка двоичного адреса. Разрешаем только глобальные IPv6, включая проверку DNS при отправке.
+const nonPublicV4=new net.BlockList(),
+      globalV6=new net.BlockList(),
+      reservedV6=new net.BlockList();
+for (const [base,bits] of [
+  ['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],
+  ['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],
+  ['192.88.99.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],
+  ['203.0.113.0',24],['224.0.0.0',3]
+]) {
+  nonPublicV4.addSubnet(base,bits,'ipv4');
+}
+globalV6.addSubnet('2000::',3,'ipv6');
+reservedV6.addSubnet('2001::',23,'ipv6');
+reservedV6.addSubnet('2001:db8::',32,'ipv6');
+reservedV6.addSubnet('2002::',16,'ipv6');
+reservedV6.addSubnet('3fff::',20,'ipv6');
+const isBlockedPushIp=(addr)=>{
+  if (net.isIP(addr)===4) {
+    return nonPublicV4.check(addr,'ipv4');
   }
-  const ver=net.isIP(addr);
-  if (ver===4) {
-    const [a,b]=addr.split('.').map(Number);
-    //loopback, 0.0.0.0/8, link-local (cloud metadata 169.254.169.254), multicast/reserved запрещены всегда
-    if ((a===0) || (a===127) || ((a===169) && (b===254)) || (a>=224)) {
-      return true;
-    }
-    //в prod дополнительно запрещены приватные сети RFC1918 и CGNAT (в dev разрешён контейнер playwright 172.18.0.11)
-    if (!isDev) {
-      if ((a===10) || ((a===172) && (b>=16) && (b<=31)) || ((a===192) && (b===168)) || ((a===100) && (b>=64) && (b<=127))) {
-        return true;
-      }
-    }
-    return false;
-  }
-  if (ver===6) {
-    if ((addr==='::') || (addr==='::1') || (/^fe[89ab][0-9a-f]:/i.test(addr)) || (addr.startsWith('ff'))) {
-      return true;
-    }
-    if ((!isDev) && (/^f[cd][0-9a-f]{2}:/i.test(addr))) {
-      return true;
-    }
-    return false;
-  }
-  return true;
+  return ((net.isIP(addr)!==6) || (!globalV6.check(addr,'ipv6')) || (reservedV6.check(addr,'ipv6')));
 };
+
+//Единственное HTTP-исключение — тестовый сервер из run_pw.sh с фиксированным IP.
+const mockPush=(url,isDev)=>((isDev) && (url.protocol==='http:') &&
+  (['flow-ra_playwright','172.18.0.11'].includes(url.hostname)) &&
+  (+url.port>1024) && (!blockedPushPorts.has(+url.port)) && (/^\/push\/\d+$/.test(url.pathname)));
 
 const isAllowedPushUrl=(url,isDev)=>{
   if ((url.username!=='') || (url.password!=='')) {
     return false;
   }
-  if ((url.protocol!=='https:') && (!((url.protocol==='http:') && (isDev)))) {
+  if (mockPush(url,isDev)) {
+    return true;
+  }
+  if (url.protocol!=='https:') {
     return false;
   }
   if (url.port!=='') {
@@ -61,7 +58,7 @@ const isAllowedPushUrl=(url,isDev)=>{
   }
   const ipVer=net.isIP(host);
   if (ipVer!==0) {
-    return !isBlockedPushIp(host,isDev);
+    return !isBlockedPushIp(host);
   }
   //запрещаем короткие внутренние имена Docker-контейнеров без домена (files, d-redis, d-pg, backend_l1 и т.д.)
   if (!host.includes('.')) {
@@ -114,16 +111,18 @@ module.exports=async (subscriptionsIn,authKey)=> {
         if (user!==false) {
           const userObj=JSON.parse(user.json);
           const context = {
-            params:[subscriptions.endpoint,subscriptions],
+            params:[subscriptions.endpoint,subscriptions,userObj.authId,authKey],
             sql:`INSERT INTO rep_users_pwa_subscriptions (endpoint, user_id, subscription)
-                 VALUES ($1, ${userObj.id}, $2)
+                 SELECT $1,a.user_id,$2 FROM rep_users_auth a
+                   WHERE a.id=$3 AND a.key_socket=$4 AND a.user_id=${userObj.id}
+                   FOR SHARE
                      ON CONFLICT (endpoint)
-                     DO UPDATE SET subscription = $2, user_id=${userObj.id}, updated_at = CURRENT_TIMESTAMP`
+                     DO UPDATE SET subscription = $2, user_id=${userObj.id}, updated_at = CURRENT_TIMESTAMP RETURNING user_id`
           };
           //console.log('context.SQL',context.sql);
           //common.setParamsForSQL(params,context);
           var resultDB = await query.find0(context);
-          result={ok:true};
+          result={ok:(resultDB.length===1)};
         }
       } catch (err) {
         console.log('err chat.setPwaSubscriptionUser',err);

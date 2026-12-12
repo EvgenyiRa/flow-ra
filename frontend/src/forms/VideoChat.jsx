@@ -746,7 +746,8 @@ export function VideoCallWindow() {
   }
 
   const hangup=async ()=>{
-    const callId=useStoreVideoCall.getState().call?.callId;
+    const {call,generation}=useStoreVideoCall.getState(),
+          callId=call?.callId;
     if (callId) {
       //ждем подтверждения сервера не дольше 3 секунд
       await Promise.race([
@@ -754,8 +755,7 @@ export function VideoCallWindow() {
         new Promise(resolve=>setTimeout(resolve,3000))
       ]);
     }
-    const curCall=useStoreVideoCall.getState().call;
-    if ((!callId) || (curCall?.callId===callId)) {
+    if (useStoreVideoCall.getState().generation===generation) {
       useStoreVideoCall.getState().clearCall();
     }
   }

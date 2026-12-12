@@ -208,7 +208,7 @@ for (const key in mediaTypeMap) {
   mediaTypeMapReverse[mediaTypeMap[key]]=key;
 }
 
-let user,keyAuth,scrollableLastEvents;
+let user,scrollableLastEvents;
 
 const defChatState={val:'',row:1,visSend:false,edit:0};
 //поля ответа на сообщение в состоянии поля ввода (переотправка - отдельно, массив fwdRows)
@@ -489,13 +489,18 @@ function Chat(props) {
     if ((!table) || (refPrevMsgsTable.current===table)) {
       return false;
     }
-    // Сервер выбирает id < lastId. Оставляем кнопку подгрузки до успешного ответа.
-    const [marker,first]=table.state.rows;
-    if ((marker?.id!==-1) || (!first)) {
+    const rows=table.state.rows,
+          marker=rows[0],
+          targeted=(typeof targetId==='number'),
+          index=(targeted)?rows.findIndex(r=>r.id>targetId):1,
+          first=rows[index],
+          lower=rows[index-1],
+          inside=(lower?.id>0);
+    if ((!first) || (!lower) || ((inside) && ((!targeted) || (!first.gapBefore)))) {
       return false;
     }
     const params={groupId:table.props.obj.paramGroup.groupId,lastId:first.id};
-    if (typeof targetId==='number') {
+    if (targeted) {
       params.targetId=targetId;
     }
     refPrevMsgsTable.current=table;
@@ -513,14 +518,23 @@ function Chat(props) {
       if ((refTabMsgs.current!==table) || (res?.err) || (!Array.isArray(res?.rows))) {
         return false;
       }
-      const older=await table.props.obj.beforeSetRes(res,table,true);
+      if ((targeted) && (!res.rows.length) && (!inside)) {
+        return false;
+      }
+      const older=await table.props.obj.beforeSetRes((inside)?{...res,prev:0}:res,table,true);
+      if ((inside) && (older.length) && (targetId>lower.id+1)) {
+        older[0]={...older[0],gapBefore:true};
+      }
       if ((refTabMsgs.current!==table) || (table.state.rows[0]!==marker)) {
         return false;
       }
-      const anchor=((isGoToTarget) && (params.targetId!==undefined))?targetId:first.id;
+      const anchor=((isGoToTarget) && (targeted))?(older.find(r=>r.id>0)?.id ?? first.id):first.id;
       return await new Promise(resolve=>{
         // Сохраняем сообщения, пришедшие по WebSocket во время загрузки.
-        table.setState(prev=>({rows:mergeChatRows(older,prev.rows.slice(1))}),()=>{
+        table.setState(prev=>{
+          const kept=(inside)?prev.rows:prev.rows.slice(1);
+          return {rows:mergeChatRows(older,kept.map(r=>(r.id===first.id)?{...r,gapBefore:(res.next===1)}:r))};
+        },()=>{
           table.props.obj.afterLoadRows(undefined,undefined,anchor,resolve);
         });
       });
@@ -669,7 +683,6 @@ function Chat(props) {
   useEffect(() => {
     // Получение списка устройств при монтировании компонента
     user=getAuth();
-    keyAuth=localStorage.getItem('keyAuth');
   }, [api]);
   
   useEffect(() => {
@@ -2034,10 +2047,13 @@ function Chat(props) {
                             }
                           }
                           if (allUsers.length>0) {
-                            return await api.chat.getUsersInfo({
-                              groupId:refTabMsgs.current.props.obj.paramGroup.groupId,
-                              allUsers
-                            });
+                            const ids=[...new Set(allUsers)],
+                                  groupId=refTabMsgs.current.props.obj.paramGroup.groupId,
+                                  result={};
+                            for (let i=0;i<ids.length;i+=200) {
+                              Object.assign(result,await api.chat.getUsersInfo({groupId,allUsers:ids.slice(i,i+200)}));
+                            }
+                            return result;
                           }
                           return false;
                         }
@@ -2156,7 +2172,17 @@ function Chat(props) {
           }
           
           var blockGen=()=>{                        
-            return (row.id!==-1)?<div className={`chat-msg-group${(row.autor_id===user.id)?' chat-msg-group-user':''}`}>
+            return (row.id!==-1)?<>
+              {(row.gapBefore)?<div className="prevMsg">
+                <Button onClick={()=>{
+                  const rows=refTabMsgs.current.state.rows,
+                        idx=rows.findIndex(r=>r.id===row.id);
+                  if (rows[idx-1]?.id>0) {
+                    getPrevMsgs(rows[idx-1].id+1,true);
+                  }
+                }}>{tx('olap.loadMore')}</Button>
+              </div>:null}
+              <div className={`chat-msg-group${(row.autor_id===user.id)?' chat-msg-group-user':''}`}>
               {(autorChange)?
                 <>
                   <div className={`autor-${(row.autor_id===user.id)?'user':'other'}`}>
@@ -2192,7 +2218,7 @@ function Chat(props) {
                 </div>
                 
               </div>
-            </div>
+            </div></>
             :<div className='prevMsg'>
               <Button
                 onClick={(e)=>{
@@ -2547,13 +2573,17 @@ function Chat(props) {
         //mediaRecorder.current.chunk = [];
         const formData = new FormData();
         formData.append('file', blob, 'f.webm');
+        const token=localStorage.getItem('keyAuth');
+        if (!token) {
+          throw new Error('Нет сессии');
+        }
         const resSM = await fetch(
           `/files/set`, 
           {
             method: 'POST',
             body: formData,
             headers: {
-              token: localStorage.getItem('keyAuth') || keyAuth,
+              token,
               groupId,
               type: typeIn
             }
@@ -3064,13 +3094,17 @@ function Chat(props) {
                   formData.append(encodeURIComponent(row.name), row.file);
                 }
                 const typeOut='o';
+                const token=localStorage.getItem('keyAuth');
+                if (!token) {
+                  throw new Error('Нет сессии');
+                }
                 const resSM = await fetch(
                   `/files/set`, 
                   {
                     method: 'POST',
                     body: formData,
                     headers: {
-                      token: localStorage.getItem('keyAuth') || keyAuth,
+                      token,
                       groupId,
                       type: typeOut
                     }

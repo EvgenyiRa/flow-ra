@@ -1,7 +1,6 @@
 'use strict';
 const query = require('../../db_apis/query.js'),
       common = require('../../services/common.js'),
-      redis = require('../../services/redis.js'),
       getSqlUserBroadcast = require('../../forApi/getSqlUserBroadcast.js');
 
 module.exports=async (params,authKey,isSystem,...others)=> {
@@ -47,7 +46,9 @@ module.exports=async (params,authKey,isSystem,...others)=> {
             try {
               const obj=JSON.parse(raw);
               if ((typeof obj!=='object') || (obj===null) || (!Array.isArray(obj.p)) || (obj.p.length<2)
+                  || (obj.p.some(v=>((typeof v!=='number') && ((typeof v!=='string') || (!v.trim())))))
                   || (!Number.isFinite(+obj.p[0])) || (!Number.isFinite(+obj.p[1]))
+                  || (Math.abs(+obj.p[0])>90) || (Math.abs(+obj.p[1])>180)
                   || ((obj.t!==undefined) && (typeof obj.t!=='string'))) {
                 return null;
               }
@@ -58,6 +59,7 @@ module.exports=async (params,authKey,isSystem,...others)=> {
               return null;
             }
           };
+          let hasUpload=false;
           const paramsDB=(params.hasOwnProperty('isDel'))?[params['groupId']]:[params['txt'],params['groupId']];
           const isEditTxt=((params.edit>0) && (!params.hasOwnProperty('isDel')));
           if (isEditTxt) {
@@ -118,7 +120,7 @@ module.exports=async (params,authKey,isSystem,...others)=> {
             }
             paramsDB.push(params['type']);
             if ((typeMedia.hasOwnProperty(params['type'])) && (params.edit===0)) {
-              //если медиа и это добавление сообщения (не редактирование/удаление) получаем ключи файлов
+              //Ключ загрузки проверяется повторно при вставке, в той же транзакции.
               let redisKey,
                   msgObj;
               if (typeMedia[params['type']]==='o') {
@@ -131,21 +133,21 @@ module.exports=async (params,authKey,isSystem,...others)=> {
               else {
                 redisKey=params['txt'];                  
               }
-              if ((typeof redisKey!=='string') || (!/^[0-9a-f.]{8,64}$/i.test(redisKey))) {
+              if ((typeof redisKey!=='string') || (!/^[0-9a-f]{48}$/.test(redisKey))) {
                 return [];
               }
-              const redisKeyFull=`files_${redisKey}`;
-              const redisKeyExists=await redis.client.exists(redisKeyFull);
-              if (!redisKeyExists) {
+              const pending=await query.find0({
+                sql:`SELECT files FROM chat_pending_uploads
+                      WHERE ticket=$1 AND group_id=$2 AND user_id=$3
+                        AND retry_at IS NULL AND expires_at>clock_timestamp()`,
+                params:[redisKey,params.groupId,userObj.id]
+              });
+              const files=pending[0]?.files;
+              if ((!Array.isArray(files)) || (!files.length) || (files[0].t!==typeMedia[params.type])) {
                 return [];
               }
-              const filesJSON=await redis.client.get(redisKeyFull),
-                    files=(typeof filesJSON==='string')?JSON.parse(filesJSON):null;
-              if ((!Array.isArray(files)) || (files.length===0) || (files[0].t!==typeMedia[params['type']])) {
-                //на файловом сервере должно удалиться само, т.к. сработает проверка через 30 секунд о наличии ключа редиса 
-                return [];
-              }
-              await redis.client.del(redisKeyFull);                          
+              paramsDB.push(redisKey);
+              hasUpload=true;
               if ((files.length===1) && ((files[0].t==='v') || (files[0].t==='a'))) {
                 paramsDB[0]=files[0].k; 
               }
@@ -191,6 +193,13 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                        and gm.chat_groups_id=$2
                        and (g.type=1 or (${(isSystem===true)?'true':'false'}) or (gm.status in (1,6) and g.type=2) or (g.type=3 and ga.id is not null))/*можно писать только в подтвержденные группы, в каналы - только админы*/                        
                   ),
+                  ${(hasUpload)?`claimed AS (
+                     DELETE FROM chat_pending_uploads
+                      WHERE ticket=$4 AND group_id=$2 AND user_id=${userObj.id}
+                        AND expires_at>clock_timestamp() AND retry_at IS NULL
+                        AND EXISTS (SELECT 1 FROM group_info)
+                      RETURNING ticket
+                  ),`:''}
                   ins_msg AS (
                   ${(params.edit===0)?
                       `INSERT INTO chat_msgs(chat_groups_id, autor_id, insdate, txt, stage,type${(params.hasOwnProperty('parentId'))?',parent_id,parent_type':''}) 
@@ -211,6 +220,7 @@ module.exports=async (params,authKey,isSystem,...others)=> {
                               :''
                               }
                          from group_info gm
+                         ${(hasUpload)?'cross join claimed':''}
                       RETURNING id${(typeMedia.hasOwnProperty(params['type']))?',txt':''}`
                   :
                       (params.hasOwnProperty('isDel'))?

@@ -1,7 +1,5 @@
 'use strict';
 const query = require('../../db_apis/query.js'),
-      configs = require('../../configs/configs.js'),
-      redis=require('../../services/redis.js'),
       common = require('../../services/common.js'),
       auth2fa = require('../../forApi/auth2fa.js'),
       authLdap = require('../../forApi/authLdap.js'),
@@ -65,61 +63,35 @@ module.exports=async (login,pwd,visContacts,pwaEndpoint,langIn,ip,keySocket)=> {
         }
         else if (pwdType==='boolean') {
           if (pwdType) {
-            const user=await common.getUserRedis(login);
-            if (typeof user!=='boolean') {
-                const userObj=JSON.parse(user.json);
-                if (userObj.ip===ip) {
-                  //проверяем актуальный статус пользователя и его права в БД (блокировка/удаление/снятие прав)
-                  const rowsU=await query.find0({
-                    params:[userObj.id],
-                    sql:`SELECT fio, login, email, phone, status, hash
-                           FROM rep_users
-                          WHERE user_id=$1`
-                  });
-                  if ((rowsU.length===0) || (+rowsU[0].status!==4)) {
-                    await redis.client.del('usr_'+login);
-                    return result;
-                  }
-                  const rowsR=await query.find0({
-                    params:[userObj.id],
-                    sql:`SELECT ur.right_id "RIGHT_ID",
-                                r.name "RIGHT_NAME",
-                                r.sysname "RIGHT_SYSNAME"
-                           FROM rep_users_rights ur
-                           JOIN rep_rights r
-                             ON r.rights_id=ur.right_id
-                          WHERE ur.user_id=$1`
-                  });
-                  userObj.fio=rowsU[0].fio;
-                  userObj.login=rowsU[0].login;
-                  userObj.email=rowsU[0].email;
-                  userObj.phone=rowsU[0].phone;
-                  userObj.hash=rowsU[0].hash;
-                  userObj.rights=(rowsR.length>0)?rowsR:false;
-                  if (lang!==null) {
-                    userObj.lang=lang;
-                  }
+            const user=await common.getUserRedis(login,true);
+            if (user) {
+              const obj=JSON.parse(user.json);
+              if ((obj.ip===ip) && (await common.patchSession(login,{
+                rights:obj.rights,hash:obj.hash,lang:lang || obj.lang,
+                fio:obj.fio,login:obj.login,email:obj.email,phone:obj.phone
+              }))) {
+                const rows=await query.find0({
+                  params:[obj.authId,visContacts,pwaEndpoint,lang,login,obj.id],
+                  sql:`UPDATE rep_users_auth a
+                          SET state=true,updstate=CURRENT_TIMESTAMP,is_system=false,
+                              vis_contacts=$2,pwa_endpoint=$3,lang=COALESCE($4,a.lang)
+                         FROM rep_users u
+                        WHERE a.id=$1 AND a.key_socket=$5 AND a.user_id=$6
+                          AND u.user_id=a.user_id AND u.status=4
+                    RETURNING u.fio,u.login,u.email,u.phone,u.hash,a.lang`
+                });
+                if (rows.length) {
+                  result.user={...obj,...rows[0]};
                   result.res=true;
-                  result.user=userObj;
-                  //await redis.client.set('usrk_'+login, 1,{EX : configs.redis.ex});
-                  await query.find0({
-                    params:[userObj.authId,visContacts,pwaEndpoint,lang],
-                    sql:`UPDATE rep_users_auth 
-                            SET state=true,
-                                updstate=CURRENT_TIMESTAMP,
-                                is_system=false,
-                                vis_contacts=$2, 
-                                pwa_endpoint=$3,
-                                lang=COALESCE($4,lang)
-                          WHERE id=$1`
-                  });
-                  //await redis.client.del('usr_'+login);
-                  await redis.client.set('usr_'+login, JSON.stringify(userObj),{EX : configs.redis.ex});
                 }
+              }
             }
           }
         }
       } catch (err) {
+        if (pwd===true) {
+          result.authMessage='srv.authUnavailable';
+        }
         console.log(err);
       }
     }

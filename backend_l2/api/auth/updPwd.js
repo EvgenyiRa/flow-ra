@@ -12,7 +12,7 @@ const query = require('../../db_apis/query.js'),
       commonWorkUsers = require('../../forApi/commonWorkUsers.js'),
       redisMutex = require('../../forApi/redisMutex.js'),
       authLdap = require('../../forApi/authLdap.js'),
-      {revokeUserSessions} = require('../../forApi/userSessions.js'),
+      {revokeInTransaction,finishRevocation} = require('../../forApi/userSessions.js'),
       authDel=require('./del.js'),
       dbConfig = configs.database;
 
@@ -28,7 +28,7 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
       const pwdRule=workParams.getParamsCheck('password');
       pwdRule.valueMissing=true;
       const resCheckPwd=workParams.check({password:pwdNew},{password:pwdRule});
-      if ((!resCheckPwd.prOk) || (pwdOld.length>1024)) {
+      if ((!resCheckPwd.prOk) || (pwdNew!==resCheckPwd.val.password) || (pwdOld.length>1024)) {
         result.err='srv.paramsCheckError';
         return result;
       }
@@ -80,7 +80,7 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
                          ruUpd AS (
                           update rep_users
                              set password=$2
-                           where user_id=${userData.id}    
+                           where user_id=${userData.id} AND status=4 AND password=$1
                           RETURNING password
                           )
                           INSERT INTO rep_users_logs(user_id, action, params_new, params_old, user_id_changer, insdate, tab_name)                            
@@ -96,6 +96,10 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
                     isManualCommit:true
                   };
                 const resDB=await query.find(context);
+                if ((dbConfig.dbtype==='pg') && (!resDB.resDB.rowCount)) {
+                  await resDB.manualRollback();
+                  return result;
+                }
                 const {subject,html}=emailTpl.build('pwdChanged',userData.lang);
                 const emailOptions={
                   from: (!!configs.email.from)?configs.email.from:configs.email.auth.user, // sender address
@@ -115,11 +119,11 @@ module.exports=async (pwdOld,pwdNew,keyAuth)=> {
                   }
                 }
                 else {
-                  result.r=1;
                   if (dbConfig.dbtype==='pg') {
-                    await resDB.manualCommit();
+                    const revoked=await resDB.manualCommit(conn=>revokeInTransaction(conn,userData.id,keyAuth));
+                    await finishRevocation(revoked);
                   }
-                  await revokeUserSessions(userData.id,keyAuth);
+                  result.r=1;
                 }
               }
               else {

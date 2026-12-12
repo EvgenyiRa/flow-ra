@@ -467,6 +467,7 @@ const messages={
     //map
     'map.noCoords':'Не удалось получить текущие координаты',
     'map.noGeo':'Геолокация не поддерживается этим браузером',
+    'map.showExternal':'Загрузить карту с Яндекса',
     'map.openYandex':'Открыть позицию на Яндекс-картах',
     'map.lat':'Широта',
     'map.lon':'Долгота',
@@ -1529,6 +1530,7 @@ const messages={
     //map
     'map.noCoords':'Could not get the current coordinates',
     'map.noGeo':'Geolocation is not supported by this browser',
+    'map.showExternal':'Load map from Yandex',
     'map.openYandex':'Open the location in Yandex Maps',
     'map.lat':'Latitude',
     'map.lon':'Longitude',
@@ -2591,6 +2593,7 @@ const messages={
     //map
     'map.noCoords':'无法获取当前坐标',
     'map.noGeo':'此浏览器不支持地理定位',
+    'map.showExternal':'从 Yandex 加载地图',
     'map.openYandex':'在 Yandex 地图中打开位置',
     'map.lat':'纬度',
     'map.lon':'经度',

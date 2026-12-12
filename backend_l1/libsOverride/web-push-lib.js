@@ -356,6 +356,8 @@ WebPushLib.prototype.sendNotification = function(subscription, payload, options)
 
       if (requestDetails.timeout) {
         httpsOptions.timeout = requestDetails.timeout;
+        //Общий срок запроса, включая DNS, соединение и чтение ответа.
+        httpsOptions.signal=AbortSignal.timeout(requestDetails.timeout);
       }
 
       if (requestDetails.agent) {
@@ -371,8 +373,11 @@ WebPushLib.prototype.sendNotification = function(subscription, payload, options)
       const pushRequest = httpThis.request(httpsOptions, function(pushResponse) {
         let responseText = '';
 
+        pushResponse.once('error',reject);
         pushResponse.on('data', function(chunk) {
-          responseText += chunk;
+          if (responseText.length<8192) {
+            responseText+=chunk.toString().slice(0,8192-responseText.length);
+          }
         });
 
         pushResponse.on('end', function() {

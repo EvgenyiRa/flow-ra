@@ -104,6 +104,9 @@ module.exports=async (params,authKey)=> {
                     ) t
                    left join chat_groups_photo p 
                      on p.chat_groups_id=t.id
+                    and (t.phone='1' or t.chat_groups_status in (1,6) or p.id=(
+                      select id from chat_groups_photo where chat_groups_id=t.id
+                       order by coalesce(gen,0) desc,id desc limit 1))
                   GROUP BY t.id,
                             t.fio,
                             t.login, 

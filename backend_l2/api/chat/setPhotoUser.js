@@ -1,8 +1,6 @@
 'use strict';
 const query = require('../../db_apis/query.js'),
-      common = require('../../services/common.js'),
-      redis=require('../../services/redis.js'),
-      configs = require('../../configs/configs.js');
+      common = require('../../services/common.js');
 
 module.exports=async (authKey)=> {
     /*console.log('params',params);
@@ -34,7 +32,7 @@ module.exports=async (authKey)=> {
           if (resDB.length>0) {
             result=resDB[0].id;
             userObj.photo.push(result);
-            await redis.client.set('usr_'+authKey,JSON.stringify(userObj),{EX : configs.redis.ex});
+            await common.patchSession(authKey,{photo:userObj.photo});
           }  
         }
       } catch (err) {

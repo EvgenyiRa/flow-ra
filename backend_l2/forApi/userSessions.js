@@ -4,113 +4,71 @@ const randomBytes=require('crypto').randomBytes,
       redis=require('../services/redis.js'),
       wss=require('../services/webSocketClient.js');
 
-//отзыв активных сессий пользователя (блокировка, удаление, сброс/смена пароля):
-//удаляет ключи usr_<key_socket> из Redis, закрывает состояние в rep_users_auth, обновляет hash для push
-//и уведомляет backend_l1 о немедленном разрыве открытых сокетов (и звонков)
-const revokeUserSessions=async (userId,exceptKeySocket=null)=>{
-  if ((!Number.isInteger(+userId)) || (+userId<=0)) {
-    return;
-  }
-  const uid=+userId,
-        hasExcept=((typeof exceptKeySocket==='string') && (exceptKeySocket.length>0));
-  try {
-    const rows=await query.find0({
-      params:[uid],
-      sql:`SELECT key_socket
-             FROM rep_users_auth
-            WHERE user_id=$1`
-    });
-    for (const row of rows) {
-      if ((typeof row?.key_socket==='string') && (row.key_socket.length>0) && (row.key_socket!==exceptKeySocket)) {
-        await redis.client.del('usr_'+row.key_socket);
-      }
-    }
-    await query.find0((hasExcept)?{
-      params:[uid,exceptKeySocket],
-      sql:`UPDATE rep_users_auth
-              SET state=false,
-                  updstate=CURRENT_TIMESTAMP
-            WHERE user_id=$1
-              AND key_socket!=$2`
-    }:{
-      params:[uid],
-      sql:`UPDATE rep_users_auth
-              SET state=false,
-                  updstate=CURRENT_TIMESTAMP
-            WHERE user_id=$1`
-    });
-    if (!hasExcept) {
-      await query.find0({
-        params:[uid,randomBytes(64).toString('hex')],
-        sql:`UPDATE rep_users
-                SET hash=$2
-              WHERE user_id=$1`
-      });
-    }
-    const msg=JSON.stringify({userId:uid,exceptKey:(hasExcept)?exceptKeySocket:null});
-    for (const key in wss.wsClient) {
-      const sock=wss.wsClient[key];
-      if (sock?.readyState===sock?.OPEN) {
-        try {
-          sock.send(`kickUser,${msg}`,{binary:false});
-        } catch (err) {
-          console.log('revokeUserSessions kickUser send err',err?.message);
-        }
-      }
-    }
-  } catch (err) {
-    console.error('revokeUserSessions err',err);
-  }
-};
+const database=require('../services/database.js'),
+      common=require('../services/common.js');
 
-//обновление кэша прав (userObj.rights) во всех активных сессиях пользователя в Redis
-const syncUserRightsRedis=async (userId)=>{
-  if ((!Number.isInteger(+userId)) || (+userId<=0)) {
-    return;
-  }
+//Эту часть выполняем в транзакции изменения пароля или статуса.
+//В журнале остаётся id входа. Сброшенный key_socket повторно активировать нельзя.
+const revokeInTransaction=async (conn,userId,exceptKey=null)=>{
   const uid=+userId;
-  try {
-    const rowsR=await query.find0({
-      params:[uid],
-      sql:`SELECT ur.right_id "RIGHT_ID",
-                  r.name "RIGHT_NAME",
-                  r.sysname "RIGHT_SYSNAME"
-             FROM rep_users u
-             JOIN rep_users_rights ur
-               ON ur.user_id=u.user_id
-             JOIN rep_rights r
-               ON r.rights_id=ur.right_id
-            WHERE u.user_id=$1`
-    });
-    const rights=(rowsR.length>0)?rowsR:false;
-    const rowsA=await query.find0({
-      params:[uid],
-      sql:`SELECT key_socket
-             FROM rep_users_auth
-            WHERE user_id=$1`
-    });
-    for (const row of rowsA) {
-      if ((typeof row?.key_socket!=='string') || (row.key_socket.length===0)) {
-        continue;
-      }
-      const rKey='usr_'+row.key_socket,
-            raw=await redis.client.get(rKey);
-      if (typeof raw==='string') {
-        try {
-          const obj=JSON.parse(raw);
-          obj.rights=rights;
-          await redis.client.set(rKey,JSON.stringify(obj),{KEEPTTL:true});
-        } catch (err) {
-          console.log('syncUserRightsRedis parse err',err?.message);
-        }
+  const hash=randomBytes(64).toString('hex');
+  await conn.query('UPDATE rep_users SET hash=$2 WHERE user_id=$1',[uid,hash]);
+  const {rows}=await conn.query(`SELECT id,key_socket,pwa_endpoint
+    FROM rep_users_auth WHERE user_id=$1 AND key_socket IS NOT NULL FOR UPDATE`,[uid]);
+  const keep=rows.find(row=>row.key_socket===exceptKey);
+  await conn.query(`UPDATE rep_users_auth SET state=false,updstate=CURRENT_TIMESTAMP,
+      key_socket=NULL,pwa_endpoint=NULL
+    WHERE user_id=$1 AND key_socket IS NOT NULL AND key_socket IS DISTINCT FROM $2`,[uid,exceptKey]);
+  await conn.query(`DELETE FROM rep_users_pwa_subscriptions
+    WHERE user_id=$1 AND endpoint IS DISTINCT FROM $2`,[uid,keep?.pwa_endpoint || null]);
+  return {uid,exceptKey,hash:(keep)?hash:undefined,keys:rows.filter(row=>row!==keep).map(row=>row.key_socket)};
+};
+
+//После COMMIT закрываем сокеты независимо от доступности Redis.
+//Даже при потере уведомления повторная проверка по БД запретит доступ.
+const finishRevocation=async ({uid,exceptKey,keys,hash})=>{
+  const msg=JSON.stringify({userId:uid,exceptKey,hash});
+  for (const sock of Object.values(wss.wsClient || {})) {
+    if ((sock) && (sock.readyState===sock.OPEN)) {
+      try {
+        sock.send('kickUser,'+msg,{binary:false});
+      } catch (err) {
+        console.error('Ошибка закрытия сокетов пользователя',uid,err.message);
       }
     }
-  } catch (err) {
-    console.error('syncUserRightsRedis err',err);
+  }
+  for (let i=0;i<keys.length;i+=250) {
+    const batch=keys.slice(i,i+250).map(k=>'usr_'+k);
+    const clear=async (retry)=>{
+      try {
+        await redis.client.del(batch);
+      } catch (err) {
+        console.error('Ошибка удаления сессий',uid,err.message);
+        if (retry<3) {
+          setTimeout(()=>clear(retry+1),1000*2**retry).unref();
+        }
+      }
+    };
+    await clear(0);
   }
 };
 
-module.exports={
-  revokeUserSessions,
-  syncUserRightsRedis
+const revokeUserSessions=async (userId,exceptKey=null)=>{
+  const revoked=await database.transaction(conn=>revokeInTransaction(conn,userId,exceptKey));
+  await finishRevocation(revoked);
 };
+
+const syncUserRightsRedis=async (uid)=>{
+  const rows=await query.find0({
+    params:[uid],
+    sql:'SELECT key_socket FROM rep_users_auth WHERE user_id=$1 AND key_socket IS NOT NULL'
+  });
+  for (const {key_socket:key} of rows) {
+    const user=await common.getUserRedis(key,true);
+    if (user) {
+      await common.patchSession(key,{rights:JSON.parse(user.json).rights});
+    }
+  }
+};
+
+module.exports={revokeInTransaction,finishRevocation,revokeUserSessions,syncUserRightsRedis};

@@ -25,9 +25,9 @@ module.exports=async (emailIn,userObj)=>{
     }
     else {
       await query.find({
-        params:[emailIn],
-        sql: `insert into rep_users_email (user_id,email,code,ip,insdate)
-                    values (${userObj.id},$1,'${actCode}','${userObj.authId}',CURRENT_TIMESTAMP)`
+        params:[emailIn,userObj.id,actCode,userObj.authId],
+        sql: `insert into rep_users_email (user_id,email,code,ip,insdate,purpose,auth_id)
+                    values ($2,$1,$3,$4::numeric::text,CURRENT_TIMESTAMP,'change',$4::numeric)`
       });
       res=true;
     }   

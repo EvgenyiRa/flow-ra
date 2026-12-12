@@ -14,8 +14,10 @@ async function post(req, res, next) {
               fs.unlinkSync(pathNormal);
               return true;
             } catch (err) {
-              console.log(`Error filesDel fs.unlinkSync`,err);
-              return false;              
+              if (err.code==='ENOENT') {
+                return false;
+              }
+              throw err;
             }
           }
           var isOk=true;            
@@ -49,7 +51,7 @@ async function post(req, res, next) {
           }
         } catch (err) {
           console.log(`Error filesDel`,err);
-          return res.status(400).end();
+          return res.status(500).end();
         }
     }
     else {

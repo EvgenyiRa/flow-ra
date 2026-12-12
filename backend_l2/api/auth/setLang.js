@@ -1,7 +1,5 @@
 'use strict';
 const query=require('../../db_apis/query.js'),
-      configs=require('../../configs/configs.js'),
-      redis=require('../../services/redis.js'),
       common=require('../../services/common.js'),
       {normLang}=require('../../forApi/i18n.js');
 
@@ -24,7 +22,7 @@ module.exports=async (langIn,authKey)=>{
             WHERE id=$1`
     });
     userObj.lang=lang;
-    await redis.client.set('usr_'+authKey,JSON.stringify(userObj),{EX:configs.redis.ex});
+    await common.patchSession(authKey,{lang});
     return {ok:true};
   } catch (err) {
     console.log('err auth.setLang',err);

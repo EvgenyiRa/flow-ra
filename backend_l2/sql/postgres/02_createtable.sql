@@ -331,6 +331,16 @@ s3:12 - сообщение для админов группы/канала о з
 	EXECUTE 'COMMENT ON COLUMN rep_users_logs.insdate IS ''Дата и время изменения''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_logs.tab_name IS ''Изменённая таблица (rep_users, rep_users_rights, rep_rights, rep_users_settings)''';
 
+	EXECUTE 'CREATE TABLE IF NOT EXISTS chat_pending_uploads (
+  ticket text PRIMARY KEY,
+  group_id numeric NOT NULL,
+  user_id numeric NOT NULL,
+  files jsonb NOT NULL,
+  expires_at timestamptz NOT NULL,
+  retry_at timestamptz
+)';
+	EXECUTE 'CREATE INDEX IF NOT EXISTS i_pending_expiry ON chat_pending_uploads (expires_at)';
+
 	EXECUTE 'CREATE TABLE rep_users_email (
 		user_id numeric(17) NOT NULL,
 		email varchar(500) NOT NULL,
@@ -338,12 +348,16 @@ s3:12 - сообщение для админов группы/канала о з
 		ip varchar(39) NOT NULL,
 		insdate timestamp with time zone NOT NULL,
 		err_count numeric(2) NULL,
+		purpose text NOT NULL CHECK (purpose IN (''register'',''reset'',''change'')),
+		auth_id numeric(20),
+		used_at timestamp with time zone,
 		CONSTRAINT rep_users_email_pkey PRIMARY KEY (user_id, email, insdate)
 	)';
+	EXECUTE 'CREATE INDEX i_rep_users_email_latest ON rep_users_email(lower(email),purpose,insdate DESC)';
 	EXECUTE 'COMMENT ON TABLE rep_users_email IS ''Коды подтверждения, отправленные на email (регистрация, повторная отправка кода, смена email); действует последний код''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_email.user_id IS ''Пользователь (rep_users.user_id)''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_email.email IS ''Email, на который отправлен код''';
-	EXECUTE 'COMMENT ON COLUMN rep_users_email.code IS ''Код подтверждения (6 hex-символов)''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_email.code IS ''Код подтверждения (6 hex-символов, очищается при использовании)''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_email.ip IS ''IP-адрес запроса кода (при смене email в настройках - id сессии rep_users_auth.id)''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_email.insdate IS ''Дата и время отправки кода''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_email.err_count IS ''Число неверных вводов кода (не более 7)''';
@@ -364,6 +378,7 @@ s3:12 - сообщение для админов группы/канала о з
 		lang varchar(5) NULL,
 		CONSTRAINT pk_rep_users_auth_id PRIMARY KEY (id)
 	)';
+	EXECUTE 'CREATE INDEX i_rep_users_auth_key ON rep_users_auth(key_socket) WHERE key_socket IS NOT NULL';
 	EXECUTE 'CREATE INDEX i_rep_users_auth_u_s ON rep_users_auth USING btree (user_id, state)';
 	EXECUTE 'CREATE INDEX i_rep_users_auth_pwa_endpoint ON rep_users_auth USING btree (pwa_endpoint)';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.state
