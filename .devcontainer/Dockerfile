@@ -2,6 +2,10 @@ FROM ghcr.io/fosawa/claudecode-devcontainer:latest
 
 # Версия Codex CLI: https://github.com/openai/codex/releases
 ARG CODEX_VERSION=0.177.3
+# Версия Antigravity CLI (agy): https://antigravity.google/cli/install.sh
+ARG AGY_VERSION=1.5.30
+# Версия Kimi Code CLI: https://code.kimi.com/kimi-code/latest
+ARG KIMI_VERSION=2.10.0
 
 USER root
 
@@ -62,20 +66,46 @@ RUN set -eux; \
 
 RUN mkdir -p /home/vscode/.codex && chown vscode:vscode /home/vscode/.codex
 
+# Kimi Code CLI: архив предварительно скачивается в .devcontainer через initializeCommand (download-archives.sh).
+# Расширение IDE и volume ~/.kimi-code настраивает feature kimi-dev (при installCli: false).
+COPY kimi-code-${KIMI_VERSION}-*.tar.gz /tmp/
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+      x86_64|amd64) kimi_arch=x64 ;; \
+      aarch64|arm64) kimi_arch=arm64 ;; \
+      *) echo "kimi: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    archive="/tmp/kimi-code-${KIMI_VERSION}-linux-${kimi_arch}.tar.gz"; \
+    test -s "$archive"; \
+    tar -xzf "$archive" -C /tmp kimi; \
+    install -m 0755 /tmp/kimi /usr/local/bin/kimi; \
+    rm -f /tmp/kimi /tmp/kimi-code-${KIMI_VERSION}-*.tar.gz; \
+    /usr/local/bin/kimi --version
+
 RUN install -d -m 0700 -o vscode -g vscode /home/vscode/.gemini
 
 USER vscode
 
 ENV PATH="${PATH}:/home/vscode/.local/bin"
 
-# Официальный установщик Antigravity CLI: https://antigravity.google/docs/getting-started/?tab=cli
+# Antigravity CLI (agy): архив предварительно скачивается в .devcontainer через initializeCommand (download-archives.sh).
 # Бинарник переносим в libexec, чтобы автообновление не перезаписало обёртку в .local/bin/agy.
-RUN set -eu; \
-    installer="$(mktemp)"; \
-    trap 'rm -f "$installer"' EXIT; \
-    curl -fsSL --retry 3 --retry-delay 2 -o "$installer" https://antigravity.google/cli/install.sh; \
-    bash "$installer" --dir /home/vscode/.local/bin; \
-    mkdir -p /home/vscode/.local/libexec; \
-    mv /home/vscode/.local/bin/agy /home/vscode/.local/libexec/agy; \
+COPY --chown=vscode:vscode agy-package-${AGY_VERSION}-*.tar.gz /tmp/
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+      x86_64|amd64) agy_arch=amd64 ;; \
+      aarch64|arm64) agy_arch=arm64 ;; \
+      *) echo "agy: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    archive="/tmp/agy-package-${AGY_VERSION}-linux-${agy_arch}.tar.gz"; \
+    test -s "$archive"; \
+    mkdir -p /home/vscode/.local/bin /home/vscode/.local/libexec; \
+    tar -xzf "$archive" -C /home/vscode/.local/libexec antigravity; \
+    mv -f /home/vscode/.local/libexec/antigravity /home/vscode/.local/libexec/agy; \
+    chmod 0755 /home/vscode/.local/libexec/agy; \
+    /home/vscode/.local/libexec/agy install --dir /home/vscode/.local/bin || true; \
     ln -sf /usr/local/libexec/proxy-wrapper.sh /home/vscode/.local/bin/agy; \
+    rm -f /tmp/agy-package-${AGY_VERSION}-*.tar.gz; \
     /home/vscode/.local/bin/agy --version
