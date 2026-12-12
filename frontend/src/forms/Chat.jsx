@@ -39,7 +39,7 @@ import imgPhoto from '../img/camera.webp';
 
 import {getAuth,secondstotime} from '../system.js';
 import {getContactBlock,getGroupBlock,getTableContactsRef,blockPhotoUser,ContactsView} from '../Aside'
-import {api,setComponentThis,clearComponentThis,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
+import {api,setComponentThis,clearComponentThis,isActiveChatTable,mergeChatRows,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
 
 import useStoreChat from '../store/chat';
 import useStoreVideoCall from '../store/videoCall';
@@ -54,6 +54,62 @@ const setRefTabMsgsGlob=(refTabMsgsGlobIn)=>{
 export const getRefTabMsgsGlob=()=>{
   return refTabMsgsGlob;  
 }
+
+// Одна цепочка на чат, включая «Прочитать всё». Следующий запрос отправляется
+// после применения предыдущего ответа, даже если Chat успели закрыть и открыть.
+const readRequests=new Map();
+export const markChatRead=async (gid,msgIds,contacts=getTableContactsRef()?.current)=>{
+  const previous=readRequests.get(gid) || Promise.resolve();
+  const request=previous.then(async ()=>{
+    // При выходе из аккаунта старая очередь не должна работать с новой сессией.
+    if ((!contacts) || (getTableContactsRef()?.current!==contacts)) {
+      return false;
+    }
+    const table=refTabMsgsGlob?.current;
+    const countBefore=contacts.state.rowsTrue?.find(row=>row.chat_groups_id===gid)?.msgs_count;
+    const lastId=(isActiveChatTable(table,gid))?table.state.rows.at(-1)?.id:undefined;
+    const res=await api.chat.delMsgsStateUser(gid,msgIds);
+    if ((res?.ok!==true) || (getTableContactsRef()?.current!==contacts)) {
+      return false;
+    }
+    if (isActiveChatTable(table,gid)) {
+      // При «Прочитать всё» новые сообщения за границей подтверждения остаются непрочитанными.
+      const through=res.lastReadId??lastId;
+      const ids=(msgIds.length>0)?msgIds:table.state.rows
+        .filter(row=>(row.id>0) && (row.id<=through) && (row.state!==-1)).map(row=>row.id);
+      table.props.obj.applyReadReceipts(table,new Set(ids));
+    }
+    // За время запроса могли прийти новые сообщения. Учитываем реально снятые отметки.
+    const unread=(count)=>((count>countBefore) && (typeof res.cntRead==='number'))?
+      Math.max(res.cntMsg,count-res.cntRead):res.cntMsg;
+    contacts.setState(prev=>{
+      const index=prev.rowsTrue?.findIndex(row=>row.chat_groups_id===gid)??-1;
+      if (index<0) {
+        return null;
+      }
+      const rowsTrue=[...prev.rowsTrue];
+      rowsTrue[index]={...rowsTrue[index],msgs_count:unread(rowsTrue[index].msgs_count)};
+      const type=+prev.tabViewContactsType || 0;
+      return {rowsTrue,rows:(type===0)?[...rowsTrue]:rowsTrue.filter(el=>el.chat_groups_type===type)};
+    });
+    const store=useStoreChat.getState();
+    if (store.currentChat?.chat_groups_id===gid) {
+      store.setCurrentChat({...store.currentChat,msgs_count:unread(store.currentChat.msgs_count)});
+    }
+    return true;
+  }).catch(err=>{
+    console.error('Ошибка отметки прочтения:',err);
+    return false;
+  });
+  readRequests.set(gid,request);
+  try {
+    return await request;
+  } finally {
+    if (readRequests.get(gid)===request) {
+      readRequests.delete(gid);
+    }
+  }
+};
 
 // Прокрутка к сообщению с определённым ID, чтобы оно оказалось внизу видимой области
 export const scrollToMessage = (msgId,block) => {
@@ -389,7 +445,7 @@ function Chat(props) {
   
   //isGoToTarget - переход к сообщению из поиска: прокрутка afterLoadRows сразу к targetId (картинки
   //подгруженных сообщений не ждём) и ответ - после неё, иначе она перебила бы прокрутку к найденному сообщению
-  const getPrevMsgs=async (targetId,isGoToTarget)=>{
+  const getPrevMsgs=async (targetId,isGoToTarget,history)=>{
     const table=refTabMsgs.current;
     if ((!table) || (refPrevMsgsTable.current===table)) {
       return false;
@@ -405,24 +461,27 @@ function Chat(props) {
     }
     refPrevMsgsTable.current=table;
     try {
-      let res;
-      refLoading.current.handleShow();
-      try {
-        res=await api.chat.getMsgs(params);
-      } finally {
-        refLoading.current?.handleHide();
+      // При переходе к первому непрочитанному сервер уже вернул нужную часть истории.
+      let res=history;
+      if (!res) {
+        refLoading.current.handleShow();
+        try {
+          res=await api.chat.getMsgs(params);
+        } finally {
+          refLoading.current?.handleHide();
+        }
       }
       if ((refTabMsgs.current!==table) || (res?.err) || (!Array.isArray(res?.rows))) {
         return false;
       }
-      const older=await table.props.obj.beforeSetRes(res,table);
+      const older=await table.props.obj.beforeSetRes(res,table,true);
       if ((refTabMsgs.current!==table) || (table.state.rows[0]!==marker)) {
         return false;
       }
       const anchor=((isGoToTarget) && (params.targetId!==undefined))?targetId:first.id;
       return await new Promise(resolve=>{
         // Сохраняем сообщения, пришедшие по WebSocket во время загрузки.
-        table.setState(prev=>({rows:older.concat(prev.rows.slice(1))}),()=>{
+        table.setState(prev=>({rows:mergeChatRows(older,prev.rows.slice(1))}),()=>{
           table.props.obj.afterLoadRows(undefined,undefined,anchor,resolve);
         });
       });
@@ -646,55 +705,19 @@ function Chat(props) {
     if ((!gid) || (refLoadedGroupId.current!==gid) || (!Array.isArray(msgIdsIn)) || (msgIdsIn.length===0)) {
       return;
     }
-    // У каждого чата своя очередь: пользователь может переключиться до отправки отметок.
+    // Объединяем видимые сообщения в один запрос для каждого чата.
     const queue=pendingReads.current.get(gid) || {ids:new Set(),timer:null};
     pendingReads.current.set(gid,queue);
     for (const id of msgIdsIn) {
       queue.ids.add(id);
     }
     clearTimeout(queue.timer);
-    queue.timer=setTimeout(async ()=>{
+    const contacts=getTableContactsRef()?.current??null;
+    queue.timer=setTimeout(()=>{
       pendingReads.current.delete(gid);
-      const msgIds=[...queue.ids];
-      try {
-        const res=await api.chat.delMsgsStateUser(gid,msgIds);
-        if (res?.ok!==true) {
-          return;
-        }
-        if ((refMounted.current) && (refTabMsgs.current?.props.obj.paramGroup.groupId===gid) && (refLoadedGroupId.current===gid)) {
-          const table=document.getElementById('chatMessages');
-          for (const id of msgIds) {
-            const el=table?.querySelector(`.chat-message[data-msgid="${id}"]`);
-            if (el) {
-              el.setAttribute('data-msgstate','-1');
-              observerRef.current?.unobserve(el);
-            }
-          }
-          refTabMsgs.current.setState(prev=>({
-            rows:prev.rows.map(row=>(queue.ids.has(row.id))?{...row,state:-1}:row)
-          }));
-        }
-        // Счётчик обновляется и после ухода из чата. Выбор чата при этом сохраняется.
-        getTableContactsRef()?.current?.setState(prev=>{
-          const index=prev.rowsTrue.findIndex(row=>row.chat_groups_id===gid);
-          if (index<0) {
-            return null;
-          }
-          const rowsTrue=[...prev.rowsTrue];
-          const row={...rowsTrue[index],msgs_count:res.cntMsg};
-          rowsTrue[index]=row;
-          const type=+prev.tabViewContactsType || 0;
-          return {rowsTrue,rows:(type===0)?[...rowsTrue]:rowsTrue.filter(el=>el.chat_groups_type===type)};
-        });
-        const currentChat=useStoreChat.getState().currentChat;
-        if (currentChat?.chat_groups_id===gid) {
-          setCurrentChat({...currentChat,msgs_count:res.cntMsg});
-        }
-      } catch (err) {
-        console.error('Ошибка отметки прочтения:',err);
-      }
+      markChatRead(gid,[...queue.ids],contacts);
     },1000);
-  },[groupInfo?.chat_groups_id,setCurrentChat]);
+  },[groupInfo?.chat_groups_id]);
     
   // Функция для отметки всех видимых сообщений при загрузке новых сообщений
   const markVisibleMessages = useCallback(async () => {    
@@ -1492,25 +1515,25 @@ function Chat(props) {
   }  
 
   var handleEmojiAdd=async (params,rowIndex)=>{
-    //проверяем сколько прошло времени с момента создания сообщения: можно изменять если прошло не более 8 часов
-    var rowsNew=refTabMsgs.current.state.rows,//!!!!
-        elNew={...rowsNew[rowIndex]};
-    if (!checkEmojiAdd(rowIndex)) {
+    const table=refTabMsgs.current;
+    if ((!isActiveChatTable(table,params.groupId)) || (table.state.rows[rowIndex]?.id!==params.edit) || (!checkEmojiAdd(rowIndex))) {
       return false;
-    }         
+    }
     //если автор сообщения не текущий пользователь то по клику наращиваем кол-во эмоджи этого,
     //передаем инфу об этом в БД
     var res=await api.webRtc({
       type: 'chatSendMsgReact',
       params
     });
-    if ((typeof res==='object') && (res.hasOwnProperty('res')) && res.res===1) {      
-      if ((!elNew.hasOwnProperty('reacts')) || (elNew.reacts===null)) {
-        elNew.reacts={};  
+    if ((res?.res===1) && (isActiveChatTable(table,params.groupId))) {
+      // Подгрузка истории за время запроса могла сдвинуть индекс сообщения.
+      const rowsNew=[...table.state.rows];
+      const index=rowsNew.findIndex(row=>row.id===params.edit);
+      if (index===-1) {
+        return;
       }
-      if (!elNew.reacts.hasOwnProperty(params.react)) {
-        elNew.reacts[params.react]=[];
-      }
+      const elNew={...rowsNew[index],reacts:{...rowsNew[index].reacts}};
+      elNew.reacts[params.react]=[...(elNew.reacts[params.react] || [])];
       var indE=elNew.reacts[params.react].indexOf(user.id);
       if (indE>-1) {
         elNew.reacts[params.react].splice(indE,1);
@@ -1529,10 +1552,8 @@ function Chat(props) {
         //т.к. другие варианты предполагают полное пересоздание строки
         elNew._timestamp= Date.now();  
       }
-      rowsNew.splice(rowIndex,1,elNew);                          
-      refTabMsgs.current.setState(
-        {rows:rowsNew}
-      );  
+      rowsNew[index]=elNew;
+      table.setState({rows:rowsNew});
     }
   }
 
@@ -1580,6 +1601,40 @@ function Chat(props) {
     return txtPB;
   }
 
+  // И история, и события WebSocket могут упоминать участников, которых уже нет в группе.
+  const loadMessageMembers=(rows)=>{
+    if (!(groupInfo?.chat_groups_type>1)) {
+      return;
+    }
+    for (const row of rows) {
+      if ((row.contact) && (!cacheUsers[row.contact.id]?.fio)) {
+        cacheUsers[row.contact.id]={...row.contact};
+      }
+    }
+    const msgIds=new Set(),requestedUsers=new Set();
+    for (const row of rows) {
+      const ids=[row.autor_id];
+      if ((row.type>=8) && (row.type<=12) && (row.txt)) {
+        ids.push(...String(row.txt).split(',').map(Number));
+      }
+      for (const id of ids) {
+        if ((id>0) && (!cacheUsers[id]?.fio) && (!requestedUsers.has(id))) {
+          msgIds.add(row.id);
+          requestedUsers.add(id);
+        }
+      }
+    }
+    if (msgIds.size>0) {
+      return api.chat.getGroupMembersByMsgs(groupInfo.chat_groups_id,[...msgIds]).then(members=>{
+        if (Array.isArray(members)) {
+          for (const member of members) {
+            cacheUsers[member.id]=member;
+          }
+        }
+      }).catch(err=>console.error('Ошибка загрузки участников чата:',err));
+    }
+  };
+
   //объект для таблицы с данными из БД
   var tableAPIObj={
     stateLoadObj:refLoading,
@@ -1588,7 +1643,21 @@ function Chat(props) {
     getRowsForComponentDidMount:true,
     apiMethod:'chat.getMsgs',
     paramGroup:{groupId},
-    groupInfo,    
+    groupInfo,
+    getPrevMsgs,
+    loadMessageMembers,
+    applyReadReceipts:(table,ids)=>{
+      const unread=document.getElementById('chatMessages')?.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
+      for (const el of unread || []) {
+        if (ids.has(+el.dataset.msgid)) {
+          el.setAttribute('data-msgstate','-1');
+          observerRef.current?.unobserve(el);
+        }
+      }
+      table.setState(prev=>({
+        rows:prev.rows.map(row=>(ids.has(row.id))?{...row,state:-1}:row)
+      }));
+    },
     parParentID:['groupId'], 
     setComponentThis,
     beforeGetAPI:(thisV,parForAPI,prevProps)=>{
@@ -1622,13 +1691,6 @@ function Chat(props) {
             timeStyle: "medium"   // формат времени
           });
           var autorChange=(rowIndex===0) || (refTabMsgs.current.state.rows[rowIndex-1].autor_id!==row.autor_id);
-          if (row.contact) {
-            //для групп и каналов вместе с сообщением приходит инфа о пользователе, т.к. её может не быть в кеше
-            if (!cacheUsers.hasOwnProperty(row.contact.id)) {
-              cacheUsers[row.contact.id]={...row.contact};
-            }  
-            delete row.contact;
-          }
           var thisUser=cacheUsers[row.autor_id];
           const memberName=(id)=>cacheUsers[id]?.fio || tx('sm.unknown');
           var Msg=()=>{
@@ -1781,19 +1843,19 @@ function Chat(props) {
               }
               else if (msgType==='s3') {
                 var setAdminAgrCallback=(itemIn,agree)=>{
-                  const msgId = row.id;
+                  const msgId=row.id,table=refTabMsgs.current,gid=groupInfo.chat_groups_id;
                   api.webRtc({
                     type: 'chatGroupMemberAdminAgreement',
                     params:{
                       msgId,
-                      chatGroupsId:refTabMsgs.current.props.obj.paramGroup.groupId,
+                      chatGroupsId:gid,
                       agree
                     } 
                   }).then((res)=>{
-                    refLoading.current.handleHide();
-                    if (res?.ok===true) {
+                    refLoading.current?.handleHide();
+                    if ((res?.ok===true) && (isActiveChatTable(table,gid))) {
                       res.msgId=msgId;
-                      setСhatBroadcastGroupMemberAdminAgreement(res,refTabMsgs.current);
+                      setСhatBroadcastGroupMemberAdminAgreement(res,table);
                     }
                   });    
                 }
@@ -2082,32 +2144,9 @@ function Chat(props) {
         }
       }
     ],
-    beforeSetRes:async (res,thisV)=>{
-      if ((typeof res==='object') && (Array.isArray(res['rows']))) {
-        if (groupInfo?.chat_groups_type>1) {
-          const msgIds=new Set(), requestedUsers=new Set();
-          for (const row of res.rows) {
-            // Служебное сообщение может упоминать нескольких участников помимо автора.
-            const ids=[row.autor_id];
-            if ((row.type>=8) && (row.type<=12) && (row.txt)) {
-              ids.push(...String(row.txt).split(',').map(Number));
-            }
-            for (const id of ids) {
-              if ((id>0) && (!cacheUsers[id]) && (!requestedUsers.has(id))) {
-                msgIds.add(row.id);
-                requestedUsers.add(id);
-              }
-            }
-          }
-          if (msgIds.size>0) {
-            const members=await api.chat.getGroupMembersByMsgs(groupInfo.chat_groups_id,[...msgIds]);
-            if (Array.isArray(members)) {
-              for (const member of members) {
-                cacheUsers[member.id]=member;
-              }
-            }
-          }
-        }
+    beforeSetRes:async (res,thisV,older)=>{
+      if (Array.isArray(res?.rows)) {
+        await loadMessageMembers(res.rows);
         if (res.prev===1) {
           res['rows'].unshift({
             id:-1,
@@ -2115,8 +2154,13 @@ function Chat(props) {
             type:-1
           })
         }
-        return res['rows']; 
+        // При первом открытии чата событие WebSocket может опередить ответ с историей.
+        if ((!older) && (thisV.state.rows.length>0)) {
+          return mergeChatRows(res.rows,thisV.state.rows);
+        }
+        return res.rows;
       }
+      return thisV.state.rows;
     },
     componentDidMount:(thisT)=>{
       thisT.props.obj.setComponentThis(thisT);
@@ -2268,7 +2312,9 @@ function Chat(props) {
   };
 
   const handleSendMsg=async (groupIdIn,valMsgIn,editIn,typeIn)=>{
-    let result=false;
+    let result=false,editDate;
+    const table=refTabMsgs.current,added=[];
+    const isCurrent=()=>isActiveChatTable(table,groupIdIn);
     //переотправляемые сообщения (одно или несколько выделенных)
     const fwdRows=(Array.isArray(chatMsgState.fwdRows))?chatMsgState.fwdRows:[],
           hasTxt=((typeof valMsgIn==='string') && (valMsgIn.trim().length>0));
@@ -2276,7 +2322,7 @@ function Chat(props) {
     try {
       //переотправка одним запросом (l1 chatForwardMsgs): копии сервер берёт из БД (пересылаются и файлы/аудио/видео),
       //comment - текст перед ними; получателям - одно событие и один push на всё
-      var forwardBatch=async (rowsNew,comment)=>{
+      var forwardBatch=async (comment)=>{
         let res=null;
         try {
           res=await api.webRtc({
@@ -2301,7 +2347,7 @@ function Chat(props) {
           if (isFwd) {
             ++fwdCount;
           }
-          rowsNew.push({
+          added.push({
             id:el.id,
             autor_id:user.id,
             insdate:res.date,
@@ -2324,16 +2370,7 @@ function Chat(props) {
 
       if ((fwdRows.length>0) && (editIn===0) && (typeIn===1)) {
         //текст из поля ввода - комментарий к пересылке, в том же запросе
-        const rowsNew=refTabMsgs.current.state.rows;
-        if (await forwardBatch(rowsNew,(hasTxt)?valMsgIn:null)) {
-          refTabMsgs.current.setState(
-            {rows:rowsNew},
-            ()=>{
-              refTabMsgs.current.props.obj.afterLoadRows();
-            }
-          );
-          result=true;
-        }
+        result=await forwardBatch((hasTxt)?valMsgIn:null);
       }
       else if (hasTxt) {
         var objSend={
@@ -2351,12 +2388,11 @@ function Chat(props) {
           objSend.parentFio=chatMsgState['parentFio'];  
           objSend.parentStage=chatMsgState['parentStage'];
         }
-        var res=await api.webRtc({
+        const res=await api.webRtc({
           type: 'chatSendMsgTxt',
           params:objSend 
         });
-        if ((typeof res==='object') && (typeof res['id']==='number')) {
-          const rowsNew=refTabMsgs.current.state.rows;
+        if (typeof res?.id==='number') {
           if (editIn===0) {
             var msgObjP={
               id:res.id,
@@ -2382,31 +2418,15 @@ function Chat(props) {
               msgObjP.fio_p=chatMsgState['parentFio'];
               msgObjP.stage_p=chatMsgState['parentStage'];
             }  
-            rowsNew.push(msgObjP);
+            added.push(msgObjP);
             if (fwdRows.length>0) {
               //медиа/файлы при ожидающей переотправке: переотправка - следом
-              await forwardBatch(rowsNew,null);
+              await forwardBatch(null);
             }
           }
           else {
-            for (const idx in rowsNew) {
-              const index=+idx,
-                    el=rowsNew[index];                
-              if (el.id===chatMsgState.edit) {
-                const elNew={...el};
-                elNew.txt=valMsgIn;
-                elNew.insdate=res.date;
-                rowsNew.splice(index,1,elNew);
-                break;
-              }
-            }
+            editDate=res.date;
           }
-          refTabMsgs.current.setState(
-            {rows:rowsNew},
-            ()=>{
-              refTabMsgs.current.props.obj.afterLoadRows();
-            }
-          );
           result=true;
         }
       }
@@ -2414,7 +2434,15 @@ function Chat(props) {
       console.error(err);
     }
     //не ушло ничего - текст и переотправка остаются в поле ввода (можно повторить или отменить)
-    if ((result) && (refMounted.current)) {
+    if ((result) && (refMounted.current) && (isCurrent())) {
+      table.setState(prev=>({
+        rows:(editIn===0)?mergeChatRows(prev.rows,added):
+          prev.rows.map(row=>(row.id===editIn)?{...row,txt:valMsgIn,insdate:editDate}:row)
+      }),()=>{
+        if (isCurrent()) {
+          table.props.obj.afterLoadRows();
+        }
+      });
       //отправлено: поле ввода, ответ и переотправка сбрасываются
       setChatMsgState({...defChatState});
       if (fwdFail>0) {

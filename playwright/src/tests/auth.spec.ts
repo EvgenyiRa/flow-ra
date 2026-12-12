@@ -2344,8 +2344,8 @@ test.describe.serial('Сценарии взаимодействия пользо
     let msgAdmin;
     await test.step('В чате группы появилось сообщение типа 10 (msgGA)', async () => {
       await openChatWithGroup(page1, groupName);
-      await expectServiceMessage(page1, /Новый администратор/);
-      await expectServiceMessage(page1, new RegExp(USERS[2].fio));
+      const service = await expectServiceMessage(page1, /Новый администратор/);
+      await expect(service).toContainText(USERS[2].fio);
       msgAdmin = await getLastChatMsgByType(groupId, 10);
       expect(msgAdmin, 'Сообщение типа 10 должно быть создано').not.toBeNull();
       expect(msgAdmin!.txt).toBe(String(IDS[2]));
@@ -2380,8 +2380,8 @@ test.describe.serial('Сценарии взаимодействия пользо
 
     await test.step('В чате группы появилось сообщение типа 11', async () => {
       await openChatWithGroup(page1, groupName);
-      await expectServiceMessage(page1, /удален из списка администраторов/);
-      await expectServiceMessage(page1, new RegExp(USERS[2].fio));
+      const service = await expectServiceMessage(page1, /удален из списка администраторов/);
+      await expect(service).toContainText(USERS[2].fio);
       const msg = await getLastChatMsgByType(groupId, 11);
       expect(msg, 'Сообщение типа 11 должно быть создано').not.toBeNull();
       expect(msg!.txt).toBe(String(IDS[2]));
@@ -2601,8 +2601,8 @@ test.describe.serial('Сценарии взаимодействия пользо
 
     await test.step('В чате User1 появилось сообщение об исключении', async () => {
       await openChatWithGroup(page1, groupName);
-      await expectServiceMessage(page1, /удален из группы/);
-      await expectServiceMessage(page1, new RegExp(USERS[2].fio));
+      const service = await expectServiceMessage(page1, /удален из группы/);
+      await expect(service).toContainText(USERS[2].fio);
     });
 
     await test.step('User2 получает chatBroadcastGroupMemberDel и теряет группу', async () => {
@@ -2672,8 +2672,8 @@ test.describe.serial('Сценарии взаимодействия пользо
 
     await test.step('В чате User1 сообщение "покинул группу"', async () => {
       await openChatWithGroup(page1, groupName);
-      await expectServiceMessage(page1, /покинул группу/);
-      await expectServiceMessage(page1, new RegExp(USERS[3].fio));
+      const service = await expectServiceMessage(page1, /покинул группу/);
+      await expect(service).toContainText(USERS[3].fio);
       const msg = await getLastChatMsgByType(groupId, 9);
       expect(msg!.txt).toBe(String(IDS[3]));
       expect(Number(msg!.autor_id)).toBe(IDS[3]);

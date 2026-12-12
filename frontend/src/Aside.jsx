@@ -64,12 +64,12 @@ import {
   BlockPhotoEdit,
   getPhotoGroupSrc
 } from './forms/Settings';
-import {getRefTabMsgsGlob,scrollToMessage,showChatMsg} from './forms/Chat';
+import {getRefTabMsgsGlob,markChatRead,scrollToMessage,showChatMsg} from './forms/Chat';
 import SearchMsgs,{searchMsgsInputId} from './forms/SearchMsgs';
 import {startVideoCall,inviteToCall,canInviteToCall} from './forms/VideoChat';
 
 import {delAuth,getExistRight,getAuth} from './system.js';
-import {api,apiStr,setCallbackWs,delCallbackWs,setChatBroadcastMsg,setNewMsgContacts,sendPwaPush,isScreenShareSupported} from './ws.js';
+import {api,apiStr,setCallbackWs,delCallbackWs,setChatBroadcastMsg,setNewMsgContacts,sendPwaPush,isScreenShareSupported,isActiveChatTable} from './ws.js';
 
 import useStoreChat from './store/chat';
 import usePwaInstallButton from './store/pwaInstallButton';
@@ -510,55 +510,12 @@ const getMsgsCountBlock=(row)=>{
                     <Button
                         variant="primary"
                         onClick={async () => {
-                            try {
-                              const refTabMsgs=getRefTabMsgsGlob();
-                              if (!refTabMsgs) {
-                                return;
-                              }
-                              const resApi = await api.chat.delMsgsStateUser(row.chat_groups_id, []);
-                              if (resApi?.ok === true) {
-                                // Обновляем локальные данные в таблице сообщений
-                                refTabMsgs.current?.setState((prevState) => {
-                                  const updatedRows = prevState.rows.map(row => {
-                                      if (row.id !== -1 && row.state !== -1) {
-                                        return { ...row, state: -1 };
-                                      }
-                                      return row;
-                                  });
-                                  return { rows: updatedRows };
-                                });
-
-                                // Обновляем бейдж в списке контактов
-                                const refTC = getTableContactsRef();
-                                if (refTC.current) {
-                                  refTC.current.setState((prevState) => {
-                                    const newRowsTrue = [...prevState.rowsTrue];
-                                    const idx = newRowsTrue.findIndex(el => el.chat_groups_id === row.chat_groups_id);
-                                    if (idx !== -1) {
-                                        var tabViewContactsType=+prevState?.tabViewContactsType || 0;
-                                        newRowsTrue[idx] = { ...newRowsTrue[idx], msgs_count: 0 };
-                                        return {
-                                            rowsTrue: newRowsTrue,
-                                            rows: tabViewContactsType === 0
-                                                ? [...newRowsTrue]
-                                                : newRowsTrue.filter(el => el.chat_groups_type === tabViewContactsType)
-                                        };
-                                    }
-                                    return null;
-                                  });
-                                }
-                                // Обновляем текущий чат в сторе
-                                var uSCS=useStoreChat.getState();
-                                uSCS.setCurrentChat({ ...row, msgs_count: 0 });
-                                refWinModal.current?.setDefState();
-                              }
-                              else {
-                                alert(tx('aside.markReadError'));
-                              }
-                          } catch (err) {
+                          if (await markChatRead(row.chat_groups_id,[])) {
+                            refWinModal.current?.setDefState();
+                          }
+                          else {
                             alert(tx('aside.markReadError'));
-                            console.error('Ошибка при пометке всех прочитанными:', err);
-                          }                            
+                          }
                         }}
                     >
                         {tx('aside.markAllRead')}
@@ -566,50 +523,31 @@ const getMsgsCountBlock=(row)=>{
                     <Button
                         variant="secondary"
                         onClick={async () => {
-                          const refTabMsgs=getRefTabMsgsGlob();
-                          if (!refTabMsgs) {
+                          const table=getRefTabMsgsGlob()?.current;
+                          const isCurrent=()=>isActiveChatTable(table,row.chat_groups_id);
+                          if (!isCurrent()) {
                             return;
                           }
-                          //запрашиваем идентификатор первого непрочитанного сообщения                          
-                          const resApi = await api.chat.getFirstNoReadMsg(
-                            row.chat_groups_id,
-                            (refTabMsgs.current.state.rows[0].id!==-1)?refTabMsgs.current.state.rows[0].id:refTabMsgs.current.state.rows[1].id
-                          );
-                          if (Array.isArray(resApi?.rows)) {
-                            var runScrollToMessage=()=>{
-                              const firstEl = refTabMsgs.current.state?.rows?.find(row2 => row2.state > -1);
-                              if (firstEl !== undefined) {
-                                scrollToMessage(firstEl.id, 'start');
-                              }
-                            }
-                            if (resApi.rows.length>0) {
-                              //если есть еще не загруженные сообщения непрочитанные, то надо
-                              //разбить на 2 этапа: 
-                              // 1) добавление, 
-                              // 2) переход к первому непрочитанному после afterLoadRows внутри неё
-                              refTabMsgs.current.state.isLoadFirstNoReadMsg=true;                                                     
-                              const resBSR=await refTabMsgs.current.props.obj.beforeSetRes(resApi,refTabMsgs.current);
-                              resBSR.push(...refTabMsgs.current.state.rows);                
-                              refTabMsgs.current.setState(
-                                {rows:resBSR},
-                                ()=>{ 
-                                  var awaitALR=()=>{
-                                    return new Promise((resolve) => {
-                                      refTabMsgs.current.props.obj.afterLoadRows(undefined,undefined,refTabMsgs.current.state.rows[0].id,resolve);
-                                    })
-                                  }
-                                  awaitALR().then(()=>{
-                                    scrollToMessage(resApi.firstId, 'start');
-                                    refWinModal.current?.setDefState();
-                                  })    
-                                }
-                              );
-                            }
-                            else {
-                              runScrollToMessage();
-                              refWinModal.current?.setDefState();  
+                          const first=table.state.rows.find(item=>item.id>0);
+                          if (!first) {
+                            return;
+                          }
+                          const res=await api.chat.getFirstNoReadMsg(row.chat_groups_id,first.id);
+                          if ((!isCurrent()) || (res?.err) || (!Array.isArray(res?.rows)) ||
+                              (table.state.rows.find(item=>item.id>0)?.id!==first.id)) {
+                            return;
+                          }
+                          if (res.rows.length>0) {
+                            const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,res);
+                            if ((!loaded) || (!isCurrent())) {
+                              return;
                             }
                           }
+                          const unread=res.firstId??table.state.rows.find(item=>item.state>-1)?.id;
+                          if (unread!==undefined) {
+                            scrollToMessage(unread,'start');
+                          }
+                          refWinModal.current?.setDefState();
                         }}
                     >
                         {tx('aside.goFirstUnread')}

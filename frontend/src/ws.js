@@ -47,6 +47,10 @@ const clearComponentThis=(thisIn)=>{
   }
 }
 
+// При переключении чата адрес и выбранный контакт обновляются не одновременно.
+const isActiveChatTable=(table,gid)=>((table?.className==='TableAPI') && (table===componentThis) &&
+  (table.props.obj.paramGroup.groupId===gid) && (table.props.obj.groupInfo?.chat_groups_id===gid));
+
 //ожидание метода api (список методов приходит с ответом авторизации) для компонентов с загрузкой данных;
 //false - компонент размонтирован (thisIn._unmounted) или метода нет дольше maxWait мс
 const waitApiMethod=(method,thisIn,maxWait=30000)=>{
@@ -1239,7 +1243,10 @@ const setNewMsgContacts=(params,refTableContacts)=>{
   else {
     pGroupId=params.groupId;
   }
-  refTableContacts.current.setState((prevState)=>{
+  refTableContacts?.current?.setState((prevState)=>{
+    if (!Array.isArray(prevState.rowsTrue)) {
+      return null;
+    }
     var tabViewContactsType=+prevState?.tabViewContactsType || 0;              
     var newRowsTrue=[...prevState.rowsTrue];
     var newRowIndex=newRowsTrue.findIndex(el=>el.chat_groups_id===pGroupId);
@@ -1304,108 +1311,81 @@ const isGroupPwaPushOn=(groupId)=>{
   return (row?.pwa_push!==false);
 }
 
-const setChatBroadcastMsg=async (params)=>{
-  const methodName='chatBroadcastMsg';
-  const isMass=Array.isArray(params),
-        pGroupId=(isMass)?params[0].groupId:params.groupId;
-  if ((componentThis?.className==='TableAPI') && (componentThis.props?.obj?.paramGroup?.groupId===pGroupId)) {
-    var rowsNew=componentThis.state.rows;
-    //новые сообщения помечаются полученными одним запросом (пересылка присылает их массивом)
-    const newMsgIds=[];
-    const oneMsg=async (paramsM)=>{
-      if (paramsM.edit===0) {
-        var msgObjP={
-          id:paramsM.msgId,
-          autor_id:paramsM.autorId,
-          insdate:paramsM.msgDate,
-          txt:paramsM.txt,
-          type: paramsM.type,
-          stage:1,
-          parent_id:null,
-          parent_type:null,
-          stage_p:null,
-          txt_p:null,
-          type_p:null,
-          autor_id_p:null,
-          fio_p:null,
-          state:2 
-        };
-        if (paramsM.hasOwnProperty('parentId')) {
-          msgObjP.parent_id=paramsM['parentId'];
-          msgObjP.parent_type=paramsM['parentTypeSend'];
-          msgObjP.stage_p=paramsM['parentStage'];
-          msgObjP.txt_p=paramsM['parentTxt'];
-          msgObjP.type_p=paramsM['parentType'];
-          msgObjP.autor_id_p=paramsM['parentAutorId'];
-          msgObjP.fio_p=paramsM['parentFio'];
-        }
-        if (paramsM.hasOwnProperty('contact')) {
-          msgObjP.contact=paramsM.contact;
-        }  
-        rowsNew.push(msgObjP);
-        newMsgIds.push(paramsM.msgId);
-      }
-      else {
-        for (const idx in rowsNew) {
-          var index=+idx,
-              el=rowsNew[index];                
-          if (el.id===paramsM.edit) {
-            const elNew={...el};                      
-            elNew.insdate=paramsM.msgDate;
-            elNew.state=2;                        
-            if ((paramsM.hasOwnProperty('isDel')) && (paramsM.isDel===1)) {
-              elNew.txt='';
-              elNew.stage=2;
-            }
-            else {
-              elNew.txt=paramsM.txt;
-              await api.chat.setMsgsStateUser(pGroupId,[paramsM.edit]);                        
-            }
-            rowsNew.splice(index,1,elNew);                        
-            if ((paramsM.hasOwnProperty('react')) && (elNew.reacts[paramsM.react].length===0)) {
-              delete elNew.reacts[paramsM.react];
-            }
-            if (Object.keys(elNew?.reacts || {}).length===0) {
-              elNew.reacts=null;  
-            }
-            break;
-          }
-        }
-      }
+const broadcastRow=(msg)=>({
+  id:msg.msgId,
+  autor_id:msg.autorId,
+  insdate:msg.msgDate,
+  txt:msg.txt,
+  type:msg.type,
+  stage:1,
+  state:2,
+  parent_id:msg.parentId??null,
+  parent_type:msg.parentTypeSend??null,
+  stage_p:msg.parentStage??null,
+  txt_p:msg.parentTxt??null,
+  type_p:msg.parentType??null,
+  autor_id_p:msg.parentAutorId??null,
+  fio_p:msg.parentFio??null,
+  contact:msg.contact
+});
+
+// Пока загружались имена, могли прийти более новые сообщения или история с теми же id.
+const mergeChatRows=(rows,added)=>{
+  const next=[...rows];
+  for (const row of added) {
+    let pos=next.length;
+    while ((pos>0) && (next[pos-1].id>row.id)) {
+      --pos;
     }
-    if (!isMass) {
-      await oneMsg(params)  
+    if (next[pos-1]?.id!==row.id) {
+      next.splice(pos,0,row);
     }
-    else {
-      for (const oneP of params) {
-        await oneMsg(oneP);
-      }
-    }
-    if (newMsgIds.length>0) {
-      await api.chat.setMsgsStateUser(pGroupId,newMsgIds);
-    }
-    componentThis.setState(
-      {rows:rowsNew},
-      ()=>{
-        setNewMsgContacts(params,getTableContactsRef());
-        componentThis.props.obj.afterLoadRows();
-      }  
-    );  
   }
-  else if (!!callbacksWs[methodName]) {
+  return next;
+};
+
+const mergeBroadcastRows=(rows,added,edits)=>{
+  const next=mergeChatRows(rows,added);
+  for (const msg of edits) {
+    const index=next.findIndex(row=>row.id===msg.edit);
+    if (index===-1) {
+      continue;
+    }
+    const row={...next[index],insdate:msg.msgDate,state:2,txt:msg.txt};
+    if (msg.isDel===1) {
+      row.txt='';
+      row.stage=2;
+    }
+    if (row.reacts?.[msg.react]?.length===0) {
+      row.reacts={...row.reacts};
+      delete row.reacts[msg.react];
+    }
+    if (Object.keys(row.reacts || {}).length===0) {
+      row.reacts=null;
+    }
+    next[index]=row;
+  }
+  return next;
+};
+
+const setChatBroadcastMsg=async (params)=>{
+  const isMass=Array.isArray(params),
+        messages=(isMass)?params:[params],
+        pGroupId=messages[0].groupId,
+        table=componentThis;
+  const active=isActiveChatTable(table,pGroupId);
+  if (active) {
+    setNewMsgContacts(params,getTableContactsRef());
+  }
+  else if (callbacksWs.chatBroadcastMsg) {
     try {
-      //написать реализацию для отображения кол-ва непрочитанных сообщений в контактах
-      callbacksWs[methodName](params);
+      callbacksWs.chatBroadcastMsg(params);
     } catch (err) {
       console.log(err);
     }
   }
   
-  if ((((componentThis?.className!=='TableAPI') || (componentThis.props?.obj?.paramGroup?.groupId!==pGroupId))
-       || (!usePwaInstallButton.getState().visContacts)
-      )
-      && (isGroupPwaPushOn(pGroupId))
-     )
+  if (((!active) || (!usePwaInstallButton.getState().visContacts)) && (isGroupPwaPushOn(pGroupId)))
   {
     //массив (пересылка нескольких сообщений) - одно уведомление на всё: текст и id из последнего, "Прочитано" - для всех
     const pwaParams=(isMass)?params[params.length-1]:params;
@@ -1427,6 +1407,33 @@ const setChatBroadcastMsg=async (params)=>{
       pwaData
     );
   }
+  if ((!active) || (!isActiveChatTable(table,pGroupId))) {
+    return;
+  }
+  const added=messages.filter(msg=>msg.edit===0).map(broadcastRow);
+  const edits=messages.filter(msg=>msg.edit!==0);
+  const received=added.map(row=>row.id);
+  for (const msg of edits) {
+    if ((msg.isDel!==1) && (table.state.rows.some(row=>row.id===msg.edit))) {
+      received.push(msg.edit);
+    }
+  }
+  // Подтверждение доставки не должно задерживать отрисовку или менять таблицу после ответа.
+  if (received.length>0) {
+    api.chat.setMsgsStateUser(pGroupId,received).catch(err=>console.error('Ошибка подтверждения доставки:',err));
+  }
+  const members=table.props.obj.loadMessageMembers(added);
+  if (members) {
+    await members;
+    if (!isActiveChatTable(table,pGroupId)) {
+      return;
+    }
+  }
+  table.setState(prev=>({rows:mergeBroadcastRows(prev.rows,added,edits)}),()=>{
+    if (isActiveChatTable(table,pGroupId)) {
+      table.props.obj.afterLoadRows();
+    }
+  });
 }
 
 //собеседник удалил сообщения (l1 chatDelMsgs, одно событие на все): в открытом чате - "Сообщение удалено",
@@ -1942,6 +1949,8 @@ export {
   delCam,
   setComponentThis,
   clearComponentThis,
+  isActiveChatTable,
+  mergeChatRows,
   waitApiMethod,
   loadMethods,
   setWsStat,

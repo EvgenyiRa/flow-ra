@@ -35,17 +35,15 @@ module.exports=async (groupId,msgIds,authKey)=> {
                       ${(msgIds.length>0)?'and s.msg_id=ANY($2::int[])':''}
                   Returning s.msg_id
                  )
-                 ${(msgIds.length>0)?
-                  `Select count(1)-(Select Count(1)
-                                    From del
-                                 ) cnt_m
-                   From msgs_sa a`
-                 :`Select 0 cnt_m`}`    
+                 SELECT ${(msgIds.length>0)?'(SELECT count(*) FROM msgs_sa) - count(*)':'0'} cnt_m,
+                        count(*) cnt_read,
+                        max(msg_id) last_read_id
+                   FROM del`
           };
           //console.log('context.SQL',context.sql);
           //common.setParamsForSQL(params,context);
-          var resultDB = await query.find0(context);
-          result={ok:true,cntMsg:resultDB[0].cnt_m};
+          const [counts]=await query.find0(context);
+          result={ok:true,cntMsg:counts.cnt_m,cntRead:counts.cnt_read,lastReadId:counts.last_read_id};
         }
       } catch (err) {
         console.log('err chat.delMsgsStateUser',err);
