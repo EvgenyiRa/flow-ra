@@ -129,12 +129,15 @@ if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
         bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" client "$CONFIG_FILE" > "$RUNTIME_DIR/pg-client.json" || exit 1
     fi
     if [[ "$RESTART_ONE_PROJECT" == 0 ]]; then
-        PG_CPUS=$(jq -er --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE" | jq -er '.cpus') || exit 1
+        PG_RESOURCES=$(jq -ce --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE") || exit 1
+        PG_CPUS=$(jq -er '.cpus' <<< "$PG_RESOURCES") || exit 1
+        PG_MEMORY_MB=$(jq -er '.memoryMb' <<< "$PG_RESOURCES") || exit 1
+        PG_WORK_MEM_MB=$(jq -er '.workMemMb' <<< "$PG_RESOURCES") || exit 1
         for oldName in d-redis d-pg d-mailpit d-ldap nginx-dev playwright "${PROJECT_NAMES[@]}"; do
             adopt_dev_container_name "$oldName" "$networkName" || exit 1
         done
         if docker container inspect "$pgName" >/dev/null 2>&1; then
-            docker update --cpus "$PG_CPUS" "$pgName" >/dev/null || exit 1
+            docker update --cpus "$PG_CPUS" -m "${PG_MEMORY_MB}m" --memory-swap "$((PG_MEMORY_MB * 2))m" "$pgName" >/dev/null || exit 1
         else
             postgres_env=$(bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" postgres "$CONFIG_FILE") || exit 1
             jq -er 'to_entries[] | .key + "=" + .value' <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
@@ -554,7 +557,7 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         docker run --name "$pgName" \
             --net "$networkName" --network-alias d-pg --ip "$pgIp" \
             --restart unless-stopped \
-            -m 6000m --cpus "$PG_CPUS" \
+            -m "${PG_MEMORY_MB}m" --cpus "$PG_CPUS" \
             -v $pgData:/var/lib/postgresql/data \
             -v $pgDir/01_add_user_db.sh:/docker-entrypoint-initdb.d/01_add_user_db.sh \
             -v $pgDir/02_createtable.sql:/tmp/02_createtable.sql:ro \
@@ -567,6 +570,12 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         echo "Контейнер $pgName уже существует.";
         docker network connect --alias d-pg --ip "$pgIp" "$networkName" "$pgName" || exit 1
         docker start "$pgName" >/dev/null || exit 1
+        for ((i=0; i<30; i++)); do
+            docker exec "$pgName" pg_isready -q -U postgres && break
+            sleep 1
+        done
+        docker exec "$pgName" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            -c "ALTER SYSTEM SET work_mem = '${PG_WORK_MEM_MB}MB'; SELECT pg_reload_conf();" >/dev/null || exit 1
     fi
 fi
 

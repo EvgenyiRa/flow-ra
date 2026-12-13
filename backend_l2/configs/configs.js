@@ -31,8 +31,8 @@ const configs={
       user: process.env.PG_USER || 'user',
       password: process.env.PG_PWD || 'pwd',
       database: process.env.PG_DB || 'db_name',    
-      max: 20,
-      idleTimeoutMillis: 3600000,
+      max: Math.max(1,envInt('PG_POOL_MAX',40)),
+      idleTimeoutMillis: envInt('PG_POOL_IDLE_TIMEOUT_MS',300000),
       connectionTimeoutMillis: 10000,
     },
     dbtype:'pg'

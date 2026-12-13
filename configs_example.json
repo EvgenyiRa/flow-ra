@@ -8,6 +8,10 @@
     "restartOneProject":0,
     "postgres":{
         "cpus":4,
+        "memoryMb":6000,
+        "workMemMb":32,
+        "poolMax":40,
+        "poolIdleTimeoutMs":300000,
         "adminPassword":"",
         "appUser":"flow_ra",
         "appPassword":"",

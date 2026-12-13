@@ -10,7 +10,7 @@ Dev Nginx(443): /api(ws) /auth → backend_l1:7777; /files → :7778; /export/ge
 backend_l1 gateway: ws (browsers+l2), redis, web push. index.js slots: 0 main (ws/calls/auth :7777), 1 media (mediasoup3), 2.. files (:7778), last export (:7779). Primary patches modules + restarts workers w/ backoff.
 - services/apiRelay.js: abstract Unix socket `\0${L1_RELAY_NAME}-<role>`, [u32 len][msgpack]; serve(role,trees[],{onPeerClose}), connect(role)→{api,call,notify,onClose}; call→false if peer down/120s. main serves webSocket.relayApi+api (files → l2); media serves mediaApi.
 backend_l2: ws client of l1 (services/webSocketClient.js), api/**/*.js, PG16 (d-pg, host :5435), shared Redis.
-configs.json postgres.{adminPassword,appUser,appPassword,database,cpus=4}, prod redis.password. scripts/database-env.sh → postgres/client/redis env (legacy env.list fallback). PG pwd rotation via SQL.
+configs.json postgres.{adminPassword,appUser,appPassword,database,cpus=4,memoryMb=6000,workMemMb=32,poolMax=40,poolIdleTimeoutMs=300000}, prod redis.password. scripts/database-env.sh → postgres/client/redis env (legacy env.list fallback). PG pwd rotation via SQL.
 files: Express :3778, PATH_FILES_SERVER. Primary patches exceljs + hourly cleanupUserFiles.js (USER_FILES_TTL_DAYS=30, 0 off; msgs stay → 404).
 Dev/prod: scripts/docker-service-resources.jq → worker env + --cpus. l1 FILES_CLUSTER_COUNT(2)+RTC_WORKERS(2)+1, l2 EXPORT_WORKERS(2)+1 (max 8 threads), files CLUSTER_COUNT(2).
 Node 26 (`node:26-trixie`, glibc≥2.38), mediasoup 3.32.x (npm 12 `allowScripts` for postinstall).

@@ -102,7 +102,7 @@ install -m 600 configs_example.json configs.json
 
 Указывайте целые положительные значения. Пул выгрузки ограничен 8 потоками. `RTC_WORKERS` также определяет число публикуемых портов WebRTC, начиная с `RTC_PORT`.
 
-PostgreSQL по умолчанию получает лимит **4 CPU** в dev и production. Для переопределения задайте `postgres.cpus` положительным числом в `configs.json`. При полном dev-запуске скрипт применяет лимит и к существующему контейнеру PostgreSQL.
+PostgreSQL по умолчанию получает лимит **4 CPU** (`postgres.cpus`), **6000 МБ** ОП контейнера (`postgres.memoryMb`) и **`work_mem = 32MB`** (`postgres.workMemMb`), а пул подключений `backend_l2` — **`40`** соединений (`postgres.poolMax`) с таймаутом простоя **`300000` мс** (`postgres.poolIdleTimeoutMs`). Все эти поля при необходимости переопределяются в блоке `postgres` файла `configs.json`. При полном dev-запуске скрипт обновляет лимиты и `work_mem` и у уже существующего контейнера PostgreSQL.
 
 При первом запуске `nginx-dev/certs/gen_dev_certs.sh` создаёт локальный центр сертификации и HTTPS-сертификат. Установите `nginx-dev/certs/ca/rootCA.crt` доверенным в браузере (инструкция — [nginx-dev/certs/README.md](nginx-dev/certs/README.md)) и откройте https://localhost.
 

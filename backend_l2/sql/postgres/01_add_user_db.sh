@@ -28,6 +28,9 @@ cp /tmp/pg_hba.conf /var/lib/postgresql/data/pg_hba.conf
 echo "success add pg_hba.conf"
 #подставляем свой конфиг
 cp /tmp/postgresql.conf /var/lib/postgresql/data/postgresql.conf
+if [[ "${PG_WORK_MEM_MB:-}" =~ ^[0-9]+$ ]] && ((PG_WORK_MEM_MB >= 1)); then
+    printf '\nwork_mem = %sMB\n' "$PG_WORK_MEM_MB" >> /var/lib/postgresql/data/postgresql.conf
+fi
 echo "success add postgresql.conf"
 echo "reload pg..."
 pg_ctl reload

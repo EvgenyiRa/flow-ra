@@ -84,7 +84,10 @@ FILES_CONFIG=$(project_config files)
 FRONTEND_CONFIG=$(project_config frontend)
 
 RESOURCES_FILTER="$SCRIPT_DIR/scripts/docker-service-resources.jq"
-PG_CPUS=$(jq -er --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE" | jq -er '.cpus')
+PG_RESOURCES=$(jq -ce --arg project postgres -f "$RESOURCES_FILTER" "$CONFIG_FILE")
+PG_CPUS=$(jq -er '.cpus' <<< "$PG_RESOURCES")
+PG_MEMORY_MB=$(jq -er '.memoryMb' <<< "$PG_RESOURCES")
+PG_WORK_MEM_MB=$(jq -er '.workMemMb' <<< "$PG_RESOURCES")
 L1_RESOURCES=$(jq -c --arg project backend_l1 -f "$RESOURCES_FILTER" <<< "$L1_CONFIG")
 L2_RESOURCES=$(jq -c --arg project backend_l2 -f "$RESOURCES_FILTER" <<< "$L2_CONFIG")
 FILES_RESOURCES=$(jq -c --arg project files -f "$RESOURCES_FILTER" <<< "$FILES_CONFIG")
@@ -152,20 +155,25 @@ FILES_PATH=$(realpath -e -- "$FILES_PATH")
 [[ -w "$FILES_PATH" ]] || die "Нет записи в каталог $FILES_PATH"
 
 postgres_env=$(bash "$SCRIPT_DIR/scripts/database-env.sh" postgres "$CONFIG_FILE" "$PG_ENV_SOURCE")
+client_pg_env=$(bash "$SCRIPT_DIR/scripts/database-env.sh" client "$CONFIG_FILE" "$PG_ENV_SOURCE")
 PG_USER=$(jq -r '.PG_USER' <<< "$postgres_env")
 PG_PWD=$(jq -r '.PG_PWD' <<< "$postgres_env")
 PG_DB=$(jq -r '.PG_DB' <<< "$postgres_env")
 POSTGRES_PASSWORD=$(jq -r '.POSTGRES_PASSWORD' <<< "$postgres_env")
+PG_POOL_MAX=$(jq -r '.PG_POOL_MAX // "40"' <<< "$client_pg_env")
+PG_POOL_IDLE_TIMEOUT_MS=$(jq -r '.PG_POOL_IDLE_TIMEOUT_MS // "300000"' <<< "$client_pg_env")
 REDIS_PASSWORD=$(bash "$SCRIPT_DIR/scripts/database-env.sh" redis "$CONFIG_FILE" "$PG_ENV_SOURCE" | jq -er '.REDIS_PASSWORD')
 [[ "$PG_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die 'PG_USER: только латиница, цифры и подчёркивание'
 [[ "$PG_DB" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die 'PG_DB: только латиница, цифры и подчёркивание'
+[[ "$PG_POOL_MAX" =~ ^[0-9]+$ && "$PG_POOL_MAX" -ge 1 && "$PG_POOL_MAX" -le 500 ]] || die 'postgres.poolMax: нужно целое от 1 до 500'
+[[ "$PG_POOL_IDLE_TIMEOUT_MS" =~ ^[0-9]+$ && "$PG_POOL_IDLE_TIMEOUT_MS" -le 86400000 ]] || die 'postgres.poolIdleTimeoutMs: нужно целое от 0 до 86400000'
 [[ ${#PG_PWD} -ge 12 && "$PG_PWD" != 'user_pwd' ]] || die 'PG_PWD: задайте новый пароль длиной не менее 12 символов'
 [[ ${#POSTGRES_PASSWORD} -ge 12 && "$POSTGRES_PASSWORD" != 'postgres_pwd' ]] || die 'POSTGRES_PASSWORD: задайте новый пароль длиной не менее 12 символов'
 [[ "$REDIS_PASSWORD" =~ ^[A-Za-z0-9_-]{32,128}$ && "$REDIS_PASSWORD" != 'redis_pwd' ]] \
   || die 'REDIS_PASSWORD: 32–128 символов A–Z, a–z, 0–9, _ или - (например, openssl rand -hex 32)'
 [[ "$PG_PWD" != *"'"* ]] || die "Для production укажите postgres.appPassword без одинарной кавычки"
-printf 'POSTGRES_PASSWORD=%s\nPG_PORT=5432\nPG_USER=%s\nPG_PWD=%s\nPG_DB=%s\n' \
-  "$POSTGRES_PASSWORD" "$PG_USER" "$PG_PWD" "$PG_DB" > "$RUNTIME_DIR/postgres.env"
+printf 'POSTGRES_PASSWORD=%s\nPG_PORT=5432\nPG_USER=%s\nPG_PWD=%s\nPG_DB=%s\nPG_WORK_MEM_MB=%s\n' \
+  "$POSTGRES_PASSWORD" "$PG_USER" "$PG_PWD" "$PG_DB" "$PG_WORK_MEM_MB" > "$RUNTIME_DIR/postgres.env"
 printf 'REDIS_PASSWORD=%s\nREDISCLI_AUTH=%s\n' "$REDIS_PASSWORD" "$REDIS_PASSWORD" > "$RUNTIME_DIR/redis.env"
 
 NETWORK='nw-flow-ra-prod'
@@ -194,13 +202,14 @@ write_env() {
     || die "Некорректные ключи или значения env у $project"
   jq -c '(.env // {}) | del(.REDIS_PASSWORD,.POSTGRES_PASSWORD)' <<< "$config" > "$RUNTIME_DIR/$project.base.json"
   if ((strip_pg==1)); then
-    jq -c 'del(.PG_USER,.PG_PWD,.PG_DB,.PG_PORT)' "$RUNTIME_DIR/$project.base.json" > "$RUNTIME_DIR/$project.base.tmp"
+    jq -c 'del(.PG_USER,.PG_PWD,.PG_DB,.PG_PORT,.PG_POOL_MAX,.PG_POOL_IDLE_TIMEOUT_MS)' "$RUNTIME_DIR/$project.base.json" > "$RUNTIME_DIR/$project.base.tmp"
     mv -- "$RUNTIME_DIR/$project.base.tmp" "$RUNTIME_DIR/$project.base.json"
   fi
   jq -c -s '.[0] * .[1]' "$RUNTIME_DIR/$project.base.json" "$overrides" \
     | jq -r 'to_entries[] | .key + "=" + (.value | tostring)' > "$output"
   if ((strip_pg==1)); then
-    printf 'PG_USER=%s\nPG_PWD=%s\nPG_DB=%s\nPG_PORT=5432\n' "$PG_USER" "$PG_PWD" "$PG_DB" >> "$output"
+    printf 'PG_USER=%s\nPG_PWD=%s\nPG_DB=%s\nPG_PORT=5432\nPG_POOL_MAX=%s\nPG_POOL_IDLE_TIMEOUT_MS=%s\n' \
+      "$PG_USER" "$PG_PWD" "$PG_DB" "$PG_POOL_MAX" "$PG_POOL_IDLE_TIMEOUT_MS" >> "$output"
   fi
   chmod 600 "$output"
 }
@@ -394,7 +403,7 @@ ensure_postgres() {
   local pg_dir="$PROJECT_ROOT/backend_l2/sql/postgres"
   remove_previous_prod_container "$PG_NAME" 60
   docker run --name "$PG_NAME" --network "$NETWORK" --network-alias flow-ra-prod-pg --ip "$PG_IP" \
-    --label flow-ra.environment=production --restart unless-stopped -m 4g --cpus "$PG_CPUS" \
+    --label flow-ra.environment=production --restart unless-stopped -m "${PG_MEMORY_MB}m" --cpus "$PG_CPUS" \
     --mount "type=volume,source=$PG_VOLUME,target=/var/lib/postgresql/data" \
     --mount "type=bind,source=$pg_dir/01_add_user_db.sh,target=/docker-entrypoint-initdb.d/01_add_user_db.sh,readonly" \
     --mount "type=bind,source=$pg_dir/02_createtable.sql,target=/tmp/02_createtable.sql,readonly" \
@@ -402,7 +411,7 @@ ensure_postgres() {
     --mount "type=bind,source=$pg_dir/pg_hba.prod.conf,target=/tmp/pg_hba.conf,readonly" \
     --env-file "$RUNTIME_DIR/postgres.env" \
     --health-cmd='pg_isready -U "$PG_USER" -d "$PG_DB"' --health-interval=5s --health-timeout=3s --health-retries=24 \
-    -d flow-ra-prod-postgres:latest >/dev/null
+    -d flow-ra-prod-postgres:latest -c "work_mem=${PG_WORK_MEM_MB}MB" >/dev/null
   wait_healthy "$PG_NAME"
 }
 
