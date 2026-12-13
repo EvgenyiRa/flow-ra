@@ -33,24 +33,60 @@ module.exports.getRandomInRange=(min, max)=> {
 
 // До завершения очистки Redis локально запрещаем отозванные ключи и устаревшие права.
 // Список запретов восстанавливает единственный процесс L2 до открытия RPC.
-const revoked=new Set(),pendingRights=new Map();
+const revoked=new Map(),pendingRights=new Map(),deletedUsers=new Map();
+module.exports.holdDeletedUser=({user_id,id})=>{
+  if (!deletedUsers.has(+user_id)) {
+    deletedUsers.set(+user_id,new Set());
+  }
+  deletedUsers.get(+user_id).add(id);
+};
 module.exports.isRevoked=key=>revoked.has(key);
 module.exports.holdSessions=({revoked_keys,user_id,rights_version})=>{
   for (const key of revoked_keys) {
-    revoked.add(key);
+    revoked.set(key,(revoked.get(key) || 0)+1);
   }
   if (rights_version!==null) {
     pendingRights.set(+user_id,Math.max(pendingRights.get(+user_id) || 0,+rights_version));
   }
 };
-module.exports.releaseSessions=({revoked_keys,user_id,rights_version})=>{
+module.exports.releaseSessions=({revoked_keys,user_id,rights_version,id})=>{
+  const jobs=deletedUsers.get(+user_id);
+  if ((jobs) && (jobs.delete(id)) && (!jobs.size)) {
+    deletedUsers.delete(+user_id);
+  }
   for (const key of revoked_keys) {
-    revoked.delete(key);
+    const count=revoked.get(key);
+    if (count>1) {
+      revoked.set(key,count-1);
+    }
+    else {
+      revoked.delete(key);
+    }
   }
   if (pendingRights.get(+user_id)===+rights_version) {
     pendingRights.delete(+user_id);
   }
 };
+
+// Ограничиваем ожидание каждой команды, включая чтение и запись в цикле CAS.
+// Таймаут не отменяет уже отправленную запись. При повторе проверяем версию и ключ.
+const sessionRedis=async run=>{
+  if (redis.client.isReady===false) {
+    throw new Error('Redis недоступен');
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      run(redis.client),
+      new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Истекло время ожидания Redis')),3000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+module.exports.sessionRedis=sessionRedis;
 
 // Единственный источник сессии и прав — GET usr_<keyAuth>. Запрет не может дать доступ.
 module.exports.getUserRedis=async (keyAuth,throwOnError=false)=>{
@@ -58,15 +94,12 @@ module.exports.getUserRedis=async (keyAuth,throwOnError=false)=>{
     return false;
   }
   try {
-    if (redis.client.isReady===false) {
-      throw new Error('Redis недоступен');
-    }
-    const json=await redis.client.get('usr_'+keyAuth);
+    const json=await sessionRedis(client=>client.get('usr_'+keyAuth));
     if ((!json) || (revoked.has(keyAuth))) {
       return false;
     }
     const user=JSON.parse(json);
-    if ((!user) || (user.pending)) {
+    if ((!user) || (user.pending) || (deletedUsers.has(+user.id))) {
       return false;
     }
     if ((pendingRights.get(+user.id) || 0)>(user.rightsVersion || 0)) {
@@ -89,10 +122,7 @@ return 1`;
 module.exports.patchSession=async (key,patch)=>{
   const name='usr_'+key;
   for (let i=0;i<5;i++) {
-    if (redis.client.isReady===false) {
-      throw new Error('Redis недоступен');
-    }
-    const raw=await redis.client.get(name);
+    const raw=await sessionRedis(client=>client.get(name));
     if (!raw) {
       return false;
     }
@@ -105,7 +135,7 @@ module.exports.patchSession=async (key,patch)=>{
       updated.rightsVersion=current.rightsVersion;
     }
     const next=JSON.stringify(updated);
-    if (await redis.client.sendCommand(['EVAL',replaceSession,'1',name,raw,next])) {
+    if (await sessionRedis(client=>client.sendCommand(['EVAL',replaceSession,'1',name,raw,next]))) {
       return true;
     }
   }

@@ -1,11 +1,12 @@
 'use strict';
-const redis=require('../../services/redis.js'),
+const {sessionRedis}=require('../../services/common.js'),
       auth2fa=require('../../forApi/auth2fa.js'),
       {normLang,msg}=require('../../forApi/i18n.js');
 
 //второй шаг входа (двухфакторная аутентификация): проверка кода из email по token из auth.set.
 //только для backend_l1 (проверка по b1Key): браузер присылает код в сообщении auth, а не вызовом метода
 module.exports=async (token,code,visContacts,pwaEndpoint,langIn,ip,keySocket,b1Key)=> {
+  const unavailable={res:false,twoFactorStep:true,message:'srv.authUnavailable'};
   const result={
     res:false,
     twoFactorStep:true,
@@ -18,9 +19,8 @@ module.exports=async (token,code,visContacts,pwaEndpoint,langIn,ip,keySocket,b1K
       && (typeof b1Key==='string') && (b1Key.length>0)) {
     try {
       //ключ, который backend_l1 сохраняет в redis при запуске
-      if ((await redis.client.get('b1Key'))!==b1Key) {
-        result.message='srv.noAccess';
-        return result;
+      if ((await sessionRedis(client=>client.get('b1Key')))!==b1Key) {
+        return unavailable;
       }
       const resCheck=await auth2fa.check(token,code.trim().substring(0,32));
       if (resCheck.state==='ok') {
@@ -46,7 +46,8 @@ module.exports=async (token,code,visContacts,pwaEndpoint,langIn,ip,keySocket,b1K
         result.message='srv.codeExpired';
       }
     } catch (err) {
-      console.log('err auth.set2faB1',err);
+      console.error('Ошибка сервиса при подтверждении входа',err.message);
+      return unavailable;
     }
   }
   return result;

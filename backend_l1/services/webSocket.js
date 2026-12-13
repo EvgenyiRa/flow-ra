@@ -2719,9 +2719,12 @@ const onWsConnection=async (wsf, request, socket)=> {
             } 
           }
           case 'chatGroupAdminAgreement': {
+            const uid=auth.id;
             const resSend=await api.chat.groupAdminAgreement(data.params,request.keySocket),
                   resSendObj=decode(resSend).data;
             if (resSendObj.hasOwnProperty('msgGA')) {
+              // Инициатор обновляет роль по ответу, остальные вкладки — по событию.
+              sendFrontToUser(uid,'chatBroadcastGroupRole',{groupId:data.params.chatGroupsId,isAdmin:true},wsf);
               const usersOff={};           
               const msgDate=new Date();
               if (resSendObj.msgGA.users!==null) {
@@ -3061,7 +3064,12 @@ const onWsConnection=async (wsf, request, socket)=> {
           case 'chatGroupAdminsDel': {
             const resSend=await api.chat.groupAdminDel(data.params,request.keySocket),
                   resSendObj=decode(resSend).data;
-            if (resSendObj.hasOwnProperty('msgId')) {      
+            if (resSendObj.hasOwnProperty('msgId')) {
+              for (const removed of resSendObj.usersDelInfo || []) {
+                if (removed.status===1) {
+                  sendFrontToUser(removed.user_id,'chatBroadcastGroupRole',{groupId:data.params.chatGroupsId,isAdmin:false});
+                }
+              }
               const msgDate=new Date();
               if ((resSendObj.users!==null) || (resSendObj.usersDel!==null)) {
                 const usersOff={};              
@@ -3356,7 +3364,7 @@ const onWsConnection=async (wsf, request, socket)=> {
               const p=JSON.parse(eventData),
                     uid=+p?.userId,
                     exceptKey=((typeof p?.exceptKey==='string') && (p.exceptKey.length>0))?p.exceptKey:null;
-              if ((Number.isInteger(uid)) && ((uid>0) || (Array.isArray(p.keys)))) {
+              if ((Number.isInteger(uid)) && ((uid>0) || ((uid===0) && (Array.isArray(p.keys))))) {
                 const revoked=(Array.isArray(p.keys))?new Set(p.keys):null;
                 const keys=new Set((uid>0)?(socketKeyByUserId[uid] || []):[]);
                 if (Array.isArray(p.keys)) {
@@ -3388,7 +3396,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     continue;
                   }
                   for (const s of [...socketsOfKey(key)]) {
-                    if (typeof s._kick==='function') {
+                    if (((uid===0) || (s._uid===uid)) && (typeof s._kick==='function')) {
                       s._kick('Auth revoked');
                     }
                   }
@@ -3501,7 +3509,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                   if (auth.twoFactorExpired===true) {
                     result.twoFactorExpired=true;
                   }
-                  if (isCode2fa) {
+                  if ((isCode2fa) && (auth.message!==authUnavailableTxt)) {
                     //неверный/недействительный код - ошибка входа (защита от перебора, как и для пароля)
                     if (await common.checkErr(ipInfo,ip,'ip-'+ip+'; 2fa code error')) {
                       result.message=blockTxt;
@@ -3913,9 +3921,10 @@ setInterval(async () => {
     const ws = keysSockets[key];
     try {
       if ((ws.hasOwnProperty('typeWs')) && (ws.typeWs!=='gateway') && (ws.isAlive)) {           
-        const keyEx=await redis.client.exists('usr_'+key);
-        if (keyEx) {
-          await redis.client.expire('usr_'+key,configs.redis.ex);              
+        // Продлеваем индекс вместе с действующей сессией. EXPIRE не создаёт ключ.
+        const extended=await redis.client.expire('usr_'+key,configs.redis.ex);
+        if ((extended) && (Number.isInteger(ws._uid)) && (ws._uid>0)) {
+          await redis.client.expire('sessions:'+ws._uid,configs.redis.ex);
         }
       }  
     } catch (err) {

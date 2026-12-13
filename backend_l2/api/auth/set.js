@@ -78,10 +78,8 @@ module.exports=async (login,pwd,visContacts,pwaEndpoint,langIn,ip,keySocket)=> {
           }
         }
       } catch (err) {
-        if (pwd===true) {
-          result.authMessage='srv.authUnavailable';
-        }
-        console.log(err);
+        result.authMessage='srv.authUnavailable';
+        console.error('Ошибка сервиса при входе',err.message);
       }
     }
     return result;

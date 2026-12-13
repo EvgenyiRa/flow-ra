@@ -29,20 +29,14 @@ end
 redis.call('EXPIRE',KEYS[1],ARGV[1])
 return live`;
 const indexName=uid=>'sessions:'+uid;
-const ensureRedis=()=>{
-  if (redis.client.isReady===false) {
-    throw new Error('Redis недоступен');
-  }
-};
+const {sessionRedis}=common;
 const indexKey=async (uid,key)=>{
-  ensureRedis();
-  await redis.client.multi().sAdd(indexName(uid),key).expire(indexName(uid),configs.redis.ex).exec();
+  await sessionRedis(client=>client.multi().sAdd(indexName(uid),key).expire(indexName(uid),configs.redis.ex).exec());
 };
 const liveKeys=async (uid,refresh)=>{
-  ensureRedis();
   const index=indexName(uid);
   // Маркер * отличает полный индекс от первых ключей, добавленных при входе.
-  const cached=(refresh)?[]:await redis.client.sMembers(index);
+  const cached=(refresh)?[]:await sessionRedis(client=>client.sMembers(index));
   const ready=cached.includes('*');
   const candidates=(ready)?cached.filter(key=>key!=='*'):(await query.find0({
     params:[+uid],
@@ -51,7 +45,7 @@ const liveKeys=async (uid,refresh)=>{
   const keys=[];
   for (let i=0;i<candidates.length;i+=250) {
     const batch=candidates.slice(i,i+250).map(key=>'usr_'+key);
-    keys.push(...await redis.client.sendCommand(['EVAL',indexLive,String(batch.length+1),index,...batch,String(configs.redis.ex)]));
+    keys.push(...await sessionRedis(client=>client.sendCommand(['EVAL',indexLive,String(batch.length+1),index,...batch,String(configs.redis.ex)])));
   }
   if (!ready) {
     await indexKey(uid,'*');
@@ -79,7 +73,7 @@ const syncUserSessionsRedis=async (uid,patch,extraKey=null)=>{
     }
   }
   if (expired.length) {
-    await redis.client.sRem(indexName(uid),expired);
+    await sessionRedis(client=>client.sRem(indexName(uid),expired));
   }
   if (failure) {
     throw failure;
@@ -103,26 +97,43 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang)=>{
     if (!(await common.patchSession(key,patch))) {
       return false;
     }
-    const current=await common.getUserRedis(key,true);
-    if (!current) {
-      return false;
-    }
-    const active=await query.find0({
-      params:[...params,visContacts,pwaEndpoint,lang],
-      sql:`UPDATE rep_users_auth a
+    // Пока PostgreSQL обновляет присутствие, права могли измениться. Проверяем
+    // итоговый объект после UPDATE. Отказ Redis откатывает только этот вход.
+    const inactive=new Error('Сессия отозвана');
+    try {
+      const active=await database.transaction(async conn=>{
+        const {rows}=await conn.query(`UPDATE rep_users_auth a
               SET state=true,updstate=CURRENT_TIMESTAMP,is_system=false,
                   vis_contacts=$4,pwa_endpoint=$5,lang=COALESCE($6,a.lang)
              FROM rep_users u
             WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3
               AND u.user_id=a.user_id AND u.status=4
-        RETURNING a.id`
-    });
-    if (active.length) {
-      return JSON.parse(current.json);
+        RETURNING a.id`,[...params,visContacts,pwaEndpoint,lang]);
+        if (!rows.length) {
+          // Ключ или статус уже изменился. Удалим устаревшую сессию после транзакции.
+          return false;
+        }
+        const current=await common.getUserRedis(key,true);
+        if (!current) {
+          throw inactive;
+        }
+        const user=JSON.parse(current.json);
+        if ((user.id!==obj.id) || (user.authId!==obj.authId)) {
+          throw inactive;
+        }
+        return user;
+      });
+      if (active) {
+        return active;
+      }
+    } catch (err) {
+      if (err!==inactive) {
+        throw err;
+      }
+      return false;
     }
   }
-  ensureRedis();
-  await redis.client.del('usr_'+key);
+  await sessionRedis(client=>client.del('usr_'+key));
   return false;
 };
 
@@ -172,14 +183,17 @@ const logout=async key=>{
   }
 };
 
-const notifyRevocation=({user_id,revoked_keys,keep_key,hash})=>{
+const notifyRevocation=({user_id,revoked_keys,keep_key,hash,deleted})=>{
   let sent=false;
   for (const sock of Object.values(wss.wsClient || {})) {
     if ((sock) && (sock.readyState===sock.OPEN)) {
       try {
         // Повтор после сбоя не должен закрывать новые входы того же пользователя.
         for (let i=0;i<Math.max(1,revoked_keys.length);i+=250) {
-          const msg={userId:user_id,keys:revoked_keys.slice(i,i+250)};
+          const msg={userId:user_id};
+          if (!deleted) {
+            msg.keys=revoked_keys.slice(i,i+250);
+          }
           if ((i===0) && (keep_key) && (hash)) {
             Object.assign(msg,{exceptKey:keep_key,hash});
           }
@@ -194,9 +208,50 @@ const notifyRevocation=({user_id,revoked_keys,keep_key,hash})=>{
   return sent;
 };
 
+// Для старых задач журнал уже мог исчезнуть до установки триггеров.
+// Индекс живёт меньше продлеваемых сессий, поэтому проверяем все страницы Redis.
+// Ключи сессий уникальны. Повторный DEL после сбоя безопасен.
+const clearDeletedUser=async uid=>{
+  let cursor='0';
+  do {
+    const [next,names]=await sessionRedis(client=>client.sendCommand(['SCAN',cursor,'MATCH','usr_*','COUNT','250']));
+    cursor=String(next);
+    if (!names.length) {
+      continue;
+    }
+    const values=await sessionRedis(client=>client.mGet(names));
+    const remove=[];
+    for (let i=0;i<values.length;i++) {
+      if (values[i]===null) {
+        continue;
+      }
+      let user;
+      try {
+        user=JSON.parse(values[i]);
+      } catch {
+        // Невалидный JSON не даёт доступа. Чужие ключи не удаляем.
+        continue;
+      }
+      if (+user?.id===+uid) {
+        remove.push(names[i],'usrk_'+names[i].slice(4));
+      }
+    }
+    if (remove.length) {
+      await sessionRedis(client=>client.del(remove));
+    }
+  } while (cursor!=='0');
+  await sessionRedis(client=>client.del(indexName(uid)));
+};
+
 const pending=new Map();
+const markDeleted=job=>{
+  job.deleted=true;
+  common.holdDeletedUser(job);
+  if (!job.notified) {
+    job.notified=notifyRevocation(job);
+  }
+};
 const processJob=async job=>{
-  ensureRedis();
   const {user_id:uid,revoked_keys:keys,keep_key:keep}=job;
   if (job.rights_version!==null) {
     const [row]=await query.find0({params:[uid],sql:`SELECT u.hash,${rightsSql} FROM rep_users u WHERE u.user_id=$1`});
@@ -204,20 +259,16 @@ const processJob=async job=>{
       await syncUserSessionsRedis(uid,accessPatch(row));
     }
     else {
-      // Пользователь физически удалён из rep_users (например, очисткой тестовых фикстур).
-      const cached=(await redis.client.sMembers(indexName(uid))).filter(key=>key!=='*');
-      if (cached.length) {
-        await redis.client.del(cached.flatMap(key=>['usr_'+key,'usrk_'+key]));
-      }
-      await redis.client.del(indexName(uid));
+      markDeleted(job);
+      await clearDeletedUser(uid);
     }
   }
   else {
     for (let i=0;i<keys.length;i+=250) {
       const batch=keys.slice(i,i+250);
-      await redis.client.del(batch.flatMap(key=>['usr_'+key,'usrk_'+key]));
+      await sessionRedis(client=>client.del(batch.flatMap(key=>['usr_'+key,'usrk_'+key])));
       if (+uid>0) {
-        await redis.client.sRem(indexName(uid),batch);
+        await sessionRedis(client=>client.sRem(indexName(uid),batch));
       }
     }
     if (keep) {
@@ -230,7 +281,7 @@ const processJob=async job=>{
   }
   // При старте L2 запреты загружаются раньше подключения к L1.
   // До отправки адресного уведомления оставляем задание для следующей попытки.
-  if ((job.rights_version===null) && (!job.notified)) {
+  if (((job.rights_version===null) || (job.deleted)) && (!job.notified)) {
     return;
   }
   await query.find0({params:[job.id],sql:'DELETE FROM rep_session_sync WHERE id=$1'});
@@ -239,7 +290,7 @@ const processJob=async job=>{
 };
 
 const runJob=job=>{
-  if ((job.rights_version===null) && (!job.notified)) {
+  if (((job.rights_version===null) || (job.deleted)) && (!job.notified)) {
     job.notified=notifyRevocation(job);
   }
   if ((!job.running) && (redis.client.isReady!==false)) {
@@ -270,18 +321,26 @@ const runJobs=async jobs=>{
 };
 
 const remember=job=>{
+  const current=pending.get(job.id);
+  if (current) {
+    return current;
+  }
   common.holdSessions(job);
+  if (job.deleted) {
+    markDeleted(job);
+  }
   pending.set(job.id,job);
+  return job;
 };
 
 // Не задерживаем закрытие сокетов или ответ после COMMIT при недоступном Redis.
 // Повторяем только незавершённые операции, без параллельных копий одной задачи.
 const finishJobs=async jobs=>{
-  jobs.forEach(remember);
+  const registered=jobs.map(remember);
   let timer;
   try {
     await Promise.race([
-      runJobs(jobs),
+      runJobs(registered),
       new Promise(resolve=>{timer=setTimeout(resolve,2000);})
     ]);
   } finally {
@@ -290,14 +349,36 @@ const finishJobs=async jobs=>{
 };
 const finishRevocation=job=>finishJobs([job]);
 
-const startSessionSync=async ()=>{
-  const jobs=await query.find0({sql:`SELECT s.*,u.hash
-    FROM rep_session_sync s LEFT JOIN rep_users u ON u.user_id=s.user_id AND s.keep_key IS NOT NULL
-    ORDER BY s.id`});
+// Физическое удаление через SQL создаёт задания без вызова finishJobs в L2.
+const loadJobs=async ()=>{
+  const jobs=await query.find0({
+    sql:`SELECT s.*,CASE WHEN s.keep_key IS NOT NULL THEN u.hash END AS hash,
+                (u.user_id IS NULL AND s.rights_version IS NOT NULL) AS deleted
+           FROM rep_session_sync s LEFT JOIN rep_users u ON u.user_id=s.user_id
+          WHERE s.id<>ALL($1::bigint[]) ORDER BY s.id`,
+    params:[[...pending.keys()]]
+  });
   jobs.forEach(remember);
+};
+const startSessionSync=async ()=>{
+  await loadJobs();
   const retry=()=>runJobs(pending.values());
   retry();
-  setInterval(retry,15000).unref();
+  let loading=false;
+  setInterval(async ()=>{
+    if (loading) {
+      return;
+    }
+    loading=true;
+    try {
+      await loadJobs();
+    } catch (err) {
+      console.error('Ошибка чтения очереди сессий',err.message);
+    } finally {
+      loading=false;
+    }
+    retry();
+  },15000).unref();
   return retry;
 };
 

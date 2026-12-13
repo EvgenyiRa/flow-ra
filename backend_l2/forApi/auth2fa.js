@@ -3,7 +3,7 @@ const crypto=require('crypto'),
       query=require('../db_apis/query.js'),
       database=require('../services/database.js'),
       configs=require('../configs/configs.js'),
-      redis=require('../services/redis.js'),
+      {sessionRedis}=require('../services/common.js'),
       {activateSession}=require('./userSessions.js'),
       sendAuthCodeEmail=require('./sendAuthCodeEmail.js'),
       {msg}=require('./i18n.js');
@@ -75,12 +75,12 @@ const create=async (row,lang)=>{
         code=String(crypto.randomInt(0,10**codeLength)).padStart(codeLength,'0'),
         key=keyPrefix+token;
   //сохраняем до отправки: код должен существовать к моменту получения письма
-  await redis.client.multi()
+  await sessionRedis(client=>client.multi()
     .hSet(key,{userId:String(row['USER_ID']),code,version:row['USER_HASH'],tries:'0',time:String(Date.now())})
     .expire(key,ttl)
-    .exec();
+    .exec());
   if (!(await sendAuthCodeEmail(email,code,ttl,lang))) {
-    await redis.client.del(key);
+    await sessionRedis(client=>client.del(key));
     result.message='srv.sendCodeFailed';
     return result;
   }
@@ -92,7 +92,7 @@ const create=async (row,lang)=>{
 
 //результат: {state:'ok',userId} | {state:'wrong',triesLeft} | {state:'tries'} (попытки исчерпаны) | {state:'expired'}
 const check=async (token,code)=>{
-  const res=await redis.client.sendCommand(['EVAL',checkScript,'1',keyPrefix+token,code,String(maxTries)]),
+  const res=await sessionRedis(client=>client.sendCommand(['EVAL',checkScript,'1',keyPrefix+token,code,String(maxTries)])),
         state=+res[0];
   if (state===0) {
     return (res[2])?{state:'ok',userId:+res[1],version:res[2]}:{state:'expired'};
@@ -135,11 +135,8 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   user.lang=lang;
   // Черновик не даёт доступа. Если за время записи ключ отозвали, повторная
   // проверка строки входа и CAS не позволят активировать его заново.
-  if (redis.client.isReady===false) {
-    throw new Error('Redis недоступен');
-  }
   const draft={...user,pending:true,rights:false};
-  const created=await redis.client.set('usr_'+keySocket,JSON.stringify(draft),{EX:configs.redis.ex,NX:true});
+  const created=await sessionRedis(client=>client.set('usr_'+keySocket,JSON.stringify(draft),{EX:configs.redis.ex,NX:true}));
   if (!created) {
     return false;
   }

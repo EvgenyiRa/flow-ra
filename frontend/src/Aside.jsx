@@ -1970,6 +1970,21 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
         applyContactPresence(params.userId,params.online);
       }
     });
+    setCallbackWs('chatBroadcastGroupRole',({groupId,isAdmin})=>{
+      const store=useStoreChat.getState();
+      const updateRole=row=>({...row,is_chat_groups_admin:isAdmin,chat_groups_status:1});
+      if (store.currentChat?.chat_groups_id===groupId) {
+        store.setCurrentChat(updateRole(store.currentChat));
+      }
+      refTableContacts.current?.setState(prev=>{
+        if (!Array.isArray(prev.rowsTrue)) {
+          return null;
+        }
+        const rowsTrue=prev.rowsTrue.map(row=>(row.chat_groups_id===groupId)?updateRole(row):row);
+        const filter=+prev.tabViewContactsType || 0;
+        return {rowsTrue,rows:(filter)?rowsTrue.filter(row=>row.chat_groups_type===filter):[...rowsTrue]};
+      });
+    });
     setCallbackWs('chatBroadcastGroupMemberDel',(params)=>{
       contactDel('chatBroadcastGroupMemberDel',params);  
     });
@@ -1987,6 +2002,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
         'chatBroadcastContactAgreement',
         'chatBroadcastGroupMemberAgreement',
         'chatBroadcastGroupAdminAgreement',
+        'chatBroadcastGroupRole',
         'chatBroadcastContactAgreementCallback',
         'chatBroadcastGroupMemberAdminAgreementCallback',
         'chatBroadcastContactDel',
@@ -2270,8 +2286,11 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
               if ((agree===1) || ((typeGMA==='admin') && (contactsNew2[contactIdx].chat_groups_status===6))) {
                 contactsNew2[contactIdx]={...contactsNew2[contactIdx]};
                 contactsNew2[contactIdx].chat_groups_status=1;
-                if ((agree===1) && (typeof res?.msgId==='number') && (typeGMA==='admin')) {
-                  setChatBroadcastMsg(res);
+                if (typeGMA==='admin') {
+                  contactsNew2[contactIdx].is_chat_groups_admin=(agree===1);
+                  if (useStoreChat.getState().currentChat?.chat_groups_id===chatGroupsId) {
+                    setCurrentChat(contactsNew2[contactIdx]);
+                  }
                 }
               }
               else if ((agree!==1) && ((typeGMA==='member') || ((typeGMA==='admin') && (contactsNew2[contactIdx].chat_groups_status===5)))) {
@@ -2283,6 +2302,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
                   rows:(tabViewContactsType!==0)?contactsNew2.filter(el=>{return el.chat_groups_type===tabViewContactsType}):[...contactsNew2]
                 },
                 ()=>{
+                  if ((agree===1) && (typeof res?.msgId==='number') && (typeGMA==='admin')) {
+                    setChatBroadcastMsg(res);
+                  }
                   refWinModalGMA.current.state.delFromMass();
                   getGroupMemberAgreement();
                 }

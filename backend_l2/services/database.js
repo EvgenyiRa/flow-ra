@@ -263,7 +263,7 @@ function simpleExecute(context) {
 
 module.exports.simpleExecute = simpleExecute;
 
-//Короткие операции в одной сессии PostgreSQL, без внешних запросов внутри транзакции.
+// Короткие операции в одной сессии PostgreSQL. В activateSession ожидание Redis ограничено таймаутом.
 module.exports.transaction=async (work)=>{
   const conn=await poolPromise.connect();
   let discard;

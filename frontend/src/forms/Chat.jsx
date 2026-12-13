@@ -251,7 +251,7 @@ function Chat(props) {
         refMounted = useRef(true),
         pendingReads=useRef(new Map()),
         pendingObserverInit = useRef(false),
-        scrollGroupIdRef = useRef(null),
+        scrollTableKeyRef = useRef(null),
         //id чата, сообщения которого загружены в таблицу (undefined - идёт загрузка)
         refLoadedGroupId = useRef(undefined),
         //актуальная функция перехода к сообщению из поиска (goToTargetMsg текущего рендера)
@@ -261,13 +261,17 @@ function Chat(props) {
   
   //var setGroupId = useStoreChat((state) => state.setGroupId);
   var groupInfo = useStoreChat((state) => state.currentChat);
+  // Форматтеры TableAPI замыкают кэш первого рендера. При смене роли в канале
+  // заново запрашиваем разрешённую историю и не используем прежние карточки.
+  const channelAdmin=(groupInfo?.chat_groups_type===3) && (groupInfo?.is_chat_groups_admin===true);
+  const chatTableKey=String(groupInfo?.chat_groups_id)+'-'+channelAdmin;
   const cacheUsers=useMemo(()=>{
-    const users=(currUser)?{[currUser.id]:{...currUser,privateLoaded:true}}:{};
+    const users=(currUser)?{[currUser.id]:currUser}:{};
     if (groupInfo?.chat_groups_type===1) {
-      users[groupInfo.id]={...groupInfo,privateLoaded:true};
+      users[groupInfo.id]={...groupInfo};
     }
     return users;
-  },[currUser?.id,groupInfo?.chat_groups_id]);
+  },[currUser?.id,chatTableKey]);
   var groupId = usePwaInstallButton((state) => state.groupId);
   var setCurrentChat = useStoreChat((state) => state.setCurrentChat);
   var isCallActive = useStoreVideoCall((state) => state.call!==null);
@@ -704,9 +708,9 @@ function Chat(props) {
           //возможный переход по ссылке специальной вида https://localhost/#/c/tch
           return;  
         }
-        // Переподключаем обработчики прокрутки при смене чата.
-        if (scrollGroupIdRef.current !== groupIdParam) {
-          scrollGroupIdRef.current = groupIdParam;
+        // Переподключаем обработчики прокрутки при смене таблицы.
+        if (scrollTableKeyRef.current!==chatTableKey) {
+          scrollTableKeyRef.current=chatTableKey;
           const scrollable = document.getElementById(refTabMsgs.current.props.obj.tab_id).closest('div.react-bootstrap-table');
           // 1) Для ПК используем событие wheel
           if (scrollableLastEvents!==undefined) {
@@ -750,7 +754,7 @@ function Chat(props) {
         }  
       }
     }  
-  }, [props.match?.params?.group_id,groupInfo,groupId]); // ← зависимость!
+  }, [props.match?.params?.group_id,chatTableKey,groupId]);
 
   const markMessageAsRead=useCallback((msgIdsIn)=>{
     const gid=groupInfo?.chat_groups_id;
@@ -1673,9 +1677,8 @@ function Chat(props) {
       return;
     }
     // Общее событие канала скрывает контакты. Администратору нужна полная карточка из истории.
-    const loadPrivate=(groupInfo.chat_groups_type===3) && (groupInfo.is_chat_groups_admin===true);
     for (const row of rows) {
-      if ((!loadPrivate) && (row.contact) && (!cacheUsers[row.contact.id]?.fio)) {
+      if ((!channelAdmin) && (row.contact) && (!cacheUsers[row.contact.id]?.fio)) {
         cacheUsers[row.contact.id]={...row.contact};
       }
     }
@@ -1689,8 +1692,7 @@ function Chat(props) {
         ids.push(...String(row.txt).split(',').map(Number));
       }
       for (const id of ids) {
-        const cached=cacheUsers[id];
-        if ((id>0) && ((!cached?.fio) || ((loadPrivate) && (!cached.privateLoaded))) && (!requestedUsers.has(id))) {
+        if ((id>0) && (!cacheUsers[id]?.fio) && (!requestedUsers.has(id))) {
           msgIds.add(row.id);
           requestedUsers.add(id);
         }
@@ -1705,21 +1707,13 @@ function Chat(props) {
         for (const members of batches) {
           if (Array.isArray(members)) {
             for (const member of members) {
-              cacheUsers[member.id]={...member,privateLoaded:loadPrivate};
+              cacheUsers[member.id]=member;
             }
           }
         }
       }).catch(err=>console.error('Ошибка загрузки участников чата:',err));
     }
   };
-
-  useEffect(()=>{
-    if ((groupInfo?.chat_groups_type===3) && (groupInfo?.is_chat_groups_admin===true)
-        && (refLoadedGroupId.current===groupInfo.chat_groups_id)
-        && (Array.isArray(refTabMsgs.current?.state?.rows)) && (refTabMsgs.current.state.rows.length>0)) {
-      loadMessageMembers(refTabMsgs.current.state.rows);
-    }
-  },[groupInfo?.chat_groups_id,groupInfo?.is_chat_groups_admin]);
 
   //объект для таблицы с данными из БД
   var tableAPIObj={
@@ -3458,8 +3452,8 @@ function Chat(props) {
       <CustomWaitWindow ref={refCustomWaitWindow}/>
       <AlertPlus ref={refAlertPlus}/>
       <ConfirmPlus ref={refConfirmPlus}/>
-      <WinModal ref={refWinModal}/>
-      <WinModalArr ref={refWinModalArr}/>
+      <WinModal key={'contact-'+chatTableKey} ref={refWinModal}/>
+      <WinModalArr key={'members-'+chatTableKey} ref={refWinModalArr}/>
       <EmojiPicker ref={refEmojiPicker}/>
       <Photo 
         ref={refPhoto}
@@ -3467,7 +3461,7 @@ function Chat(props) {
           stateLoadObj:refLoading
         }}
       />
-      <TableAPI key={groupInfo?.chat_groups_id} ref={refTabMsgs} obj={tableAPIObj}/>
+      <TableAPI key={chatTableKey} ref={refTabMsgs} obj={tableAPIObj}/>
       {(!canWriteMsgs)?selectBar:
       <div className={`chat-send-group${((isReplyState) || (fwdRowsState.length>0))?' isReply':''}${(selState.on)?' select-mode':''}`}>
         {selectBar}

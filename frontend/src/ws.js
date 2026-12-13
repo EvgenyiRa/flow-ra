@@ -32,6 +32,7 @@ const chatBroadcastCallbackNames=new Set([
   'chatBroadcastGroupMemberAgreement',
   'chatBroadcastGroupMemberDel',
   'chatBroadcastGroupAdminAgreement',
+  'chatBroadcastGroupRole',
   'chatBroadcastGroupMemberAdminAgreementCallback'
 ]);
 
