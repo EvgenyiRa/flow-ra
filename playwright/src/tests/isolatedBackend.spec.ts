@@ -6,7 +6,7 @@ import * as vm from 'vm';
 import * as crypto from 'crypto';
 import * as net from 'net';
 import * as stream from 'stream';
-import {EventEmitter} from 'events';
+import {EventEmitter,once} from 'events';
 import {performance} from 'perf_hooks';
 import {spawnSync} from 'child_process';
 import {resolveRepoFile,runIsolated} from './utils/isolatedModule';
@@ -250,6 +250,34 @@ test.describe('Изолированные модульные тесты безо
     expect(client.replies.map(r=>r.header)).toEqual(['authRes','methodRes,1']);
   });
 
+  test('L1 webSocket: в authRes попадают только браузерные методы дерева backend_l2/api',async ()=>{
+    const root=resolveRepoFile('backend_l2/api');
+    const methods=fs.readdirSync(root,{recursive:true,encoding:'utf8'})
+      .filter(file=>file.endsWith('.js')).map(file=>file.slice(0,-3).split(path.sep).join('.'));
+    const internal=new Set([
+      'auth.set','auth.setClient','auth.offUsers','auth.offAuthUsers','auth.updRedisKeyTTL','auth.getCaptcha','auth.remPwd',
+      'chat.setMsgTxt','chat.setMsgReact','chat.delMsgs','chat.forwardMsgs','chat.contactAdd','chat.contactAgreement',
+      'chat.contactDel','chat.groupMemberAdd','chat.groupMemberAgreement','chat.groupMemberAdminAgreement',
+      'chat.groupMemberDel','chat.groupAdminAdd','chat.groupAdminAgreement','chat.groupAdminDel','chat.getGroupMembersCall',
+      'chat.getRoomByKey','chat.checkAccessPhoto','chat.checkMember','chat.registerUpload','chat.getGroupExists',
+      'chat.getMsgForMedia','chat.setPhotoUser','chat.setPhotoGroup','forms.admin.users.regenAuthCode',
+      'forms.admin.users.activationCodeConfirm','forms.admin.users.callBanSet','forms.admin.users.callBansClear'
+    ]);
+    expect(methods).toEqual(expect.arrayContaining(['auth.set2faB1','chat.getContacts','chat.registerUpload','forms.admin.users.callBanSet']));
+    const harness=createGatewayHarness();
+    const gw=await harness.openGateway();
+    // Регистрация L2 заменяет обработчики входа. Вернём заглушки для выполнения самого входа.
+    const auth={...harness.gateway.api.auth};
+    await gw.send('authClientMicro,gw_node_1,common,'+JSON.stringify(methods));
+    Object.assign(harness.gateway.api.auth,auth);
+    const client=await harness.openClient();
+    await client.loginRestore();
+    const result=client.replies[0].data;
+    expect(result.auth).toBe(true);
+    const expected=methods.filter(name=>(!name.endsWith('B1')) && (!internal.has(name)));
+    expect(result.methods.filter((name:string)=>methods.includes(name)).sort()).toEqual(expected.sort());
+  });
+
   test('L1 webSocket: запоздалый ответ на вход не регистрирует закрытый сокет и сбрасывает stateChangeB1',async ()=>{
     let resolveAuth!:(val:any)=>void;
     let notifyStarted!:()=>void;
@@ -309,6 +337,55 @@ test.describe('Изолированные модульные тесты безо
     expect(c2.replies[0]?.data?.message).toBe('srv.authUnavailable');
 
     expect(harness.getCheckErrCalls()).toBe(0);
+  });
+
+  test('L2 auth2fa.create: запись с TTL до отправки письма и удаление кода при отказе почты',async ()=>{
+    const saved=new Map<string,any>();
+    const mailed:string[]=[];
+    let accepted=true;
+    const client={
+      multi:()=>{
+        let entry:any;
+        return {
+          hSet(key:string,value:any) {
+            entry={key,value};
+            return this;
+          },
+          expire(key:string,ttl:number) {
+            expect(key).toBe(entry.key);
+            entry.ttl=ttl;
+            return this;
+          },
+          exec:async ()=>saved.set(entry.key,entry)
+        };
+      },
+      del:async (key:string)=>saved.delete(key)
+    };
+    const auth=loadL2Normalized('forApi/auth2fa',{
+      'db_apis/query':{},'services/database':{},'configs/configs':{},userSessions:{},
+      'services/common':{sessionRedis:(fn:any)=>fn(client)},i18n:{msg:(key:string)=>key},
+      sendAuthCodeEmail:async (email:string,code:string,ttl:number,lang:string)=>{
+        expect([email,ttl,lang]).toEqual(['user@example.org',180,'ru']);
+        expect(code).toMatch(/^\d{6}$/);
+        const entry=Array.from(saved.values()).find(row=>!mailed.includes(row.key));
+        expect(entry).toMatchObject({ttl,value:{code,userId:'42',tries:'0',version:'v1'}});
+        mailed.push(entry.key);
+        return accepted;
+      }
+    });
+    const row={USER_ID:42,EMAIL:'user@example.org',USER_HASH:'v1'};
+    const ok=await auth.create(row,'ru');
+    expect(ok).toMatchObject({res:false,twoFactorStep:true,twoFactor:{
+      token:expect.stringMatching(/^[0-9a-f]{32}$/),email:'us***@example.org',ttl:180,codeLength:6,triesLeft:5
+    }});
+    expect(mailed).toEqual(['auth2fa_'+ok.twoFactor.token]);
+    accepted=false;
+    expect(await auth.create(row,'ru')).toEqual({res:false,twoFactorStep:true,message:'srv.sendCodeFailed'});
+    expect(mailed).toHaveLength(2);
+    expect(Array.from(saved.keys())).toEqual([mailed[0]]);
+    expect((await auth.create({...row,EMAIL:null},'ru')).message).toBe('srv.noEmailForCode');
+    expect(mailed).toHaveLength(2);
+    expect(saved.size).toBe(1);
   });
 
   test('L1/L2 2FA: неверный код учитывается, отказ Redis при создании сессии после верного кода — нет',async ()=>{
@@ -434,6 +511,42 @@ test.describe('Изолированные модульные тесты безо
     await gw.ws.listeners('close')[0]();
     const ac2=new AbortController();
     expect(await harness.gateway.callL2('forms.admin.users.setUser',[{login:'u'},'ip'],ac2.signal)).toBe(false);
+  });
+
+  test('L1 apiRelay: фрагменты кадра, предел размера и закрытие зарегистрированного процесса',()=>{
+    const server=Object.assign(new EventEmitter(),{listen:noop});
+    const closed:string[]=[];
+    const calls:number[]=[];
+    const relay=runIsolated('backend_l1/services/apiRelay.js',{
+      net:{createServer:(accept:any)=>server.on('connection',accept)},
+      msgpackr:{pack:encodeMock,unpack:decodeMock}
+    },{process:{env:{L1_RELAY_TOKEN:'test-token'}}});
+    relay.serve('media',{record:(n:number)=>calls.push(n)},{onPeerClose:({role}:any)=>closed.push(role)});
+    const connect=()=>{
+      const sock=new EventEmitter();
+      Object.assign(sock,{destroy:()=>sock.emit('close')});
+      server.emit('connection',sock);
+      return sock;
+    };
+    const frame=(data:unknown)=>{
+      const body=encodeMock(data);
+      const size=Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([size,body]);
+    };
+    connect().emit('close');
+    expect(closed).toEqual([]);
+    const sock=connect();
+    const hello=frame({token:'test-token',role:'main'});
+    sock.emit('data',hello.subarray(0,2));
+    sock.emit('data',Buffer.concat([hello.subarray(2),frame({m:'record',a:[42]})]));
+    expect(calls).toEqual([42]);
+    expect(closed).toEqual([]);
+    // Достаточно заголовка, тело размером 100 МиБ не выделяем.
+    const length=Buffer.alloc(4);
+    length.writeUInt32BE(100*1024*1024+1);
+    sock.emit('data',length);
+    expect(closed).toEqual(['main']);
   });
 
   test('L1 Redis: процесс main повторно записывает тот же b1Key при ready, другие роли его не меняют',()=>{
@@ -605,8 +718,7 @@ test.describe('Изолированные модульные тесты безо
 
   test('Скрипты database-env.sh и docker-service-resources.jq: дефолты и валидация границ пула и ресурсов',()=>{
     const jqCheck=spawnSync('jq',['--version'],{encoding:'utf8'});
-    test.skip((jqCheck.error as NodeJS.ErrnoException)?.code==='ENOENT','Проверка конфигурации требует jq');
-    expect(jqCheck.status,jqCheck.stderr).toBe(0);
+    expect(jqCheck.status,jqCheck.error?.message || jqCheck.stderr || 'Проверка конфигурации требует jq').toBe(0);
     const dbEnvScript=resolveRepoFile('scripts/database-env.sh');
     const resJqFile=resolveRepoFile('scripts/docker-service-resources.jq');
     const tmpDir=fs.mkdtempSync(path.join(os.tmpdir(),'flowra-cfg-test-'));
@@ -636,6 +748,28 @@ test.describe('Изолированные модульные тесты безо
       const pgDef=spawnSync('bash',[dbEnvScript,'postgres',cfgPath],{encoding:'utf8'});
       expect(pgDef.status).toBe(0);
       expect(JSON.parse(pgDef.stdout).PG_WORK_MEM_MB).toBe('32');
+
+      // Тот же путь из configs.json в --env-file, что у PostgreSQL и backend_l2 в run_docker_dev.sh.
+      const specialPath=path.join(tmpDir,'special.json');
+      const password='пробел #$= &"\\пример';
+      fs.writeFileSync(specialPath,JSON.stringify({
+        postgres:{...baseCfg.postgres,adminPassword:'admin:'+password,appPassword:password}
+      }));
+      const envLines=(target:string)=>{
+        const json=spawnSync('bash',[dbEnvScript,target,specialPath],{encoding:'utf8'});
+        expect(json.status,json.stderr).toBe(0);
+        const env=spawnSync('jq',['-er','-f',resolveRepoFile('scripts/docker-env.jq')],{input:json.stdout,encoding:'utf8'});
+        expect(env.status,env.stderr).toBe(0);
+        return env.stdout.split('\n');
+      };
+      const client=envLines('client');
+      expect(client).toContain('PG_PWD='+password);
+      expect(client.some(line=>line.startsWith('POSTGRES_PASSWORD='))).toBe(false);
+      expect(envLines('postgres')).toEqual(expect.arrayContaining(['PG_PWD='+password,'POSTGRES_PASSWORD=admin:'+password]));
+      for (const invalid of ['one\ntwo','one\rtwo','one\0two']) {
+        fs.writeFileSync(specialPath,JSON.stringify({postgres:{...baseCfg.postgres,appPassword:invalid}}));
+        expect(spawnSync('bash',[dbEnvScript,'client',specialPath]).status).not.toBe(0);
+      }
 
       const pgResDef=spawnSync('jq',['-c','--arg','project','postgres','-f',resJqFile,cfgPath],{encoding:'utf8'});
       expect(pgResDef.status).toBe(0);
@@ -1352,8 +1486,59 @@ test.describe('Изолированные модульные тесты безо
   // 4. Изоляция медиакомнат (media.js), SSRF Web Push и файловый контроллер (filesDel/filesGet)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  test('L1 media: consumeNew отклоняет продюсер из соседней комнаты того же роутера и пустой producerId',async ()=>{
+  test('L1 exportFile: HEAD сохраняет билет, только первый GET забирает поток CSV',async ()=>{
+    const key='a'.repeat(48);
+    const commands:string[]=[];
+    const tx={
+      get(name:string) { commands.push('get '+name); return this; },
+      del(name:string) { commands.push('del '+name); return this; },
+      exec:async ()=>[JSON.stringify({userId:42,fileName:'Отчёт.csv',fileNameAscii:'report.csv',gzip:false}),1]
+    };
+    const file=runIsolated('backend_l1/controllers/exportFile.js',{
+      stream,'../services/common.js':{isGatewayPeer:()=>true},'../services/redis.js':{client:{multi:()=>tx}}
+    });
+    const response=()=>{
+      const res=Object.assign(new stream.PassThrough(),{
+        status:0,headers:{} as Record<string,string>,body:'',
+        writeHead(code:number,headers:Record<string,string>) {
+          this.status=code;
+          this.headers=headers;
+        }
+      });
+      res.on('data',chunk=>{res.body+=chunk.toString();});
+      return res;
+    };
+    const req=Object.assign(new stream.PassThrough(),{method:'POST',headers:{'x-export-key':key}});
+    const control=response();
+    await file.push(req,control);
+    expect(commands).toEqual(['get exportTicket_'+key,'del exportTicket_'+key]);
+    expect(control.status).toBe(200);
+    expect(control.body).toBe('ready\n');
+    const download=(method:string)=>{
+      const res=response();
+      file.get({method,url:'/export/get?key='+key},res);
+      return res;
+    };
+    const head=download('HEAD');
+    expect(head.status).toBe(204);
+    expect(head.headers['X-Export-Ready']).toBe('1');
+    expect(head.body).toBe('');
+    const csv=download('GET');
+    expect(csv.status).toBe(200);
+    expect(csv.headers['Content-Disposition']).toContain(encodeURIComponent('Отчёт.csv'));
+    expect(control.body).toBe('ready\ngo\n');
+    expect(download('GET').status).toBe(404);
+    expect(download('HEAD').status).toBe(404);
+    const done=once(control,'finish');
+    req.end('id,name\n1,Тест\n');
+    await done;
+    expect(csv.body).toBe('id,name\n1,Тест\n');
+    expect(control.body).toBe('ready\ngo\ndone\n');
+  });
+
+  test('L1 media: изоляция продюсеров разных комнат и сброс при обрыве main',async ()=>{
     let servedApi:any=null;
+    let onPeerClose!:(peer:{role:string})=>void;
     let prodSeq=0;
     const knownProducers=new Set<string>();
     const fakeRouter={
@@ -1397,7 +1582,10 @@ test.describe('Изолированные модульные тесты безо
       perf_hooks:{performance},
       './apiRelay.js':{
         connect:()=>({call:async ()=>true,notify:noop}),
-        serve:(_role:string,apiObj:any)=>{servedApi=apiObj;}
+        serve:(_role:string,apiObj:any,opts:any)=>{
+          servedApi=apiObj;
+          onPeerClose=opts.onPeerClose;
+        }
       }
     });
 
@@ -1437,6 +1625,19 @@ test.describe('Изолированные модульные тесты безо
     );
     expect(sameRoomRes.type).toBe('consumerNewCreated');
     expect(sameRoomRes.consumerRes?.producerId).toBe(prodInRoomA.id);
+
+    await test.step('Только обрыв main сбрасывает все комнаты и разрешает повторное использование sid',async ()=>{
+      const oldMember=(rid:string,uid:number,sid:number)=>servedApi.webRtc({rid,uid,sid},{type:'createSendTransport'});
+      onPeerClose({role:'files'});
+      expect((await oldMember('roomA',1,101)).type).toBe('sendTransportCreated');
+      servedApi.socketClosed(103);
+      onPeerClose({role:'main'});
+      for (const result of [await oldMember('roomA',1,101),await oldMember('roomB',3,103)]) {
+        expect(result).toEqual({type:'error',data:'No valid room or member'});
+      }
+      expect((await servedApi.join({rid:'roomB',kind:'call',roomId:'roomB',uid:3,sid:103,user:{id:3}})).type)
+        .toBe('routerRtpCapabilities');
+    });
 
     // Проверка ограничения ожидания занятого слота в join (Already in room)
     const immediateTimers=()=>{};

@@ -82,7 +82,7 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
         fi
         # Создаем файл с переменными окружения
         echo "Создание файла переменных окружения: $ENV_FILE"
-        jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_VARS" > "$ENV_FILE"
+        jq -r -f "$CURRENT_DIR/scripts/docker-env.jq" <<< "$ENV_VARS" > "$ENV_FILE"
     fi
 done        
 
@@ -115,7 +115,7 @@ if [ -d "$MODULES_SRC" ]; then
     cp -r "${CURRENT_DIR}/backend_l1/services" "${CURRENT_DIR}/backend_l1/controllers" "${CURRENT_DIR}/backend_l1/configs" "$REPO_MIRROR/backend_l1/"
     cp -r "${CURRENT_DIR}/backend_l2/services" "${CURRENT_DIR}/backend_l2/configs" "${CURRENT_DIR}/backend_l2/db_apis" "${CURRENT_DIR}/backend_l2/forApi" "${CURRENT_DIR}/backend_l2/api" "$REPO_MIRROR/backend_l2/"
     cp -r "${CURRENT_DIR}/files/controllers" "$REPO_MIRROR/files/"
-    cp "${CURRENT_DIR}/scripts/database-env.sh" "${CURRENT_DIR}/scripts/docker-service-resources.jq" "$REPO_MIRROR/scripts/"
+    cp "$CURRENT_DIR/scripts/database-env.sh" "$CURRENT_DIR/scripts/docker-service-resources.jq" "$CURRENT_DIR/scripts/docker-env.jq" "$REPO_MIRROR/scripts/"
 else
     echo "⚠️ Папка модулей не найдена: $MODULES_SRC (пропускаем копирование)"
 fi

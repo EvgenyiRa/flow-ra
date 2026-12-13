@@ -4,6 +4,7 @@ import {
   getActivationCode,
   getUserByLogin,
   loadGen,
+  registerAndLogin,
   logIn,
   logOut,
   navigateToMenuItem,
@@ -14,7 +15,7 @@ import {
   cleanupUser,
   ensureAllConnections
 } from './utils/helpers';
-import {isLdapMode,LDAP_OFF_MESSAGE} from './utils/ldap';
+import {isLdapMode} from './utils/ldap';
 import {
   TestEnv,
   makeTestUsers,
@@ -26,6 +27,7 @@ import {
   createUserContext
 } from './utils/testEnv';
 import {
+  goToContacts,
   handleAdminInvitation,
   openChannelAsReader,
   openChatWithContact,
@@ -146,7 +148,7 @@ async function callPageWebRtc(page:Page,payload:Record<string,any>):Promise<any>
 // продолжают работать. Возвращаем исходный метод даже при ошибке в проверке.
 async function duringChatReply(
   page:Page,method:'getMsgs'|'delMsgsStateUser',groupId:number,
-  start:()=>Promise<void>,during:()=>Promise<void>
+  start:()=>Promise<void>,during:(reply?:unknown)=>Promise<void>
 ):Promise<void> {
   await page.evaluate(`(async ()=>{
     ${loadWs}
@@ -162,8 +164,13 @@ async function duringChatReply(
     const intercept=async (...args)=>{
       const id=(method==='getMsgs')?args[0].groupId:args[0];
       if (id!==${groupId}) return original(...args);
+      // Авточтение передаёт конкретные id, кнопка «Пометить все прочитанными» — пустой массив.
+      if ((method==='delMsgsStateUser') && ((!Array.isArray(args[1])) || (args[1].length!==0))) {
+        return original(...args);
+      }
       chat[method]=original;
       const result=await original(...args);
+      if (method==='delMsgsStateUser') gate.reply=result;
       gate.ready=true;
       await hold;
       return result;
@@ -173,7 +180,7 @@ async function duringChatReply(
   try {
     await start();
     await page.waitForFunction('window.__pwChatReply?.ready',null,{timeout:15_000});
-    await during();
+    await during((method==='delMsgsStateUser')?await page.evaluate('window.__pwChatReply.reply'):undefined);
   } finally {
     await page.evaluate('window.__pwChatReply?.restore(); delete window.__pwChatReply;');
   }
@@ -265,6 +272,43 @@ test.describe('Безопасность, сессии, приватность и
     }
   };
 
+  // Временное право выдаём перед новым входом, а отзываем через L2, чтобы обновились и живые сессии.
+  const openAdmin=async ()=>{
+    const added=await query.find0({
+      sql:'INSERT INTO rep_users_rights(user_id,right_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING user_id',
+      params:[IDS[1],ADMIN_RIGHT_ID]
+    });
+    try {
+      await openAppFreshLogin(page1,USERS[1]);
+      return added.length>0;
+    } catch (err) {
+      // Без входа API отзыва недоступен. Удаляем только своё назначение, воркер завершит сессии в afterAll.
+      if (added.length) {
+        await query.find0({
+          sql:'DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2',params:[IDS[1],ADMIN_RIGHT_ID]
+        });
+      }
+      throw err;
+    }
+  };
+  const revokeAdmin=async ()=>{
+    expect(await callPageApi(page1,'forms.admin.users.setRightChange',[false,IDS[1],ADMIN_RIGHT_ID])).toEqual({res:'ok'});
+    expect(await callPageApi(page1,'forms.admin.users.getCountLogin',['add',USERS[1].login,0])).toEqual([]);
+  };
+
+  // Выполняем все этапы очистки даже при ошибке одного из них. Ошибки остаются в отчёте теста.
+  const cleanup=async (...steps:(()=>Promise<unknown>)[])=>{
+    const errors:unknown[]=[];
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    expect.soft(errors,'Ошибки очистки данных сценария').toEqual([]);
+  };
+
   test.beforeAll(async ()=>{
     env=await setupTestEnv({usersCount:3});
     [page1,page2,page3]=env.pages;
@@ -285,6 +329,9 @@ test.describe('Безопасность, сессии, приватность и
       expect(res.status).toBe(200);
       const data=await res.json();
       expect((data.result==='ok') || (data.code===-7)).toBe(true);
+      for (const file of path) {
+        expect(await stored(file),`Файл остался после очистки: ${file}`).toBe(false);
+      }
     }
   });
 
@@ -337,11 +384,18 @@ test.describe('Безопасность, сессии, приватность и
       expect(await redis.client.exists(key)).toBe(0);
 
       // Имитируем смену владельца по окончании TTL до выполнения finally первого владельца.
-      const changed=await lock({key,typeVal:'number',setVal:async ()=>{
+      let ttl=-1;
+      const changed=await lock({key,typeVal:'number',exIn:30,valEx:60,setVal:async ()=>{
+        ttl=await redis.client.pTTL(key);
         await redis.client.set(key,'next-owner',{XX:true,EX:30});
         return 4;
       }});
       expect(changed.n).toBe(4);
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(30_000);
+      const valueTtl=await redis.client.pTTL(value);
+      expect(valueTtl).toBeGreaterThan(0);
+      expect(valueTtl).toBeLessThanOrEqual(60_000);
       expect(await redis.client.get(key)).toBe('next-owner');
       expect(await lock({key,maxCountI:0,delayIn:1})).toBe(false);
       expect(await redis.client.get(key)).toBe('next-owner');
@@ -351,10 +405,16 @@ test.describe('Безопасность, сессии, приватность и
   });
 
   test('Коды email: разные назначения и сессии изолированы, погашенный код не открывает предыдущий',async ()=>{
+    const limits=runIsolated('backend_l2/forApi/commonWorkUsers.js',{});
+    const i18n={msg:(key:string)=>key};
     const confirm=runIsolated('backend_l2/forApi/confirmEmailCode.js',{
-      '../services/database.js':database,
-      './commonWorkUsers.js':runIsolated('backend_l2/forApi/commonWorkUsers.js',{}),
-      './i18n.js':{msg:(key:string)=>key}
+      '../services/database.js':database,'./commonWorkUsers.js':limits,'./i18n.js':i18n
+    });
+    const byEmail=runIsolated('backend_l2/forApi/checkCountEmail.js',{
+      '../db_apis/query.js':query,'./commonWorkUsers':limits,'./i18n.js':i18n
+    });
+    const byUser=runIsolated('backend_l2/forApi/checkCountEmailUser.js',{
+      '../db_apis/query.js':query,'./commonWorkUsers.js':limits,'./i18n.js':i18n
     });
     const email='pw_codes_'+TIMESTAMP+'@example.com';
     const userId=IDS[1]!;
@@ -366,6 +426,7 @@ test.describe('Безопасность, сессии, приватность и
     const check=(purpose:string,code:string,authId:number|null=null)=>
       confirm({purpose,email,code,userId,authId},apply);
     try {
+      expect(await byEmail(email)).toBe('');
       await query.find0({
         sql:`INSERT INTO rep_users_email(user_id,email,ip,insdate,purpose,code,auth_id)
           SELECT $1,$2,'127.0.0.1',now()-age*interval '1 second',purpose,code,auth_id
@@ -386,6 +447,16 @@ test.describe('Безопасность, сессии, приватность и
       // Ошибка применения не должна погасить код.
       const failed=await confirm({purpose:'register',email,code:'aaaaaa',userId},async ()=>({err:1}));
       expect(failed.err).toBe(1);
+      // Реальная ошибка SQL внутри apply: откатить изменение счётчика и сохранить код для повторной попытки.
+      const registration={purpose:'register',email,code:'aaaaaa',userId};
+      await expect(confirm(registration,async (conn:any)=>{
+        await conn.query(`UPDATE rep_users_email SET err_count=7
+          WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
+        await conn.query(`INSERT INTO rep_users_email(user_id,email,ip,insdate,purpose,code)
+          SELECT user_id,email,ip,insdate,purpose,code FROM rep_users_email
+          WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
+        return {err:0};
+      })).rejects.toMatchObject({code:'23505'});
       expect(await check('register','aaaaaa')).toEqual({err:0});
       expect(await check('change','cccccc',17)).toEqual({err:0});
       const race=await Promise.all([check('reset','dddddd'),check('reset','dddddd')]);
@@ -403,6 +474,14 @@ test.describe('Безопасность, сессии, приватность и
         {code:'',used:true,errors:0},
         {code:'',used:true,errors:2}
       ]);
+      // Все четыре выдачи, в том числе уже погашенные, учитываются в часовом лимите.
+      expect(await byEmail(email)).toBe('srv.resendLimit');
+      expect(await byUser({id:userId})).toBe('srv.resendLimit');
+      await query.find0({
+        sql:`UPDATE rep_users_email SET insdate=now()-interval '61 minutes'
+          WHERE user_id=$1 AND email=$2 AND purpose='register'`,params:[userId,email]
+      });
+      expect(await byEmail(email)).toBe('');
     } finally {
       await query.find0({sql:'DELETE FROM rep_users_email WHERE user_id=$1 AND email=$2',params:[userId,email]});
     }
@@ -1265,9 +1344,7 @@ test.describe('Безопасность, сессии, приватность и
     expect((await callPageApi(page1,'chat.delMsgsStateUser',[chat12Id,[]]))?.ok).toBe(true);
 
     // Клик по .unread-badge в Aside всплывает до строки контакта и открывает chat12Id.
-    // Помещаем непрочитанное сообщение #01 за 60 уже прочитанных многострочных сообщений:
-    // при открытии чата загружаются только последние 60 прочитанных строк (авточтение не срабатывает),
-    // а после прокрутки к верху списка новое входящее сообщение внизу остаётся вне области видимости.
+    // Единственное непрочитанное сообщение должно остаться за пределами первой страницы истории.
     const seedTag=`MarkRead_${TIMESTAMP}`;
     const seeded=await query.find0({
       sql:`WITH ins AS (
@@ -1281,15 +1358,18 @@ test.describe('Безопасность, сессии, приватность и
              INSERT INTO chat_msgs_state (msg_id,user_id,state)
              SELECT min(id),$4,1 FROM ins
            )
-           SELECT max(id) AS tail_id FROM ins`,
+           SELECT min(id) AS unread_id,max(id) AS tail_id FROM ins`,
       params:[chat12Id,IDS[2],seedTag,IDS[1]]
     });
+    const unreadId=Number(seeded[0].unread_id);
     const tailId=Number(seeded[0].tail_id);
-    expect(tailId).toBeGreaterThan(0);
+    expect(tailId).toBeGreaterThan(unreadId);
 
     await page1.goto('about:blank');
     await openAppLoggedIn(page1,USERS[1]);
+    await goToContacts(page1);
     const badge=page1.locator('table#aside-contacts tr').filter({hasText:USERS[2].fio}).locator('.unread-badge');
+    await expect(badge).toBeVisible();
     await expect(badge).toHaveText('1');
 
     const send=async (txt:string)=>{
@@ -1303,30 +1383,34 @@ test.describe('Безопасность, сессии, приватность и
     await badge.click();
     const modal=page1.locator('.modal.show').filter({hasText:'Пометить все прочитанными'});
     await expect(modal).toBeVisible();
-    await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${tailId}"]`)).toBeVisible({timeout:15_000});
-
-    // Поднимаем прокрутку к верху истории, чтобы низ ленты оказался вне viewport и не прокручивался сам
-    const scrollMetrics=await page1.evaluate(()=>{
-      const box=document.getElementById('chatMessages')?.closest('div.react-bootstrap-table') as HTMLElement|null;
-      if (!box) {
-        return null;
-      }
-      box.scrollTop=10;
-      return {scrollTop:box.scrollTop,clientHeight:box.clientHeight,scrollHeight:box.scrollHeight};
+    const message=(id:number)=>page1.locator(`table#chatMessages .chat-message[data-msgid="${id}"]`);
+    // Сначала дожидаемся начальной прокрутки вниз в afterLoadRows, затем уводим конец ленты из поля зрения.
+    await expect(message(tailId)).toBeInViewport();
+    await expect(message(unreadId)).toHaveCount(0);
+    await page1.locator('table#chatMessages').evaluate(table=>{
+      table.closest<HTMLElement>('.react-bootstrap-table')!.scrollTop=10;
     });
-    expect(scrollMetrics).not.toBeNull();
-    expect(scrollMetrics!.scrollHeight).toBeGreaterThan(scrollMetrics!.clientHeight+400);
+    await expect(message(tailId)).not.toBeInViewport();
 
     const mark=modal.getByRole('button',{name:'Пометить все прочитанными'});
     let lastId=0;
-    await duringChatReply(page1,'delMsgsStateUser',chat12Id,()=>mark.click(),async ()=>{
+    await duringChatReply(page1,'delMsgsStateUser',chat12Id,()=>mark.click(),async reply=>{
+      expect(reply).toEqual({ok:true,cntMsg:0,cntRead:1,lastReadId:unreadId});
       lastId=await send('Второе '+TIMESTAMP);
+      expect(lastId).toBeGreaterThan(tailId);
       await expect(badge).toHaveText('2');
-      await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${lastId}"]`)).toHaveAttribute('data-msgstate','0');
+      // broadcastRow создаёт доставленное сообщение со state=2. Прочитанное получило бы -1.
+      await expect(message(lastId)).toHaveAttribute('data-msgstate','2');
+      await expect(message(lastId)).not.toBeInViewport();
     });
     await expect(modal).toBeHidden();
     await expect(badge).toHaveText('1');
-    await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${lastId}"]`)).toHaveAttribute('data-msgstate','0');
+    await expect(message(lastId)).toHaveAttribute('data-msgstate','2');
+    await expect(message(lastId)).not.toBeInViewport();
+    await expect.poll(()=>query.find0({
+      sql:'SELECT state FROM chat_msgs_state WHERE user_id=$1 AND msg_id=$2',
+      params:[IDS[1],lastId]
+    })).toEqual([{state:2}]);
     const read=await callPageApi(page1,'chat.delMsgsStateUser',[chat12Id,[]]);
     expect(read).toEqual({ok:true,cntMsg:0,cntRead:1,lastReadId:lastId});
   });
@@ -1371,20 +1455,22 @@ test.describe('Безопасность, сессии, приватность и
         chat_groups_id:chat12Id
       }));
 
-      // Закрываем транспорт непосредственно перед выходом. Адрес system.js берём из App.jsx (с учётом HMR-метки Vite),
-      // а вызов delAuth ставим в setTimeout(0), чтобы ответ page.evaluate вернулся до навигации reload().
+      // Закрываем транспорт на том же клике, который вызовет штатный delAuth в React.
+      // На этапе всплытия до window обработчик React уже завершился, а страница ещё не перезагрузилась.
+      const exit=page.locator('.pro-sidebar').getByText('Выход',{exact:true});
+      await exit.evaluate(item=>{
+        item.addEventListener('click',()=>{
+          const socket=(window as any).__pwApiSocket as WebSocket;
+          const connected=socket.readyState===WebSocket.OPEN;
+          socket.close();
+          window.addEventListener('click',()=>{
+            sessionStorage.setItem('pwLogoutCleared',String(connected && (localStorage.getItem('keyAuth')===null)));
+          },{once:true});
+        },{capture:true,once:true});
+      });
       await Promise.all([
         page.waitForEvent('load',{timeout:15_000}),
-        page.evaluate(`(async ()=>{
-          const appCode=await (await fetch('/src/App.jsx',{cache:'no-store'})).text();
-          const m=appCode.match(/["']([^"']*\\/src\\/system\\.js(?:\\?[^"']*)?)["']/);
-          const system=await import((m)?m[1]:'/src/system.js');
-          setTimeout(()=>{
-            window.__pwApiSocket.close();
-            system.delAuth();
-            sessionStorage.setItem('pwLogoutCleared',String(localStorage.getItem('keyAuth')===null));
-          },0);
-        })()`)
+        navigateToMenuItem(page,'Выход',{exact:true})
       ]);
       await expect(page.locator('#user')).toBeVisible();
       expect(await page.evaluate(()=>sessionStorage.getItem('pwLogoutCleared'))).toBe('true');
@@ -1397,12 +1483,9 @@ test.describe('Безопасность, сессии, приватность и
 
   test('Сессии, cookie fkey, выход одного устройства, живая синхронизация прав, смена пароля и коды смены email',async ()=>{
     let ctx1b:BrowserContext|null=null;
-    const origEmail1=USERS[1].email;
     const newEmail=`sec1_upd_${TIMESTAMP}@example.com`;
-    const hadAdminBefore=(await query.find0({
-      sql:`SELECT 1 FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
-      params:[IDS[1],ADMIN_RIGHT_ID]
-    })).length>0;
+    let temporaryAdmin=false;
+    let temporaryAdmin2=false;
 
     try {
       await openAppFreshLogin(page1,USERS[1]);
@@ -1486,13 +1569,7 @@ test.describe('Безопасность, сессии, приватность и
         expect(await callPageApi(page2,'forms.admin.users.getCountLogin',['add',USERS[1].login,0])).toEqual([]);
         expect(await callPageApi(page2,'forms.admin.users.getCountEmail',['add',USERS[1].email,0])).toEqual([]);
 
-        if (!hadAdminBefore) {
-          await query.find0({
-            sql:`INSERT INTO rep_users_rights (user_id,right_id) VALUES ($1,$2)`,
-            params:[IDS[1],ADMIN_RIGHT_ID]
-          });
-        }
-        await openAppFreshLogin(page1,USERS[1]);
+        temporaryAdmin=await openAdmin();
 
         // Защита системного права Admin (1004) и валидация символов в setRight
         expect(await callPageApi(page1,'forms.admin.users.delRight',[ADMIN_RIGHT_ID])).toEqual({res:'err'});
@@ -1511,6 +1588,7 @@ test.describe('Безопасность, сессии, приватность и
         const before=await version();
         const grantRes=await callPageApi(page1,'forms.admin.users.setRightChange',[true,IDS[2],ADMIN_RIGHT_ID]);
         expect(grantRes).toEqual({res:'ok'});
+        temporaryAdmin2=true;
 
         const countWhenAdmin=await callPageApi(page2,'forms.admin.users.getCountLogin',['add',USERS[1].login,0]);
         expect(Number(countWhenAdmin?.[0]?.COUNT)).toBe(1);
@@ -1521,6 +1599,7 @@ test.describe('Безопасность, сессии, приватность и
         // Отзываем право Admin у User2: доступ на живой сессии page2 пропадает мгновенно без перелогина
         const revokeRes=await callPageApi(page1,'forms.admin.users.setRightChange',[false,IDS[2],ADMIN_RIGHT_ID]);
         expect(revokeRes).toEqual({res:'ok'});
+        temporaryAdmin2=false;
 
         const countAfterRevoke=await callPageApi(page2,'forms.admin.users.getCountLogin',['add',USERS[1].login,0]);
         expect(countAfterRevoke).toEqual([]);
@@ -1531,14 +1610,15 @@ test.describe('Безопасность, сессии, приватность и
 
       if (isLdapMode()) {
         await test.step('Режим LDAP: изменение ФИО, логина, email и пароля в приложении заблокировано',async ()=>{
-          const fioRes=await callPageApi(page1,'auth.saveUserAttr',['fio','Попытка Смены']);
-          expect(fioRes?.err).toBe(LDAP_OFF_MESSAGE);
-          const loginRes=await callPageApi(page1,'auth.saveUserAttr',['login',`ldp_${TIMESTAMP.toString(36)}`]);
-          expect(loginRes?.err).toBe(LDAP_OFF_MESSAGE);
-          const emailRes=await callPageApi(page1,'auth.saveUserAttr',['email',{email:`ldp_${TIMESTAMP}@example.com`,pwd:'any'}]);
-          expect(emailRes?.err).toBe(LDAP_OFF_MESSAGE);
+          // По WebSocket приходит ключ перевода, локализованную строку проверяем только в UI.
+          for (const args of [
+            ['fio','Попытка Смены'],['login',`ldp_${TIMESTAMP.toString(36)}`],
+            ['email',{email:`ldp_${TIMESTAMP}@example.com`,pwd:'any'}]
+          ]) {
+            expect((await callPageApi(page1,'auth.saveUserAttr',args))?.err).toBe('srv.ldapOn');
+          }
           const confirmRes=await callPageApi(page1,'auth.userChangeEmail',[{funcName:'confirm',code:'123456'}]);
-          expect(confirmRes?.data?.txt).toBe(LDAP_OFF_MESSAGE);
+          expect(confirmRes?.data?.txt).toBe('srv.ldapOn');
           expect((await callPageApi(page1,'auth.updPwd',['x','y']))?.err).toBe('srv.ldapPwdInDomain');
         });
       }
@@ -1650,33 +1730,26 @@ test.describe('Безопасность, сессии, приватность и
         });
       }
     } finally {
-      if (ctx1b) {
-        await ctx1b.close().catch(()=>{});
-      }
-      if (!hadAdminBefore) {
-        await query.find0({
-          sql:`DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
-          params:[IDS[1],ADMIN_RIGHT_ID]
-        }).catch(()=>{});
-      }
-      await query.find0({
-        sql:`DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
-        params:[IDS[2],ADMIN_RIGHT_ID]
-      }).catch(()=>{});
-      await query.find0({
-        sql:`DELETE FROM rep_users_email WHERE lower(email) IN (lower($1),lower($2))`,
-        params:[origEmail1,newEmail]
-      }).catch(()=>{});
+      await cleanup(
+        async ()=>ctx1b?.close(),
+        async ()=>{
+          if (temporaryAdmin2) {
+            expect(await callPageApi(page1,'forms.admin.users.setRightChange',[false,IDS[2],ADMIN_RIGHT_ID])).toEqual({res:'ok'});
+          }
+        },
+        async ()=>temporaryAdmin && revokeAdmin(),
+        ()=>query.find0({
+          sql:`DELETE FROM rep_users_email WHERE user_id=$1 AND purpose='change' AND lower(email)=lower($2)`,
+          params:[IDS[1],newEmail]
+        })
+      );
     }
   });
 
   test('Защита Web Push от SSRF на живом API и экранирование HTML/XSS в таблице администрирования TableOLAP',async ()=>{
     const xssLogin=`secxss_${TIMESTAMP.toString(36)}`;
     const xssFio='Тест <img src=x onerror="window.__olapXss=1"> Безопасность';
-    const hadAdmin=(await query.find0({
-      sql:`SELECT 1 FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
-      params:[IDS[1],ADMIN_RIGHT_ID]
-    })).length>0;
+    let temporaryAdmin=false;
 
     try {
       await openAppLoggedIn(page2,USERS[2]);
@@ -1704,14 +1777,7 @@ test.describe('Безопасность, сессии, приватность и
                VALUES ($1,$2,'x',$3,4,md5(random()::text || clock_timestamp()::text))`,
           params:[xssFio,xssLogin,`${xssLogin}@example.com`]
         });
-        if (!hadAdmin) {
-          await query.find0({
-            sql:`INSERT INTO rep_users_rights (user_id,right_id) VALUES ($1,$2)`,
-            params:[IDS[1],ADMIN_RIGHT_ID]
-          });
-        }
-
-        await openAppFreshLogin(page1,USERS[1]);
+        temporaryAdmin=await openAdmin();
         await navigateToMenuItem(page1,'Администрирование',{exact:true});
         await expect(page1).toHaveURL(/#\/admin/);
         const table=page1.locator('table#tabUsers');
@@ -1727,31 +1793,30 @@ test.describe('Безопасность, сессии, приватность и
         expect(await page1.evaluate(()=>(window as any).__olapXss)).toBeUndefined();
       });
     } finally {
-      await cleanupUser(xssLogin).catch(()=>{});
-      if (!hadAdmin) {
-        await query.find0({
-          sql:`DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
-          params:[IDS[1],ADMIN_RIGHT_ID]
-        }).catch(()=>{});
-      }
+      await cleanup(()=>cleanupUser(xssLogin),async ()=>temporaryAdmin && revokeAdmin());
     }
   });
 
   for (const action of ['блокировка','удаление'] as const) {
     test(`Администрирование: ${action} завершает обе сессии и отзывает подписки`,async ()=>{
-      const target=(action==='блокировка')?2:3;
-      const uid=IDS[target]!;
-      const user=USERS[target];
-      const first=env.pages[target-1];
-      const extra=await createUserContext(env.browser,100+target);
-      const grant=await query.find0({
-        sql:'INSERT INTO rep_users_rights(user_id,right_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING user_id',
-        params:[IDS[1],ADMIN_RIGHT_ID]
-      });
+      // Блокировка и удаление меняют профиль, права, hash и сессии. Общих пользователей не затрагиваем.
+      const block=action==='блокировка';
+      const login='secadm_'+Date.now().toString(36);
+      const user={login,fio:(block)?'Блокировка Тест':'Удаление Тест',email:login+'@example.com',password:generateValidPassword()};
+      const contexts:BrowserContext[]=[];
+      let temporaryAdmin=false;
       try {
-        await openAppFreshLogin(page1,USERS[1]);
+        temporaryAdmin=await openAdmin();
+        for (const device of [301,302]) {
+          contexts.push(await createUserContext(env.browser,device));
+        }
+        const first=await contexts[0].newPage();
+        await loadGen(first);
+        await registerAndLogin(first,user);
+        const uid=Number((await getUserByLogin(user.login))?.user_id);
+        expect(uid).toBeGreaterThan(0);
         await openAppFreshLogin(first,user);
-        const second=await extra.newPage();
+        const second=await contexts[1].newPage();
         await loadGen(second);
         await logIn(second,user);
         const pages=[first,second];
@@ -1771,13 +1836,13 @@ test.describe('Безопасность, сессии, приватность и
         for (const key of keys) {
           expect(await redis.client.exists('usr_'+key)).toBe(1);
         }
-        const res=(target===2)?
+        const res=(block)?
           await callPageApi(page1,'forms.admin.users.setUser',[{
             typeAction:'edit',user_id:uid,fio:user.fio,login:user.login,email:user.email,status:5
           }]):
           await callPageApi(page1,'forms.admin.users.delUser',[uid]);
         expect(res).toEqual({res:'ok'});
-        expect(Number((await getUserByLogin(user.login))?.status)).toBe((target===2)?5:6);
+        expect(Number((await getUserByLogin(user.login))?.status)).toBe((block)?5:6);
         for (const page of pages) {
           await expect(page.locator('#user')).toBeVisible({timeout:20_000});
           expect(await page.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
@@ -1795,16 +1860,11 @@ test.describe('Безопасность, сессии, приватность и
           sql:'SELECT endpoint FROM rep_users_pwa_subscriptions WHERE user_id=$1',params:[uid]
         })).toEqual([]);
       } finally {
-        await extra.close().catch(()=>{});
-        await query.find0({
-          sql:'UPDATE rep_users SET status=4 WHERE user_id=$1',
-          params:[uid]
-        }).catch(()=>{});
-        if (grant.length) {
-          await query.find0({
-            sql:'DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2',params:[IDS[1],ADMIN_RIGHT_ID]
-          }).catch(()=>{});
-        }
+        await cleanup(
+          ...contexts.map(ctx=>()=>ctx.close()),
+          ()=>cleanupUser(user.login),
+          async ()=>temporaryAdmin && revokeAdmin()
+        );
       }
     });
   }

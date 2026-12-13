@@ -1622,16 +1622,18 @@ test.describe.serial('Сценарии взаимодействия пользо
         await logOut(page);
       });
 
-      await test.step('Заблокирован в приложении (status 5): вход запрещён с пояснением, новая запись не создаётся', async () => {
-        await query.find0({ sql: `UPDATE rep_users SET status = 5 WHERE user_id = $1`, params: [userId] });
-        await submitLogin(page, user.login, user.password);
-        await expect(
-          loginLabel(page),
-          'Нет причины отказа от backend_l2: перезапущен ли backend_l1 после обновления (services/webSocket.js передаёт authMessage)?'
-        ).toContainText('Учетная запись заблокирована в приложении', { timeout: 15_000 });
-        expect(await page.evaluate(() => localStorage.getItem('keyAuth'))).toBeNull();
-        expect((await rowsByLogin()).length).toBe(1);
-      });
+      for (const status of [5,6]) {
+        await test.step(`LDAP при status=${status} отклоняет вход и сохраняет исходную запись`,async ()=>{
+          await query.find0({sql:'UPDATE rep_users SET status=$1 WHERE user_id=$2',params:[status,userId]});
+          await submitLogin(page,user.login,user.password);
+          await expect(loginLabel(page)).toContainText('Учетная запись заблокирована в приложении',{timeout:15_000});
+          expect(await page.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+          const rows=await rowsByLogin();
+          expect(rows).toHaveLength(1);
+          expect(Number(rows[0].user_id)).toBe(userId);
+          expect(Number(rows[0].status)).toBe(status);
+        });
+      }
 
       await test.step('После отказа с длинной причиной сервер продолжает принимать входы', async () => {
         // причина длиннее 123 байт (лимит причины закрытия WebSocket): раньше ws.close бросал RangeError и процесс

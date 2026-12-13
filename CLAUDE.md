@@ -95,12 +95,12 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh; leaf cert/key mounted read-only, certs/ excluded from image. run_pw.sh → local CA to playwright/cert.pem.
 - One keyAuth in several tabs: keysSockets[key]=newest socket, all in socketsByKey; sendFrontToUser → all OPEN sockets; chat broadcasts (keysSockets[el.key_socket]) only newest tab.
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
-- isolatedBackend.spec.ts uses utils/isolatedModule.ts (VM) and jq in Playwright.
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
 
-## E2E (playwright/, run_pw.sh container, Playwright 1.60, workers 1)
-@playwright/test pinned to image. Version mismatch warns. run_pw.sh copies l2 configs/services/db_apis + repo_src + env. Missing lock marker or @playwright/test triggers `npm ci --include=dev` in /output.
-utils/: login/register(2FA get2faEntry),ldap.ts(LDAP_TEST_*). Restore finally; openAppFreshLogin/openAppLoggedIn; page.evaluate STRING+dynamic ws import; modal expect.poll. securityStability.spec.ts covers UI, PG, Redis and file storage.
+## E2E (playwright/, Playwright 1.60 pinned to image, mismatch warns, 1 worker)
+run_pw.sh → /output: l2 configs/services/db_apis + repo_src + env. Missing lock marker or @playwright/test → npm ci --include=dev. isolatedBackend.spec.ts: utils/isolatedModule.ts (VM), jq required in offline base.
+utils/: get2faEntry, ldap.ts(LDAP_TEST_*), openAppFreshLogin/openAppLoggedIn. Restore finally. page.evaluate string + dynamic ws import. goToContacts before badge click (opens chat), WS state 2, read -1, mark-all ids [].
+Modal expect.poll. securityStability.spec.ts: UI, PG, Redis, files.
 

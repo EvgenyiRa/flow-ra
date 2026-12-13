@@ -140,7 +140,7 @@ if [[ "$ONLY_CHANGE_BRANCH" != 1 ]]; then
             docker update --cpus "$PG_CPUS" -m "${PG_MEMORY_MB}m" --memory-swap "$((PG_MEMORY_MB * 2))m" "$pgName" >/dev/null || exit 1
         else
             postgres_env=$(bash "$PROJECT_PATH_ROOT/scripts/database-env.sh" postgres "$CONFIG_FILE") || exit 1
-            jq -er 'to_entries[] | .key + "=" + .value' <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
+            jq -er -f "$PROJECT_PATH_ROOT/scripts/docker-env.jq" <<< "$postgres_env" > "$RUNTIME_DIR/postgres.env" || exit 1
         fi
     else
         adopt_dev_container_name "$RESTART_ONE_PROJECT" "$networkName" || exit 1
@@ -362,7 +362,7 @@ for PROJECT_NAME in "${PROJECT_NAMES[@]}"; do
                 fi
                 # Преобразуем JSON объект env в формат KEY=VALUE
                 if [ "$ENV_VARS" != "{}" ] && [ "$ENV_VARS" != "null" ]; then
-                    ENV_VARS=$(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$ENV_VARS") || exit 1
+                    ENV_VARS=$(jq -r -f "$PROJECT_PATH_ROOT/scripts/docker-env.jq" <<< "$ENV_VARS") || exit 1
                     if [[ "$PROJECT_NAME" = "backend_l1" ]]; then
                         ENV_VARS="$ENV_VARS"$'\n'"CLIENT_IP=$networkIpBeg"
                     fi
