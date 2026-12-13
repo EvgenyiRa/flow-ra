@@ -571,11 +571,46 @@ if [ "$ONLY_CHANGE_BRANCH" != "1" ] && [ "$RESTART_ONE_PROJECT" == "0" ]; then
         docker network connect --alias d-pg --ip "$pgIp" "$networkName" "$pgName" || exit 1
         docker start "$pgName" >/dev/null || exit 1
         for ((i=0; i<30; i++)); do
-            docker exec "$pgName" pg_isready -q -U postgres && break
+            docker exec -u postgres "$pgName" sh -c 'pg_ctl status -D "${PGDATA:-/var/lib/postgresql/data}" >/dev/null 2>&1' && break
             sleep 1
         done
-        docker exec "$pgName" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres \
-            -c "ALTER SYSTEM SET work_mem = '${PG_WORK_MEM_MB}MB'; SELECT pg_reload_conf();" >/dev/null || exit 1
+        # Обновляем work_mem напрямую в postgresql.conf и перезагружаем конфиг через SIGHUP (pg_ctl reload),
+        # не открывая локальных подключений psql и не затрагивая pg_hba.conf.
+        docker exec -u postgres "$pgName" sh -eu -c '
+            pgdata="${PGDATA:-/var/lib/postgresql/data}"
+            target="$1"
+            conf="$pgdata/postgresql.conf"
+            auto="$pgdata/postgresql.auto.conf"
+            [ -f "$conf" ] || exit 0
+            changed=0
+            if [ -f "$auto" ] && grep -Eq "^[[:space:]]*work_mem[[:space:]]*=" "$auto"; then
+                tmp_auto=$(mktemp "$pgdata/postgresql.auto.conf.XXXXXX")
+                trap "rm -f -- \"$tmp_auto\"" EXIT
+                awk "!/^[[:space:]]*work_mem[[:space:]]*=/" "$auto" > "$tmp_auto"
+                chmod 0600 "$tmp_auto"
+                mv "$tmp_auto" "$auto"
+                trap - EXIT
+                changed=1
+            fi
+            tmp_conf=$(mktemp "$pgdata/postgresql.conf.XXXXXX")
+            trap "rm -f -- \"$tmp_conf\"" EXIT
+            awk -v val="work_mem = ${target}MB" '\''
+                /^[[:space:]]*work_mem[[:space:]]*=/ { if (!done) { print val; done=1 } next }
+                !done && /^[[:space:]]*#[[:space:]]*work_mem[[:space:]]*=/ { print val; done=1; next }
+                { print }
+                END { if (!done) print val }
+            '\'' "$conf" > "$tmp_conf"
+            if ! cmp -s "$tmp_conf" "$conf"; then
+                chmod 0600 "$tmp_conf"
+                mv "$tmp_conf" "$conf"
+                changed=1
+            fi
+            rm -f -- "$tmp_conf"
+            trap - EXIT
+            if [ "$changed" -eq 1 ]; then
+                pg_ctl reload -D "$pgdata" >/dev/null
+            fi
+        ' sh "$PG_WORK_MEM_MB" || exit 1
     fi
 fi
 

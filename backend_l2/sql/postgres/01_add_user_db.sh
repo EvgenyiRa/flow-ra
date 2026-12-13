@@ -29,7 +29,12 @@ echo "success add pg_hba.conf"
 #подставляем свой конфиг
 cp /tmp/postgresql.conf /var/lib/postgresql/data/postgresql.conf
 if [[ "${PG_WORK_MEM_MB:-}" =~ ^[0-9]+$ ]] && ((PG_WORK_MEM_MB >= 1)); then
-    printf '\nwork_mem = %sMB\n' "$PG_WORK_MEM_MB" >> /var/lib/postgresql/data/postgresql.conf
+    awk -v val="work_mem = ${PG_WORK_MEM_MB}MB" '
+        /^[[:space:]]*work_mem[[:space:]]*=/ { if (!done) { print val; done=1 } next }
+        !done && /^[[:space:]]*#[[:space:]]*work_mem[[:space:]]*=/ { print val; done=1; next }
+        { print }
+        END { if (!done) print val }
+    ' /tmp/postgresql.conf > /var/lib/postgresql/data/postgresql.conf
 fi
 echo "success add postgresql.conf"
 echo "reload pg..."
