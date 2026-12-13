@@ -9,32 +9,11 @@ import * as stream from 'stream';
 import {EventEmitter} from 'events';
 import {performance} from 'perf_hooks';
 import {spawnSync} from 'child_process';
+import {resolveRepoFile,runIsolated} from './utils/isolatedModule';
 
 // Изолированные модульные тесты узлов backend_l1, backend_l2, files и скриптов конфигурации.
 // Выполняют реальный код исходников в изолированном VM-контексте с управляемыми заглушками,
 // проверяя гонки сокетов, отказы Redis/PostgreSQL, синхронизацию прав/сессий, изоляцию медиа и защиту от SSRF.
-
-const REPO_ROOTS=[
-  path.resolve(__dirname,'../../..'),
-  path.resolve(__dirname,'../repo_src')
-];
-
-const resolveRepoFile=(relPath:string):string=>{
-  for (const root of REPO_ROOTS) {
-    const candidate=path.resolve(root,relPath);
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-  }
-  // Запасной путь для каталогов backend_l2/{services,configs,db_apis}, копируемых в корень playwright/src
-  if (relPath.startsWith('backend_l2/')) {
-    const fallback=path.resolve(__dirname,'..',relPath.slice('backend_l2/'.length));
-    if (fs.existsSync(fallback)) {
-      return fallback;
-    }
-  }
-  throw new Error(`Исходный файл не найден: ${relPath}`);
-};
 
 // Лёгкий бинарный кодек для подмены msgpackr внутри изолированного контекста L1
 const encodeMock=(val:unknown):Buffer=>Buffer.from(JSON.stringify(val),'utf8');
@@ -60,40 +39,7 @@ async function expectVmRejects(promiseLike:Promise<any>,pattern?:RegExp|string):
   }
 }
 
-function runIsolated(
-  relFile:string,
-  mocks:Record<string,any>,
-  globals:Record<string,any>={},
-  appendCode=''
-):any {
-  const filename=resolveRepoFile(relFile),
-        mod={exports:{}};
-  vm.runInNewContext(`${fs.readFileSync(filename,'utf8')}\n${appendCode}`,{
-    module:mod,
-    exports:mod.exports,
-    require:(name:string)=>{
-      if (!Object.prototype.hasOwnProperty.call(mocks,name)) {
-        throw new Error(`Не подменён модуль ${name} при загрузке ${relFile}`);
-      }
-      return mocks[name];
-    },
-    Buffer,
-    Uint8Array,
-    AbortController,
-    AbortSignal,
-    URL,
-    console:{log:noop,warn:noop,error:noop},
-    setTimeout:noop,
-    clearTimeout:noop,
-    setInterval:()=>({unref:noop}),
-    clearInterval:noop,
-    queueMicrotask,
-    ...globals
-  },{filename});
-  return mod.exports;
-}
-
-function loadL2Normalized(relUnderL2:string,deps:Record<string,any>):any {
+function loadL2Normalized(relUnderL2:string,deps:Record<string,any>,globals:Record<string,any>={}):any {
   const filename=resolveRepoFile(`backend_l2/${relUnderL2}.js`),
         mod={exports:{}};
   vm.runInNewContext(fs.readFileSync(filename,'utf8'),{
@@ -116,7 +62,8 @@ function loadL2Normalized(relUnderL2:string,deps:Record<string,any>):any {
     clearTimeout,
     setInterval:()=>({unref:noop}),
     clearInterval,
-    console:{log:noop,warn:noop,error:noop}
+    console:{log:noop,warn:noop,error:noop},
+    ...globals
   },{filename});
   return mod.exports;
 }
@@ -130,20 +77,24 @@ interface GatewayHarnessOptions {
   set2faB1?:(...args:any[])=>Promise<any>;
   setClient?:(...args:any[])=>Promise<any>;
   stateChangeB1?:(...args:any[])=>Promise<any>;
+  blockOnError?:boolean;
   ipBlocked?:boolean;
+  expired?:boolean;
 }
 
 function createGatewayHarness(opts:GatewayHarnessOptions={}) {
   let checkErrCalls=0;
   const stateChanges:Array<{state:boolean;authId:number}>=[];
   const timers:Array<()=>void>=[];
+  const intervals=new Map<number,()=>Promise<void>>();
+  const expires:Array<[string,number]>=[];
   const gateway=runIsolated('backend_l1/services/webSocket.js',{
     ws:{Server:EventEmitter,OPEN:1},
     msgpackr:{encode:encodeMock,decode:decodeMock},
     crypto,
     perf_hooks:{performance},
     'node:stream':stream,
-    '../configs/configs.js':{auth:{countSecondBlock:10}},
+    '../configs/configs.js':{redis:{ex:900},auth:{countSecondBlock:10}},
     './common.js':{
       getIP:()=>'10.0.0.5',
       isGatewayPeer:(req:any)=>req?.isPeer===true,
@@ -153,7 +104,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
       wsCloseReason:(r:string)=>String(r ?? '').slice(0,80),
       checkErr:async ()=>{
         checkErrCalls++;
-        return true;
+        return opts.blockOnError ?? true;
       }
     },
     './redis.js':{
@@ -162,7 +113,10 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
         exists:async ()=>(opts.ipBlocked)?1:0,
         get:async ()=>(opts.ipBlocked)?'2':null,
         del:async ()=>1,
-        expire:async ()=>1,
+        expire:async (key:string,ex:number)=>{
+          expires.push([key,ex]);
+          return (opts.expired)?0:1;
+        },
         sendCommand:async ()=>'OK'
       }
     },
@@ -171,6 +125,10 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     },
     './pwaPush.js':{sendPushNotification:async ()=>true}
   },{
+    setInterval:(fn:()=>Promise<void>,ms:number)=>{
+      intervals.set(ms,fn);
+      return {unref:noop};
+    },
     setTimeout:(fn:()=>void)=>{
       timers.push(fn);
       return timers.length;
@@ -275,6 +233,8 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     openClient,
     openGateway,
     timers,
+    intervals,
+    expires,
     stateChanges,
     getCheckErrCalls:()=>checkErrCalls
   };
@@ -351,6 +311,50 @@ test.describe('Изолированные модульные тесты безо
     expect(harness.getCheckErrCalls()).toBe(0);
   });
 
+  test('L1/L2 2FA: неверный код учитывается, отказ Redis при создании сессии после верного кода — нет',async ()=>{
+    const drafts:any[]=[];
+    const client={
+      get:async (key:string)=>(key==='b1Key')?'b1-secret':null,
+      sendCommand:async (args:string[])=>(args[4]==='123456')?[0,'42','version1']:[1],
+      set:async (key:string,json:string,opts:any)=>{
+        drafts.push({key,user:JSON.parse(json),opts});
+        throw new Error('Redis SET');
+      }
+    };
+    const configs={redis:{ex:900}};
+    const common=loadL2Normalized('services/common',{redis:{client},'configs/configs':configs});
+    const i18n={normLang:()=>null,msg:(key:string)=>key};
+    const auth2fa=loadL2Normalized('forApi/auth2fa',{
+      'db_apis/query':{find0:async ({sql}:any)=>sql.startsWith('INSERT')?[{id:7}]:[{USER_ID:42,USER_HASH:'version1'}]},
+      'services/database':{authUser:async ()=>({id:42})},
+      'configs/configs':configs,
+      'services/common':common,
+      userSessions:{activateSession:noop},
+      sendAuthCodeEmail:noop,
+      i18n
+    });
+    const check=loadL2Normalized('api/auth/set2faB1',{
+      'services/common':common,'forApi/auth2fa':auth2fa,'forApi/i18n':i18n
+    });
+    const harness=createGatewayHarness({
+      set2faB1:async (...args:any[])=>encodeMock({data:await check(...args)}),
+      blockOnError:false
+    });
+    const token='a'.repeat(32);
+    const wrong=await harness.openClient('wrong');
+    await wrong.login2fa(token,'000000');
+    expect(wrong.replies[0].data).toMatchObject({auth:false,twoFactor:{token,triesLeft:4}});
+    expect(harness.getCheckErrCalls()).toBe(1);
+    expect(drafts).toHaveLength(0);
+    const valid=await harness.openClient('valid');
+    await valid.login2fa(token,'123456');
+    expect(drafts).toEqual([{
+      key:'usr_valid',user:expect.objectContaining({pending:true,id:42,authId:7,rights:false}),opts:{EX:900,NX:true}
+    }]);
+    expect(valid.replies[0].data).toMatchObject({auth:false,twoFactorStep:true,message:'srv.authUnavailable'});
+    expect(harness.getCheckErrCalls()).toBe(1);
+  });
+
   test('L1 webSocket: браузерный вход с login="esp32" не переключает соединение в режим камеры',async ()=>{
     let setClientCalled=false;
     const harness=createGatewayHarness({
@@ -377,6 +381,11 @@ test.describe('Изолированные модульные тесты безо
     const revoked=await harness.openClient('init_rev');
     await kept.loginRestore('k_keep');
     await revoked.loginRestore('k_rev');
+    const sibling=await harness.openClient('init_sibling');
+    await sibling.loginRestore('k_rev');
+    await gw.send('kickUser,'+JSON.stringify({userId:43,keys:['k_rev']}));
+    expect(revoked.getClosedReason()).toBeNull();
+    expect(sibling.getClosedReason()).toBeNull();
 
     await gw.send('kickUser,'+JSON.stringify({
       userId:42,
@@ -386,6 +395,7 @@ test.describe('Изолированные модульные тесты безо
     }));
 
     expect(revoked.getClosedReason()).toBe('Auth revoked');
+    expect(sibling.getClosedReason()).toBe('Auth revoked');
     expect(kept.getClosedReason()).toBeNull();
     expect(kept.textFrames.some(f=>f.includes('methodFront,1,sessionHash,') && f.includes('rotated_hash_99'))).toBe(true);
 
@@ -396,6 +406,17 @@ test.describe('Изолированные модульные тесты безо
     expect(anon.getClosedReason()).toBe('Auth revoked');
   });
 
+  test('L1 webSocket: индекс сессий продлевается только вместе с живым ключом',async ()=>{
+    for (const expired of [false,true]) {
+      const harness=createGatewayHarness({expired});
+      const client=await harness.openClient();
+      await client.loginRestore('active');
+      client.ws.isAlive=true;
+      await harness.intervals.get(1800000)!();
+      expect(harness.expires).toEqual((expired)?[['usr_active',900]]:[['usr_active',900],['sessions:42',900]]);
+    }
+  });
+
   test('L1 webSocket: callL2 с AbortSignal не ждёт переподключения L2 и прерывается по abort',async ()=>{
     const harness=createGatewayHarness();
     const gw=await harness.openGateway();
@@ -403,6 +424,8 @@ test.describe('Изолированные модульные тесты безо
 
     const ac=new AbortController();
     const pendingCall=harness.gateway.callL2('forms.admin.users.setUser',[{login:'u'},'ip'],ac.signal);
+    await new Promise(setImmediate);
+    expect(gw.sentFrames.some(frame=>frame.startsWith('method,forms.admin.users.setUser,'))).toBe(true);
     ac.abort();
     expect(await pendingCall).toBe(false);
 
@@ -411,6 +434,77 @@ test.describe('Изолированные модульные тесты безо
     await gw.ws.listeners('close')[0]();
     const ac2=new AbortController();
     expect(await harness.gateway.callL2('forms.admin.users.setUser',[{login:'u'},'ip'],ac2.signal)).toBe(false);
+  });
+
+  test('L1 Redis: процесс main повторно записывает тот же b1Key при ready, другие роли его не меняют',()=>{
+    const writes:string[][]=[];
+    for (const role of ['main','files']) {
+      const client=Object.assign(new EventEmitter(),{
+        connect:async ()=>{},
+        set:async (key:string,value:string)=>writes.push([key,value])
+      });
+      const service=runIsolated('backend_l1/services/redis.js',{
+        redis:{createClient:()=>client},'../configs/configs.js':{redis:{}},crypto
+      },{process:{env:{ROLE:role}},performance});
+      client.emit('ready');
+      client.emit('ready');
+      if (role==='main') {
+        const key=service.getB1Key();
+        expect(key).toBeTruthy();
+        expect(writes).toEqual([['b1Key',key],['b1Key',key]]);
+      }
+      else {
+        expect(service.getB1Key()).toBeUndefined();
+        expect(writes).toHaveLength(2);
+      }
+    }
+  });
+
+  test('L1 /auth/gen: отменяет вызов L2 по таймауту и при закрытии HTTP, снимает таймер и обработчик',async ()=>{
+    for (const closed of [false,true]) {
+      const responses:any[]=[];
+      const res=Object.assign(new EventEmitter(),{
+        destroyed:false,
+        writeHead:()=>res,
+        end:(data:Buffer)=>responses.push(data && decodeMock(data))
+      });
+      let signal!:AbortSignal;
+      let timeout!:()=>void;
+      let cleared=false;
+      const controller=runIsolated('backend_l1/controllers/authGen.js',{
+        '../services/webSocket.js':{
+          api:{forms:{admin:{users:{activationCodeConfirm:noop}}}},
+          callL2:(_name:string,_args:any[],s:AbortSignal)=>new Promise(resolve=>{
+            signal=s;
+            s.addEventListener('abort',()=>resolve(false),{once:true});
+          })
+        },
+        '../services/common':{getParamsHttp:async ()=>({funcName:'activationCodeConfirm'})},
+        '../configs/configs':{},'../services/redis':{},msgpackr:{encode:encodeMock}
+      },{
+        setTimeout:(fn:()=>void,ms:number)=>{
+          expect(ms).toBe(45000);
+          timeout=fn;
+          return fn;
+        },
+        clearTimeout:(fn:()=>void)=>{cleared=(fn===timeout);}
+      });
+      const pending=controller.post({ip:'127.0.0.1'},res);
+      await new Promise(setImmediate);
+      expect(signal.aborted).toBe(false);
+      if (closed) {
+        res.destroyed=true;
+        res.emit('close');
+      }
+      else {
+        timeout();
+      }
+      expect(signal.aborted).toBe(true);
+      await pending;
+      expect(responses).toEqual((closed)?[]:[{data:{err:'srv.authUnavailable'}}]);
+      expect(cleared).toBe(true);
+      expect(res.listenerCount('close')).toBe(0);
+    }
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -511,10 +605,8 @@ test.describe('Изолированные модульные тесты безо
 
   test('Скрипты database-env.sh и docker-service-resources.jq: дефолты и валидация границ пула и ресурсов',()=>{
     const jqCheck=spawnSync('jq',['--version'],{encoding:'utf8'});
-    if (jqCheck.status!==0) {
-      // В минимальном контейнере без jq проверка скриптов оболочки пропускается (configs.js проверен выше)
-      return;
-    }
+    test.skip((jqCheck.error as NodeJS.ErrnoException)?.code==='ENOENT','Проверка конфигурации требует jq');
+    expect(jqCheck.status,jqCheck.stderr).toBe(0);
     const dbEnvScript=resolveRepoFile('scripts/database-env.sh');
     const resJqFile=resolveRepoFile('scripts/docker-service-resources.jq');
     const tmpDir=fs.mkdtempSync(path.join(os.tmpdir(),'flowra-cfg-test-'));
@@ -592,14 +684,35 @@ test.describe('Изолированные модульные тесты безо
   // ═══════════════════════════════════════════════════════════════════════════
 
   test('L2 common: getUserRedis работает строго с Redis и не обращается к PostgreSQL, getCheckRight поддерживает массив прав',async ()=>{
-    const store=new Map<string,string>([['usr_key1',JSON.stringify({id:7,fio:'User'})]]);
+    const raw=JSON.stringify({id:7,fio:'User'});
+    const gets:string[]=[];
+    const client={isReady:true,get:async (key:string)=>{
+      gets.push(key);
+      return (key==='usr_key1')?raw:null;
+    }};
+    let sqlCalls=0;
+    const failSql=()=>{
+      sqlCalls++;
+      throw new Error('SQL при чтении сессии');
+    };
     const common=runIsolated('backend_l2/services/common.js',{
-      './redis.js':{client:{get:async (k:string)=>store.get(k) ?? null}},
-      '../configs/configs.js':{database:{dbtype:'pg'}}
+      './redis.js':{client},
+      '../configs/configs.js':{database:{dbtype:'pg'}},
+      '../db_apis/query.js':{find0:failSql,find:failSql},
+      './database.js':{simpleExecute:failSql,transaction:failSql,getPoolPromise:failSql}
     });
-    expect((await common.getUserRedis('key1'))?.json).toBe(store.get('usr_key1'));
+    expect((await common.getUserRedis('key1'))?.json).toBe(raw);
+    expect(gets).toEqual(['usr_key1']);
     expect(await common.getUserRedis('missing')).toBe(false);
+    expect(gets).toEqual(['usr_key1','usr_missing']);
+    common.holdSessions({revoked_keys:['key1'],user_id:7,rights_version:null});
+    expect(await common.getUserRedis('key1')).toBe(false);
     expect(await common.getUserRedis('')).toBe(false);
+    client.isReady=false;
+    expect(await common.getUserRedis('other')).toBe(false);
+    await expectVmRejects(common.getUserRedis('other',true),/Redis/);
+    expect(gets).toEqual(['usr_key1','usr_missing']);
+    expect(sqlCalls).toBe(0);
 
     const rights=[{RIGHT_ID:1004,RIGHT_SYSNAME:'Admin'}];
     expect(common.getCheckRight('Admin',rights)).toBe(true);
@@ -607,9 +720,30 @@ test.describe('Изолированные модульные тесты безо
     expect(common.getCheckRight(['Moderator','Operator'],rights)).toBe(false);
   });
 
+  test('L2 getUserRedis: отзыв во время GET запрещает уже прочитанную сессию',async ()=>{
+    const {client,common}=createSessionSyncFixture();
+    const get=client.get;
+    let release!:()=>void;
+    const wait=new Promise<void>(resolve=>{release=resolve;});
+    let started!:()=>void;
+    const read=new Promise<void>(resolve=>{started=resolve;});
+    client.get=async (key:string)=>{
+      const snapshot=await get(key);
+      started();
+      await wait;
+      return snapshot;
+    };
+    const pending=common.getUserRedis('a',true);
+    await read;
+    common.holdSessions({revoked_keys:['a'],user_id:42,rights_version:null});
+    release();
+    expect(await pending).toBe(false);
+    expect(await common.getUserRedis('b')).toBeTruthy();
+  });
+
   const adminRights=[{RIGHT_ID:1004,RIGHT_SYSNAME:'Admin'}];
 
-  function createSessionSyncFixture() {
+  function createSessionSyncFixture(redisGlobals:Record<string,any>={}) {
     const baseSession={id:42,authId:7,ip:'test',rights:adminRights};
     const data=new Map<string,string>(
       ['a','b'].map(key=>['usr_'+key,JSON.stringify({...baseSession,keyu:key})])
@@ -625,6 +759,8 @@ test.describe('Изолированные модульные тесты безо
       failDel?:boolean;
       failPatch?:string|null;
       onRestore?:()=>Promise<void>;
+      afterPresence?:()=>void;
+      authMissing?:boolean;
     }={version:0,online:false,gets:0,userDeleted:false};
 
     const client:any={
@@ -640,6 +776,9 @@ test.describe('Изолированные модульные тесты безо
         }
         for (const key of [keys].flat()) {
           data.delete(key);
+          if (key==='sessions:42') {
+            index.clear();
+          }
         }
       },
       multi:()=>({
@@ -666,8 +805,14 @@ test.describe('Изолированные модульные тесты безо
         const name=arg3;
         if (script.includes('EXISTS')) {
           const live=rest.slice(0,-1).filter(k=>data.has(k)).map(k=>k.slice(4));
-          live.forEach(k=>index.add(k));
-          index.add('*');
+          for (const name of rest.slice(0,-1)) {
+            if (data.has(name)) {
+              index.add(name.slice(4));
+            }
+            else {
+              index.delete(name.slice(4));
+            }
+          }
           return live;
         }
         if (state.failPatch===name) {
@@ -684,7 +829,7 @@ test.describe('Изолированные модульные тесты безо
     const query={
       find0:async ({sql,params}:{sql:string;params:any[]})=>{
         if (sql.includes('FROM rep_session_sync s')) {
-          return JSON.parse(JSON.stringify(jobs)).map((j:any)=>({
+          return JSON.parse(JSON.stringify(jobs.filter(job=>!params[0].includes(job.id)))).map((j:any)=>({
             ...j,
             deleted:(state.userDeleted && (j.rights_version!==null))
           }));
@@ -716,33 +861,48 @@ test.describe('Изолированные модульные тесты безо
           }
           return [snapshot];
         }
-        if (sql.includes('SET state=true')) {
-          state.online=true;
-          return [{id:7}];
-        }
         throw new Error(`Неожиданный SQL в тесте: ${sql}`);
       }
     };
 
     let jobSeq=0;
     const db={
-      transaction:(work:(conn:any)=>Promise<any>)=>work({
-        query:async (sql:string,params:any[])=>{
-          if (sql.includes('INSERT INTO rep_session_sync')) {
-            const rights=sql.includes('rights_version');
-            const job={
-              id:++jobSeq,
-              user_id:42,
-              rights_version:(rights)?++state.version:null,
-              revoked_keys:(rights)?[]:params[1],
-              keep_key:null
-            };
-            jobs.push(JSON.parse(JSON.stringify(job)));
-            return {rows:[job]};
-          }
-          return {rows:[{user_id:42,rights_id:1004}]};
+      transaction:async (work:(conn:any)=>Promise<any>)=>{
+        const previous=state.online;
+        try {
+          return await work({
+            query:async (sql:string,params:any[])=>{
+              if (sql.includes('SET state=true')) {
+                if (state.authMissing) {
+                  return {rows:[]};
+                }
+                state.online=true;
+                state.afterPresence?.();
+                return {rows:[{id:7}]};
+              }
+              if (sql.startsWith('SELECT user_id,pwa_endpoint')) {
+                return {rows:(state.authMissing)?[]:[{user_id:42,pwa_endpoint:'test'}]};
+              }
+              if (sql.includes('INSERT INTO rep_session_sync')) {
+                const rights=sql.includes('rights_version');
+                const job={
+                  id:++jobSeq,
+                  user_id:(rights)?42:params[0],
+                  rights_version:(rights)?++state.version:null,
+                  revoked_keys:(rights)?[]:params[1],
+                  keep_key:null
+                };
+                jobs.push(JSON.parse(JSON.stringify(job)));
+                return {rows:[job]};
+              }
+              return {rows:[{user_id:42,rights_id:1004}]};
+            }
+          });
+        } catch (err) {
+          state.online=previous;
+          throw err;
         }
-      })
+      }
     };
 
     const gateway={
@@ -760,8 +920,15 @@ test.describe('Изолированные модульные тесты безо
         'db_apis/query':query,
         'services/webSocketClient':{wsClient:{gateway}}
       };
-      const common=loadL2Normalized('services/common',deps);
-      const sessions=loadL2Normalized('forApi/userSessions',{...deps,'services/common':common});
+      let tick:()=>Promise<void>;
+      const common=loadL2Normalized('services/common',deps,redisGlobals);
+      const sessions=loadL2Normalized('forApi/userSessions',{...deps,'services/common':common},{
+        setInterval:(fn:()=>Promise<void>,ms:number)=>{
+          expect(ms).toBe(15000);
+          tick=fn;
+          return {unref:noop};
+        }
+      });
       const readUser=async (key:string)=>{
         const res=await common.getUserRedis(key);
         return (res)?JSON.parse(res.json):false;
@@ -769,6 +936,7 @@ test.describe('Изолированные модульные тесты безо
       return {
         common,
         sessions,
+        poll:()=>tick(),
         readUser,
         restore:()=>sessions.activateSession('a',baseSession,true,null,null)
       };
@@ -842,14 +1010,119 @@ test.describe('Изолированные модульные тесты безо
     expect(await next.readUser('b')).toBeTruthy();
   });
 
-  test('L2 userSessions: сбой Redis при восстановлении сохраняет состояние присутствия остальных вкладок',async ()=>{
+  test('L2 activateSession: сбой EVAL до UPDATE не меняет состояние остальных вкладок',async ()=>{
     const {state,restore}=createSessionSyncFixture();
     state.failPatch='usr_a';
+    let updates=0;
+    state.afterPresence=()=>{updates++;};
     for (const online of [false,true]) {
       state.online=online;
       await expectVmRejects(restore(),/EVAL/);
       expect(state.online).toBe(online);
     }
+    expect(updates).toBe(0);
+  });
+
+  test('L2 activateSession: сбой Redis после UPDATE откатывает присутствие, в том числе при открытой вкладке',async ()=>{
+    const {state,restore,client}=createSessionSyncFixture();
+    expect((await restore()).id).toBe(42);
+    expect(state.online).toBe(true);
+    for (const online of [false,true]) {
+      client.isReady=true;
+      state.online=online;
+      let updated=false;
+      state.afterPresence=()=>{
+        updated=state.online;
+        client.isReady=false;
+      };
+      await expectVmRejects(restore(),/Redis/);
+      expect(updated).toBe(true);
+      expect(state.online).toBe(online);
+    }
+  });
+
+  test('L2 activateSession: снятие Admin между UPDATE и итоговым GET видно уже в ответе входа',async ()=>{
+    const {state,restore,data,readUser}=createSessionSyncFixture();
+    state.afterPresence=()=>{
+      const user=JSON.parse(data.get('usr_a')!);
+      data.set('usr_a',JSON.stringify({...user,rights:false,rightsVersion:8,hash:'new'}));
+    };
+    const result=await restore();
+    expect(result).toMatchObject({id:42,authId:7,rights:false,rightsVersion:8,hash:'new'});
+    expect(await readUser('a')).toEqual(result);
+    expect(state.online).toBe(true);
+  });
+
+  test('L2 activateSession: исчезновение записи до UPDATE приводит к удалению только старого ключа',async ()=>{
+    const {state,restore,data}=createSessionSyncFixture();
+    state.authMissing=true;
+    expect(await restore()).toBe(false);
+    expect(state.online).toBe(false);
+    expect(data.has('usr_a')).toBe(false);
+    expect(data.has('usr_b')).toBe(true);
+  });
+
+  test('L2 logout: повтор без журнала и Redis оставляет одно задание, после перезапуска ключ удаляется',async ()=>{
+    const {state,client,sessions,boot,jobs,kicks,data}=createSessionSyncFixture();
+    state.authMissing=true;
+    client.isReady=false;
+    await sessions.logout('a');
+    await sessions.logout('a');
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({user_id:0,revoked_keys:['a']});
+    expect(kicks).toEqual([{userId:0,keys:['a']}]);
+    expect(data.has('usr_a')).toBe(true);
+    const next=boot();
+    const retry=await next.sessions.startSessionSync();
+    client.isReady=true;
+    expect(await next.readUser('a')).toBe(false);
+    await retry();
+    expect(data.has('usr_a')).toBe(false);
+    expect(await next.readUser('b')).toBeTruthy();
+    expect(jobs).toHaveLength(0);
+  });
+
+  test('L2 sessionRedis: зависшие GET, EVAL и DEL ограничены по времени, DEL повторяется очередью',async ()=>{
+    // Вызываем только таймеры Redis. Таймер ожидания очереди принадлежит другому модулю.
+    const timers=new Set<()=>void>();
+    const {common,client,sessions,jobs,data,readUser}=createSessionSyncFixture({
+      setTimeout:(fn:()=>void,ms:number)=>{
+        expect(ms).toBe(3000);
+        timers.add(fn);
+        return fn;
+      },
+      clearTimeout:(fn:()=>void)=>timers.delete(fn)
+    });
+    const timeout=async ()=>{
+      await new Promise(setImmediate);
+      expect(timers.size).toBe(1);
+      timers.forEach(fn=>fn());
+    };
+    const hang=()=>new Promise<never>(noop);
+    const {get,sendCommand,del}=client;
+    client.get=hang;
+    const read=common.getUserRedis('a',true);
+    await timeout();
+    await expectVmRejects(read,/Истекло время ожидания Redis/);
+    client.get=get;
+    client.sendCommand=hang;
+    const write=common.patchSession('a',{lang:'ru'});
+    await timeout();
+    await expectVmRejects(write,/Истекло время ожидания Redis/);
+    client.sendCommand=sendCommand;
+    const retry=await sessions.startSessionSync();
+    client.del=hang;
+    const logout=sessions.logout('a');
+    await timeout();
+    await logout;
+    expect(jobs).toHaveLength(1);
+    expect(data.has('usr_a')).toBe(true);
+    expect(await readUser('a')).toBe(false);
+    client.del=del;
+    await retry();
+    expect(jobs).toHaveLength(0);
+    expect(data.has('usr_a')).toBe(false);
+    expect(timers.size).toBe(0);
   });
 
   test('L2 userSessions: истёкшие ключи исключаются из индекса до чтения профилей',async ()=>{
@@ -910,13 +1183,52 @@ test.describe('Изолированные модульные тесты безо
     expect(jobs.length).toBe(0);
   });
 
-  test('L2 userSessions: запись триггера queue_deleted_sessions в rep_session_sync отзывает ключи при старте/опросе',async ()=>{
-    const {data,jobs,kicks,boot}=createSessionSyncFixture();
-    // Имитация строки, созданной триггером AFTER DELETE ON rep_users_auth
-    jobs.push({id:88,user_id:42,rights_version:null,revoked_keys:['a'],keep_key:null});
+  test('L2 userSessions: при неполном индексе повторяет SCAN после сбоя и проходит пустую страницу',async ()=>{
+    const {state,data,index,client,jobs,sessions,readUser}=createSessionSyncFixture();
+    state.userDeleted=true;
+    index.add('a');
+    data.set('usr_other',JSON.stringify({id:99}));
+    data.set('usrk_b','1');
+    jobs.push({id:56,user_id:42,rights_version:4,revoked_keys:[],keep_key:null});
+    const cursors:string[]=[];
+    let failed=false;
+    client.sendCommand=async ([cmd,cursor]:string[])=>{
+      if (cmd!=='SCAN') {
+        throw new Error(cmd);
+      }
+      cursors.push(cursor);
+      if (cursor==='0') {
+        return ['1',['usr_a']];
+      }
+      if (cursor==='1') {
+        if (!failed) {
+          failed=true;
+          throw new Error('SCAN');
+        }
+        return ['2',[]];
+      }
+      return ['0',['usr_b','usr_other']];
+    };
+    const retry=await sessions.startSessionSync();
+    await new Promise(setImmediate);
+    expect(jobs).toHaveLength(1);
+    expect(data.has('usr_a')).toBe(false);
+    expect(data.has('usr_b')).toBe(true);
+    expect(await readUser('b')).toBe(false);
+    expect((await readUser('other')).id).toBe(99);
+    await retry();
+    expect(cursors).toEqual(['0','1','0','1','2']);
+    expect(Array.from(data.keys())).toEqual(['usr_other']);
+    expect(index.size).toBe(0);
+    expect(jobs).toHaveLength(0);
+  });
 
-    const next=boot();
-    await next.sessions.startSessionSync();
+  test('L2 userSessions: периодический опрос забирает задание триггера, созданное после запуска',async ()=>{
+    const {data,jobs,kicks,sessions,poll}=createSessionSyncFixture();
+    await sessions.startSessionSync();
+    expect(kicks).toHaveLength(0);
+    jobs.push({id:88,user_id:42,rights_version:null,revoked_keys:['a'],keep_key:null});
+    await poll();
     await new Promise(setImmediate);
 
     expect(kicks).toEqual([{userId:42,keys:['a']}]);
@@ -940,6 +1252,100 @@ test.describe('Изолированные модульные тесты безо
     expect(saved.type).toBe(8);
     expect(saved.txt).toBe('44');
     expect(saved.txt).toBe(String(result.usrNew.id));
+  });
+
+  test('L1 chatBroadcastMsg: у события типа 8 есть ID нового участника, контакты доступны только в группе',async ()=>{
+    for (const type of [2,3]) {
+      const harness=createGatewayHarness({
+        set:async (login:string)=>encodeMock({data:{res:true,user:{id:(login==='viewer')?43:42,authId:7}}})
+      });
+      const admin=await harness.openClient('one');
+      const viewer=await harness.openClient('two');
+      await admin.loginRestore('admin');
+      await viewer.loginRestore('viewer');
+      const usrNew={id:44,fio:'Участник',login:'newuser',email:'user@example.com',phone:'89991234567',photo:null};
+      harness.gateway.api.chat={
+        groupMemberAdminAgreement:async ()=>encodeMock({data:{
+          ok:true,agree:3,groupInfo:{type,name:'Чат'},usrNew,
+          msgGM:{msgId:9,users:[{user_id:43,rn:1,key_socket:'viewer',subscription:null}]}
+        }})
+      };
+      const params={chatGroupsId:1,msgId:8,agree:3};
+      await admin.send('method,webRtc,1,'+JSON.stringify([{type:'chatGroupMemberAdminAgreement',params}]));
+      await new Promise(setImmediate);
+      expect(admin.replies[1]?.data).toEqual({ok:true,agree:3});
+      const prefix='methodFront,1,chatBroadcastMsg,';
+      const frames=viewer.textFrames.filter(f=>f.startsWith(prefix));
+      expect(frames).toHaveLength(1);
+      const event=JSON.parse(frames[0].slice(prefix.length));
+      expect(event).toMatchObject({groupId:1,txt:44,type:8,msgId:9,autorId:42});
+      expect(event.contact).toEqual((type===2)?usrNew:{...usrNew,email:null,phone:null});
+      if (type===3) {
+        expect(frames[0]).not.toContain(usrNew.email);
+        expect(frames[0]).not.toContain(usrNew.phone);
+      }
+    }
+  });
+
+  test('L1 filesSet: прерванная загрузка очищает подготовленные файлы без регистрации билета',async ()=>{
+    const saved:string[]=[];
+    const removed:string[][]=[];
+    let registrations=0;
+    const filesSet=runIsolated('backend_l1/controllers/filesSet.js',{
+      'node:crypto':crypto,
+      '../configs/configs':{filesServer:'http://files'},
+      '../services/apiRelay.js':{api:{chat:{
+        checkMember:async ()=>encodeMock({data:1}),
+        registerUpload:async ()=>{registrations++;}
+      }}},
+      msgpackr:{decode:decodeMock},
+      '../services/multipart.js':async (_req:any,opts:any)=>{
+        saved.push(opts.prepare('part1.txt').path,opts.prepare('part2.txt').path);
+        throw new Error('Соединение прервано');
+      }
+    },{
+      fetch:async (_url:string,opts:any)=>{
+        removed.push(JSON.parse(opts.body).path);
+        return {ok:true};
+      }
+    });
+    for (const destroyed of [false,true]) {
+      const responses:number[]=[];
+      const res={destroyed,writeHead:(status:number)=>({end:()=>responses.push(status)})};
+      const start=saved.length;
+      await filesSet.post({headers:{token:'key',type:'o',groupid:'123'}},res);
+      expect(saved.slice(start)).toHaveLength(2);
+      expect(removed[removed.length-1]).toEqual(saved.slice(start));
+      expect(responses).toEqual((destroyed)?[]:[400]);
+    }
+    expect(removed).toHaveLength(2);
+    expect(registrations).toBe(0);
+  });
+
+  test('L2 pendingUploads: при сбое хранилища оставляет билет, повтор с отсутствующим файлом завершает очистку',async ()=>{
+    const calls:any[]=[];
+    const removed:any[]=[];
+    const query={find0:async ({sql,params}:any)=>{
+      if (sql.startsWith('DELETE FROM chat_pending_uploads')) {
+        removed.push(params);
+        return [];
+      }
+      return [{ticket:'t1',group_id:123,files:[{t:'o',k:'first'},{t:'v',k:'second'}]}];
+    }};
+    const {cleanup}=runIsolated('backend_l2/services/pendingUploads.js',{
+      '../db_apis/query.js':query,'../configs/configs.js':{filesServer:'http://files'}
+    },{
+      fetch:async (url:string,options:any)=>{
+        calls.push({url,method:options.method,...JSON.parse(options.body)});
+        return {ok:calls.length>1,json:async ()=>({code:(calls.length===1)?-1:-7})};
+      }
+    });
+    await expectVmRejects(cleanup(),/Ошибка удаления временных файлов/);
+    expect(removed).toEqual([]);
+    await cleanup();
+    const request={url:'http://files/files/del',method:'POST',path:['12/123/o/first','12/123/v/second']};
+    expect(calls).toEqual([request,request]);
+    expect(removed).toEqual([[['t1']]]);
   });
 
   // ═══════════════════════════════════════════════════════════════════════════

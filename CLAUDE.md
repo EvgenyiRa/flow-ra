@@ -95,12 +95,12 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh; leaf cert/key mounted read-only, certs/ excluded from image. run_pw.sh → local CA to playwright/cert.pem.
 - One keyAuth in several tabs: keysSockets[key]=newest socket, all in socketsByKey; sendFrontToUser → all OPEN sockets; chat broadcasts (keysSockets[el.key_socket]) only newest tab.
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
-- Isolated unit specs (L1/L2/files/configs): playwright/src/tests/isolatedBackend.spec.ts.
+- isolatedBackend.spec.ts uses utils/isolatedModule.ts (VM) and jq in Playwright.
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
 
 ## E2E (playwright/, run_pw.sh container, Playwright 1.60, workers 1)
-@playwright/test pinned to image (mcr v1.60.0). run_pw.sh runs `npm ci --include=dev` in /output if npm lock marker or @playwright/test is missing. Version mismatch warns.
-utils/: login/register(2FA get2faEntry),ldap.ts(LDAP_TEST_*). run_pw.sh copies l2 configs/services/db_apis+repo_src+env. Restore finally; openAppFreshLogin/openAppLoggedIn; page.evaluate STRING+dynamic ws import; modal expect.poll. Security/session E2E: securityStability.spec.ts.
+@playwright/test pinned to image. Version mismatch warns. run_pw.sh copies l2 configs/services/db_apis + repo_src + env. Missing lock marker or @playwright/test triggers `npm ci --include=dev` in /output.
+utils/: login/register(2FA get2faEntry),ldap.ts(LDAP_TEST_*). Restore finally; openAppFreshLogin/openAppLoggedIn; page.evaluate STRING+dynamic ws import; modal expect.poll. securityStability.spec.ts covers UI, PG, Redis and file storage.
 

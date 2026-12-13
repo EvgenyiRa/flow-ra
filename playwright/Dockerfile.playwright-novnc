@@ -1,6 +1,9 @@
 FROM playwright-novnc-base:v1.0
 WORKDIR /output
 
+# Проверка сценариев настройки PostgreSQL в isolatedBackend.spec.ts.
+RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+
 # Актуальный корневой CA nginx-dev (run_pw.sh копирует его в cert.pem перед сборкой).
 # Кладём здесь, а не только в базовом образе: базовый образ грузится из архива и при смене сертификата не пересобирается.
 # import-cert.sh из базового образа при старте контейнера импортирует этот файл в NSS (Chromium).

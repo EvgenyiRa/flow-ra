@@ -1180,7 +1180,7 @@ export async function restorePasswordAndLogin(page: Page, user: TestUserData): P
   const codeModal = page.locator('.modal.show').filter({ has: page.locator('#inputEmailCode') });
   await expect(codeModal, 'Окно ввода кода из письма не появилось').toBeVisible({ timeout: 30_000 });
   let code: string | null = null;
-  await expect.poll(async () => (code = await getActivationCode(user.email)), { timeout: 15_000 }).toBeTruthy();
+  await expect.poll(async () => (code = await getActivationCode(user.email, 'reset')), { timeout: 15_000 }).toBeTruthy();
   await codeModal.locator('#inputEmailCode').fill(code!);
   await codeModal.locator('button').filter({ hasText: /Далее/ }).first().click();
   // после смены пароля страница входит по email/паролю - вход подтверждается кодом из письма
@@ -1300,7 +1300,7 @@ export async function registerAndLogin(page: Page, TEST_DATA: TestUserData): Pro
   await test.step(`6. Получение кода активации из rep_users_email (${TEST_DATA.login})`, async () => {
     let activationCode: string | null = null;
     for (let i = 0; i < 20; i++) {
-      activationCode = await getActivationCode(TEST_DATA.email);
+      activationCode = await getActivationCode(TEST_DATA.email, 'register');
       if (activationCode) break;
       await page.waitForTimeout(500);
     }
