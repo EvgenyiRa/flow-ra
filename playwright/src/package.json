@@ -7,6 +7,8 @@
     "test:auth": "playwright test tests/auth.spec.ts",
     "test:videocall": "playwright test tests/videoCall.spec.ts --project=chromium",
     "test:regoff": "playwright test tests/registrationOff.spec.ts --project=chromium",
+    "test:security": "playwright test tests/securityStability.spec.ts --project=chromium",
+    "test:unit": "playwright test tests/isolatedBackend.spec.ts --project=chromium",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug"
   },

@@ -30,6 +30,8 @@ docker exec -w /output flow-ra_playwright npm test
 docker exec -w /output flow-ra_playwright npm run test:auth
 docker exec -w /output flow-ra_playwright npm run test:videocall
 docker exec -w /output flow-ra_playwright npm run test:regoff
+docker exec -w /output flow-ra_playwright npm run test:security
+docker exec -w /output flow-ra_playwright npm run test:unit
 ```
 
 ---
@@ -46,7 +48,7 @@ docker exec -w /output flow-ra_playwright npm run test:regoff
 | **Включение / отключение LDAP** (`backend_l2.env.LDAP_RUN`, `LDAP_*`, блок `ldap` в `configs.json`) | **Да** (полный `run_docker_dev.sh`) | **Да (обязательно)** | `run_docker_dev.sh` поднимает/удаляет `flow-ra_d-ldap` и обновляет `LDAP_*` у `backend_l2`. `run_pw.sh` передаёт `LDAP_RUN`, `LDAP_*` и `LDAP_TEST_*` в `--env-file` контейнера `flow-ra_playwright` — тесты определяют режим LDAP именно по этим переменным окружения (`tests/utils/ldap.ts`). |
 | **Полный перезапуск стенда** (`run_docker_dev.sh` с `"restartOneProject": 0`) | — | **Да (обязательно)** | При полном запуске `run_docker_dev.sh` удаляет и пересоздаёт сеть `nw-r-chat`, отключая от неё старые контейнеры. Старый `flow-ra_playwright` теряет связь с `nginx-dev`, `d-pg`, `d-redis` и `d-ldap`. |
 | **Настройки PostgreSQL, Redis, почты и прочие `backend_l2.env`** (`postgres.*`, `redis.*`, `mailpit.*`, `MAX_GROUPS_PER_USER` и т.п.) | **Да** (`backend_l2` / полный запуск) | **Да (обязательно)** | `run_pw.sh` собирает `--env-file` для `flow-ra_playwright` из `configs.json` (`postgres` + `backend_l2.env`); тесты напрямую подключаются к `d-pg` и `d-redis`. |
-| **Изменения в `backend_l2/services`, `backend_l2/configs`, `backend_l2/db_apis`** | По необходимости (`backend_l2`) | **Да (обязательно)** | Эти каталоги не примонтированы в `playwright`, а копируются в `playwright/src/{services,configs,db_apis}` во время работы `run_pw.sh`. |
+| **Изменения в `backend_l2/{services,configs,db_apis,forApi,api}`, `backend_l1/{services,controllers,configs}`, `files/controllers`, `scripts/{database-env.sh,docker-service-resources.jq}`** | По необходимости (`backend_l2` / `backend_l1` / `files`) | **Да (для изолированных и DB/Redis проверок)** | Эти каталоги не примонтированы в `playwright`, а копируются в `playwright/src/{services,configs,db_apis,repo_src}` во время работы `run_pw.sh`. |
 | **Перевыпуск корневого dev-CA** (`nginx-dev/certs/ca/rootCA.crt`) | **Да** (`nginx-dev`) | **Да (обязательно)** | `run_pw.sh` копирует `rootCA.crt` в `playwright/cert.pem`, а при старте контейнера запускается `/usr/local/bin/import-cert.sh` для добавления CA в доверенные сертификаты Chromium. |
 | **Изменения `frontend.env`** (например, `VITE_PERSONAL_USE_NOTICE`, контакты `contactTelegram`/`contactVk`/`contactEmail`) | **Да** (`frontend`: целиком или `"restartOneProject": "frontend"`) | **Только при полном `run_docker_dev.sh`** | Переменные передаются в контейнер `frontend` при его создании. |
 | **Обновление зависимостей `playwright/src/package.json`** | Нет | Зависит от изменения | При изменении обычных npm-пакетов достаточно выполнить `docker exec -w /output flow-ra_playwright npm ci --include=dev` (или удалить `playwright/src/node_modules` и запустить `run_pw.sh`). При смене версии `@playwright/test` (сейчас `1.60.0`) нужно пересобрать базовый образ `Dockerfile.playwright-novnc-base` и перезапустить `run_pw.sh`. |
@@ -64,4 +66,4 @@ docker exec -w /output flow-ra_playwright npm run test:regoff
 
 3. **Когда перезапускать `flow-ra_playwright` НЕ нужно:**
    - При редактировании файлов тестов и утилит в `playwright/src/tests/**` — каталог примонтирован в `/output` напрямую.
-   - При точечном пересоздании одного контейнера приложения (`"restartOneProject": "backend_l1"`, `"frontend"`, `"files"`), если не менялись `backend_l2.env`, `postgres`, `ldap`, `rootCA.crt` и файлы в `backend_l2/{services,configs,db_apis}`.
+   - При точечном пересоздании одного контейнера приложения (`"restartOneProject": "backend_l1"`, `"frontend"`, `"files"`), если не менялись `backend_l2.env`, `postgres`, `ldap`, `rootCA.crt` и копируемые в `run_pw.sh` исходники узлов (`playwright/src/{services,configs,db_apis,repo_src}`).

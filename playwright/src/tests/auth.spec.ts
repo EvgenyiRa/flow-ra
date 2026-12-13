@@ -874,6 +874,20 @@ test.describe.serial('Сценарии взаимодействия пользо
   test('chatSendMsgTxt: точка на карте (type=7) -> pwaMsg "Точка на карте"', async () => {
     const caption = `Метка ${Date.now()}`;
     let blankPage: Page | null = null;
+    let externalMapRequests = 0;
+    const png1x1 = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==',
+      'base64'
+    );
+
+    await page2.route('https://static-maps.yandex.ru/**', async (route) => {
+      externalMapRequests++;
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: png1x1,
+      });
+    });
 
     try {
       blankPage = await blurPage(page2, context2);
@@ -884,8 +898,27 @@ test.describe.serial('Сценарии взаимодействия пользо
         new RegExp(`^Новое сообщение от "${USERS[1].fio}"$`),
         /^Точка на карте/
       );
+      await focusPage(page2, blankPage);
+      blankPage = null;
+
+      // Проверяем защиту приватности YandexMapEmbed: без клика внешняя карта не запрашивается
+      const mapMsg = chatMessage(page2, caption);
+      await expect(mapMsg).toBeVisible({ timeout: 15_000 });
+      const mapRoot = mapMsg.locator('.yandexMapRoot');
+      await expect(mapRoot.locator('img')).toHaveCount(0);
+      expect(externalMapRequests, 'До нажатия кнопки запросов к static-maps.yandex.ru быть не должно').toBe(0);
+
+      const loadMapBtn = mapRoot.getByRole('button', { name: 'Загрузить карту с Яндекса' });
+      await expect(loadMapBtn).toBeVisible();
+      await loadMapBtn.click();
+
+      const mapImg = mapRoot.locator('img');
+      await expect(mapImg).toBeVisible({ timeout: 10_000 });
+      await expect(mapImg).toHaveAttribute('referrerpolicy', 'no-referrer');
+      expect(externalMapRequests, 'После нажатия кнопки внешняя карта должна загрузиться').toBeGreaterThanOrEqual(1);
     } finally {
       await focusPage(page2, blankPage);
+      await page2.unroute('https://static-maps.yandex.ru/**').catch(() => {});
     }
   });
 
@@ -1757,6 +1790,16 @@ test.describe.serial('Сценарии взаимодействия пользо
     await test.step('Админ одобряет заявку, после чего User3 становится участником', async () => {
       await approveJoinRequestInGroupChat(page1, USERS[3].fio);
       await expectGroupActiveInContacts(page3, groupName);
+      // Проверяем, что в БД системное сообщение типа 8 содержит ID принятого участника (IDS[3]), а не админа (IDS[1])
+      const grp = await getChatGroupByName(groupName);
+      expect(grp).not.toBeNull();
+      const joinSysMsg = await getLastChatMsgByType(Number(grp!.id), 8);
+      expect(joinSysMsg, 'Системное сообщение типа 8 должно быть записано в историю').not.toBeNull();
+      expect(joinSysMsg!.txt).toBe(String(IDS[3]));
+      expect(Number(joinSysMsg!.autor_id)).toBe(IDS[1]);
+      // В чате отображается ФИО именно принятого User3
+      const sysNewMember = await expectServiceMessage(page1, /Новый пользователь/);
+      await expect(sysNewMember).toContainText(USERS[3].fio);
       // Дополнительная проверка: обычному участнику не видно сообщение об одобрении заявки
       await expect(
         page2

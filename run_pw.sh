@@ -107,7 +107,15 @@ if [ -d "$MODULES_SRC" ]; then
     rm -rf "$PW_DIR/src/configs"
     cp -r "${CURRENT_DIR}/backend_l2/configs" "$PW_DIR/src/configs"
     rm -rf "$PW_DIR/src/db_apis"
-    cp -r "${CURRENT_DIR}/backend_l2/db_apis" "$PW_DIR/src/db_apis"    
+    cp -r "${CURRENT_DIR}/backend_l2/db_apis" "$PW_DIR/src/db_apis"
+    # Исходники узлов и скриптов конфигурации для изолированных модульных тестов (tests/isolatedBackend.spec.ts)
+    REPO_MIRROR="$PW_DIR/src/repo_src"
+    rm -rf "$REPO_MIRROR"
+    mkdir -p "$REPO_MIRROR/backend_l1" "$REPO_MIRROR/backend_l2" "$REPO_MIRROR/files" "$REPO_MIRROR/scripts"
+    cp -r "${CURRENT_DIR}/backend_l1/services" "${CURRENT_DIR}/backend_l1/controllers" "${CURRENT_DIR}/backend_l1/configs" "$REPO_MIRROR/backend_l1/"
+    cp -r "${CURRENT_DIR}/backend_l2/services" "${CURRENT_DIR}/backend_l2/configs" "${CURRENT_DIR}/backend_l2/db_apis" "${CURRENT_DIR}/backend_l2/forApi" "${CURRENT_DIR}/backend_l2/api" "$REPO_MIRROR/backend_l2/"
+    cp -r "${CURRENT_DIR}/files/controllers" "$REPO_MIRROR/files/"
+    cp "${CURRENT_DIR}/scripts/database-env.sh" "${CURRENT_DIR}/scripts/docker-service-resources.jq" "$REPO_MIRROR/scripts/"
 else
     echo "⚠️ Папка модулей не найдена: $MODULES_SRC (пропускаем копирование)"
 fi

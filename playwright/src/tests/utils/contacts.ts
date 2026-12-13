@@ -1621,14 +1621,18 @@ export async function expectVideoMessage(page: Page): Promise<void> {
 
 /**
  * Отправляет точку на карте (type=7).
- * Требует доступа к API Яндекс.Карт и разрешённую геолокацию,
- * поэтому в изолированном стенде сценарий помечается как fixme.
+ * Внешняя карта Яндекс.Карт не загружается автоматически без нажатия кнопки «Загрузить карту с Яндекса»,
+ * поэтому отправка координат работает автономно при разрешённой геолокации.
  */
 export async function sendPlaceMessage(page: Page, caption: string): Promise<void> {
   const modal = await openAddContentModal(page);
   await selectContentType(page, modal, /Местоположение/);
   const mapRoot = modal.locator('div.yandexMapRoot').first();
   await expect(mapRoot).toBeVisible({ timeout: 30_000 });
+  // Дожидаемся заполнения координат из геолокации (появляется кнопка показа внешней карты)
+  await expect(
+    mapRoot.getByRole('button', { name: 'Загрузить карту с Яндекса' })
+  ).toBeVisible({ timeout: 15_000 });
   if (caption !== '') {
     await modal.locator('#ps').fill(caption);
   }

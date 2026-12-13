@@ -249,19 +249,25 @@ export function generateValidPassword(): string {
 }
 
 /**
- * Получить код активации из rep_users_email для указанного email
+ * Получить актуальный неиспользованный код из rep_users_email для указанного email
  */
-export async function getActivationCode(email: string): Promise<string | null> {
+export async function getActivationCode(
+  email: string,
+  purpose?: 'register' | 'reset' | 'change'
+): Promise<string | null> {
   await ensureDbConnection();
   const rows = await query.find0({
     sql: `SELECT code FROM rep_users_email
-          WHERE email = $1
+          WHERE lower(email) = lower($1)
+            AND used_at IS NULL
+            AND code <> ''
+            ${(purpose) ? 'AND purpose = $2' : ''}
           ORDER BY insdate DESC
           LIMIT 1`,
-    params: [email]
+    params: (purpose) ? [email, purpose] : [email]
   });
   
-  return rows.length > 0 ? rows[0].code : null;
+  return (rows.length > 0) ? rows[0].code : null;
 }
 
 /**
@@ -429,7 +435,8 @@ export async function cleanupUser(login: string): Promise<void> {
   try {
     // Удаляем связанные данные в правильном порядке (с учётом FK-связей)
     const deleteQueries = [
-      { sql: `DELETE FROM rep_users_email WHERE user_id = $1`, params: [userId] },
+      { sql: `DELETE FROM rep_users_email WHERE user_id = $1 OR lower(email) = lower($2)`, params: [userId, String(user.email || '')] },
+      { sql: `DELETE FROM chat_pending_uploads WHERE user_id = $1`, params: [userId] },
       { sql: `DELETE FROM rep_users_rights WHERE user_id = $1`, params: [userId] },
       { sql: `DELETE FROM rep_users_settings WHERE user_id = $1`, params: [userId] },
       { sql: `DELETE FROM rep_users_logs WHERE user_id = $1 OR user_id_changer = $1`, params: [userId] },
@@ -462,6 +469,7 @@ export async function cleanupUser(login: string): Promise<void> {
     if ((groupsU.length>0) && (Array.isArray(groupsU[0].ids))) {
         const v_group_ids=groupsU[0].ids; 
         const deleteQueries = [
+            { sql: `DELETE FROM chat_pending_uploads WHERE group_id = ANY($1)`, params: [v_group_ids] },
             { sql: `DELETE FROM chat_msgs_state
                      WHERE msg_id IN (SELECT id FROM chat_msgs WHERE chat_groups_id = ANY($1))`, params: [v_group_ids] },
             { sql: `DELETE FROM chat_msgs
