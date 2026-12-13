@@ -34,6 +34,7 @@ module.exports.getRandomInRange=(min, max)=> {
 // До завершения очистки Redis локально запрещаем отозванные ключи и устаревшие права.
 // Список запретов восстанавливает единственный процесс L2 до открытия RPC.
 const revoked=new Set(),pendingRights=new Map();
+module.exports.isRevoked=key=>revoked.has(key);
 module.exports.holdSessions=({revoked_keys,user_id,rights_version})=>{
   for (const key of revoked_keys) {
     revoked.add(key);
@@ -88,6 +89,9 @@ return 1`;
 module.exports.patchSession=async (key,patch)=>{
   const name='usr_'+key;
   for (let i=0;i<5;i++) {
+    if (redis.client.isReady===false) {
+      throw new Error('Redis недоступен');
+    }
     const raw=await redis.client.get(name);
     if (!raw) {
       return false;

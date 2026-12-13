@@ -3356,12 +3356,21 @@ const onWsConnection=async (wsf, request, socket)=> {
               const p=JSON.parse(eventData),
                     uid=+p?.userId,
                     exceptKey=((typeof p?.exceptKey==='string') && (p.exceptKey.length>0))?p.exceptKey:null;
-              if ((Number.isInteger(uid)) && (uid>0)) {
+              if ((Number.isInteger(uid)) && ((uid>0) || (Array.isArray(p.keys)))) {
                 const revoked=(Array.isArray(p.keys))?new Set(p.keys):null;
-                const keys=new Set(socketKeyByUserId[uid] || []);
-                for (const s of socketsBySid.values()) {
-                  if ((s._uid===uid) && (typeof s._keySocket==='string')) {
-                    keys.add(s._keySocket);
+                const keys=new Set((uid>0)?(socketKeyByUserId[uid] || []):[]);
+                if (Array.isArray(p.keys)) {
+                  for (const k of p.keys) {
+                    if ((typeof k==='string') && (k.length>0)) {
+                      keys.add(k);
+                    }
+                  }
+                }
+                if (uid>0) {
+                  for (const s of socketsBySid.values()) {
+                    if ((s._uid===uid) && (typeof s._keySocket==='string')) {
+                      keys.add(s._keySocket);
+                    }
                   }
                 }
                 for (const key of keys) {

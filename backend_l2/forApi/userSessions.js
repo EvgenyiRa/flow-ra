@@ -29,10 +29,17 @@ end
 redis.call('EXPIRE',KEYS[1],ARGV[1])
 return live`;
 const indexName=uid=>'sessions:'+uid;
+const ensureRedis=()=>{
+  if (redis.client.isReady===false) {
+    throw new Error('Redis недоступен');
+  }
+};
 const indexKey=async (uid,key)=>{
+  ensureRedis();
   await redis.client.multi().sAdd(indexName(uid),key).expire(indexName(uid),configs.redis.ex).exec();
 };
 const liveKeys=async (uid,refresh)=>{
+  ensureRedis();
   const index=indexName(uid);
   // Маркер * отличает полный индекс от первых ключей, добавленных при входе.
   const cached=(refresh)?[]:await redis.client.sMembers(index);
@@ -114,6 +121,7 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang)=>{
       return JSON.parse(current.json);
     }
   }
+  ensureRedis();
   await redis.client.del('usr_'+key);
   return false;
 };
@@ -151,7 +159,7 @@ const logout=async key=>{
   const job=await database.transaction(async conn=>{
     const {rows}=await conn.query('SELECT user_id,pwa_endpoint FROM rep_users_auth WHERE key_socket=$1 FOR UPDATE',[key]);
     if (!rows.length) {
-      return null;
+      return (common.isRevoked(key))?null:queueRevocation(conn,0,[key]);
     }
     await conn.query(`UPDATE rep_users_auth SET state=false,updstate=CURRENT_TIMESTAMP,key_socket=NULL,pwa_endpoint=NULL
       WHERE key_socket=$1`,[key]);
@@ -161,10 +169,6 @@ const logout=async key=>{
   });
   if (job) {
     await finishRevocation(job);
-  }
-  else {
-    // В том числе повторный выход со старым ключом без строки в журнале.
-    await redis.client.del(['usr_'+key,'usrk_'+key]);
   }
 };
 
@@ -192,16 +196,29 @@ const notifyRevocation=({user_id,revoked_keys,keep_key,hash})=>{
 
 const pending=new Map();
 const processJob=async job=>{
+  ensureRedis();
   const {user_id:uid,revoked_keys:keys,keep_key:keep}=job;
   if (job.rights_version!==null) {
     const [row]=await query.find0({params:[uid],sql:`SELECT u.hash,${rightsSql} FROM rep_users u WHERE u.user_id=$1`});
-    await syncUserSessionsRedis(uid,accessPatch(row));
+    if (row) {
+      await syncUserSessionsRedis(uid,accessPatch(row));
+    }
+    else {
+      // Пользователь физически удалён из rep_users (например, очисткой тестовых фикстур).
+      const cached=(await redis.client.sMembers(indexName(uid))).filter(key=>key!=='*');
+      if (cached.length) {
+        await redis.client.del(cached.flatMap(key=>['usr_'+key,'usrk_'+key]));
+      }
+      await redis.client.del(indexName(uid));
+    }
   }
   else {
     for (let i=0;i<keys.length;i+=250) {
       const batch=keys.slice(i,i+250);
       await redis.client.del(batch.flatMap(key=>['usr_'+key,'usrk_'+key]));
-      await redis.client.sRem(indexName(uid),batch);
+      if (+uid>0) {
+        await redis.client.sRem(indexName(uid),batch);
+      }
     }
     if (keep) {
       const [row]=await query.find0({params:[uid,keep],sql:`SELECT u.hash,${rightsSql} FROM rep_users u

@@ -262,9 +262,9 @@ function Chat(props) {
   //var setGroupId = useStoreChat((state) => state.setGroupId);
   var groupInfo = useStoreChat((state) => state.currentChat);
   const cacheUsers=useMemo(()=>{
-    const users=(currUser)?{[currUser.id]:currUser}:{};
+    const users=(currUser)?{[currUser.id]:{...currUser,privateLoaded:true}}:{};
     if (groupInfo?.chat_groups_type===1) {
-      users[groupInfo.id]={...groupInfo};
+      users[groupInfo.id]={...groupInfo,privateLoaded:true};
     }
     return users;
   },[currUser?.id,groupInfo?.chat_groups_id]);
@@ -1681,27 +1681,45 @@ function Chat(props) {
     }
     const msgIds=new Set(),requestedUsers=new Set();
     for (const row of rows) {
+      if (!(row?.id>0)) {
+        continue;
+      }
       const ids=[row.autor_id];
       if ((row.type>=8) && (row.type<=12) && (row.txt)) {
         ids.push(...String(row.txt).split(',').map(Number));
       }
       for (const id of ids) {
-        if ((id>0) && (!cacheUsers[id]?.fio) && (!requestedUsers.has(id))) {
+        const cached=cacheUsers[id];
+        if ((id>0) && ((!cached?.fio) || ((loadPrivate) && (!cached.privateLoaded))) && (!requestedUsers.has(id))) {
           msgIds.add(row.id);
           requestedUsers.add(id);
         }
       }
     }
     if (msgIds.size>0) {
-      return api.chat.getGroupMembersByMsgs(groupInfo.chat_groups_id,[...msgIds]).then(members=>{
-        if (Array.isArray(members)) {
-          for (const member of members) {
-            cacheUsers[member.id]=member;
+      const list=[...msgIds],reqs=[];
+      for (let i=0;i<list.length;i+=200) {
+        reqs.push(api.chat.getGroupMembersByMsgs(groupInfo.chat_groups_id,list.slice(i,i+200)));
+      }
+      return Promise.all(reqs).then(batches=>{
+        for (const members of batches) {
+          if (Array.isArray(members)) {
+            for (const member of members) {
+              cacheUsers[member.id]={...member,privateLoaded:loadPrivate};
+            }
           }
         }
       }).catch(err=>console.error('Ошибка загрузки участников чата:',err));
     }
   };
+
+  useEffect(()=>{
+    if ((groupInfo?.chat_groups_type===3) && (groupInfo?.is_chat_groups_admin===true)
+        && (refLoadedGroupId.current===groupInfo.chat_groups_id)
+        && (Array.isArray(refTabMsgs.current?.state?.rows)) && (refTabMsgs.current.state.rows.length>0)) {
+      loadMessageMembers(refTabMsgs.current.state.rows);
+    }
+  },[groupInfo?.chat_groups_id,groupInfo?.is_chat_groups_admin]);
 
   //объект для таблицы с данными из БД
   var tableAPIObj={

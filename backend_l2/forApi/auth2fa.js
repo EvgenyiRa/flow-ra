@@ -135,6 +135,9 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   user.lang=lang;
   // Черновик не даёт доступа. Если за время записи ключ отозвали, повторная
   // проверка строки входа и CAS не позволят активировать его заново.
+  if (redis.client.isReady===false) {
+    throw new Error('Redis недоступен');
+  }
   const draft={...user,pending:true,rights:false};
   const created=await redis.client.set('usr_'+keySocket,JSON.stringify(draft),{EX:configs.redis.ex,NX:true});
   if (!created) {
