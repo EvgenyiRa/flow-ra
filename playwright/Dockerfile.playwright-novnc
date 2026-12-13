@@ -1,8 +1,12 @@
 FROM playwright-novnc-base:v1.0
 WORKDIR /output
 
-# Проверка сценариев настройки PostgreSQL в isolatedBackend.spec.ts.
-RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+# Проверка сценариев настройки PostgreSQL в isolatedBackend.spec.ts:
+# если базовый образ загружен из старого архива без jq — доустанавливаем при наличии сети, не ломая офлайн-сборку.
+RUN command -v jq >/dev/null 2>&1 || \
+    (apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=5 -o Acquire::https::Timeout=5 update && \
+     apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=5 -o Acquire::https::Timeout=5 install -y --no-install-recommends jq; \
+     rm -rf /var/lib/apt/lists/*)
 
 # Актуальный корневой CA nginx-dev (run_pw.sh копирует его в cert.pem перед сборкой).
 # Кладём здесь, а не только в базовом образе: базовый образ грузится из архива и при смене сертификата не пересобирается.

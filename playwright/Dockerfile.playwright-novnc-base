@@ -1,13 +1,14 @@
 FROM mcr.microsoft.com/playwright:v1.60.0-noble
 WORKDIR /output
 
-# Устанавливаем зависимости: xvfb, x11vnc, websockify, git (для загрузки noVNC)
+# Устанавливаем зависимости: xvfb, x11vnc, websockify, git (для загрузки noVNC), jq (тесты конфигурации)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         xvfb \
         x11vnc \
         websockify \
         git \
+        jq \
         libnss3-tools \
         openbox \
     && rm -rf /var/lib/apt/lists/*

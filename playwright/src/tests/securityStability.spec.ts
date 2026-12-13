@@ -711,174 +711,180 @@ test.describe('Безопасность, сессии, приватность и
     let chanPrivId:number;
     const chanSysname=`secch${TIMESTAMP.toString(36)}`.slice(0,18);
 
-    await test.step('Установка телефонов через saveUserAttr и проверка отображения в ContactsView (но не у групп)',async ()=>{
-      const r1=await callPageApi(page1,'auth.saveUserAttr',['phone',phone1]);
-      const r2=await callPageApi(page2,'auth.saveUserAttr',['phone',phone2]);
-      expect(r1?.r).toBe(1);
-      expect(r2?.r).toBe(1);
+    try {
+      await test.step('Установка телефонов через saveUserAttr и проверка отображения в ContactsView (но не у групп)',async ()=>{
+        const r1=await callPageApi(page1,'auth.saveUserAttr',['phone',phone1]);
+        const r2=await callPageApi(page2,'auth.saveUserAttr',['phone',phone2]);
+        expect(r1?.r).toBe(1);
+        expect(r2?.r).toBe(1);
 
-      // Перезагружаем список контактов page1 и открываем карточку контакта User2 из шапки чата
-      await page1.reload();
-      await expect(page1.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
-      await openChatWithContact(page1,USERS[2].fio);
-      const contactModal=await openChatInfoFromHeader(page1,USERS[2].fio,false);
-      await expect(contactModal).toContainText('Телефон:');
-      await expect(contactModal).toContainText(phone2);
-      await closeModals(page1);
-    });
-
-    await test.step('У приглашённого в канал пользователя скрыты контакты пригласившего',async ()=>{
-      await createGroup(page1,chanPrivName,chanSysname,'channel',false);
-      const chanRow=await getChatGroupByName(chanPrivName);
-      expect(chanRow).not.toBeNull();
-      chanPrivId=Number(chanRow!.id);
-
-      const removed=await callPageWebRtc(page1,{
-        type:'chatContactDel',params:{chatGroupsId:chat13Id,chatGroupsType:1}
+        // Перезагружаем список контактов page1 и открываем карточку контакта User2 из шапки чата
+        await page1.reload();
+        await expect(page1.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
+        await openChatWithContact(page1,USERS[2].fio);
+        const contactModal=await openChatInfoFromHeader(page1,USERS[2].fio,false);
+        await expect(contactModal).toContainText('Телефон:');
+        await expect(contactModal).toContainText(phone2);
+        await closeModals(page1);
       });
-      expect(removed?.ok).toBe(true);
-      expect(await getGroupMember(chat13Id,IDS[3]!)).toBeNull();
-      await openUsers(1,3);
-      // getUsersInvitation выбирает только приглашения со статусом 2 от тех, кого нет в контактах.
-      await query.find0({
-        sql:`INSERT INTO chat_groups_members(chat_groups_id,user_id,creator_id,status) VALUES ($1,$2,$3,2)`,
-        params:[chanPrivId,IDS[3],IDS[1]]
-      });
-      try {
-        const invited=await callPageApi(page3,'chat.getUsersInvitation');
-        expect(invited[IDS[1]!]).toMatchObject({id:IDS[1],fio:USERS[1].fio,email:null,phone:null});
-      } finally {
-        await query.find0({
-          sql:'DELETE FROM chat_groups_members WHERE chat_groups_id=$1 AND user_id=$2 AND status=2',
-          params:[chanPrivId,IDS[3]]
-        });
-      }
-      await redis.client.del(`searchContacts${IDS[3]}`);
-      await joinGroupBySearch(page3,chanPrivName,chanSysname,'channel');
-      await expect.poll(async ()=>Number((await getGroupMember(chanPrivId,IDS[3]!))?.status)).toBe(1);
 
-      // В карточке самого канала (isGroup: true) строка "Телефон:" не должна выводиться
-      await openChatWithGroup(page1,chanPrivName);
-      const groupModal=await openChatInfoFromHeader(page1,chanPrivName,true);
-      await expect(groupModal).not.toContainText('Телефон:');
-      await closeModals(page1);
-    });
+      await test.step('У приглашённого в канал пользователя скрыты контакты пригласившего',async ()=>{
+        await createGroup(page1,chanPrivName,chanSysname,'channel',false);
+        const chanRow=await getChatGroupByName(chanPrivName);
+        expect(chanRow).not.toBeNull();
+        chanPrivId=Number(chanRow!.id);
 
-    let chanMsgText='';
-    let chanMsgId=0;
-    await test.step('Обычный подписчик канала не видит чужие email и телефон ни в API, ни в поиске по email, ни в карточке сообщения',async ()=>{
-      await openChannelAsReader(page3,chanPrivName);
-      await expect(page3.locator('#chat-input')).toHaveCount(0);
-      await openChatWithGroup(page1,chanPrivName);
-      chanMsgText=`Пост автора канала ${Date.now()}`;
-      await sendMessage(page1,chanMsgText);
-      await waitForIncomingMessage(page3,chanMsgText);
-
-      const msgRows=await query.find0({
-        sql:`SELECT id FROM chat_msgs WHERE chat_groups_id=$1 AND txt=$2 ORDER BY id DESC LIMIT 1`,
-        params:[chanPrivId,chanMsgText]
-      });
-      chanMsgId=Number(msgRows[0].id);
-
-      // 1. getGroupMembers для не-админа User3 маскирует email и phone у User1, но оставляет свои
-      const membersRes=await callPageApi(page3,'chat.getGroupMembers',[{groupId:chanPrivId},1,50,{}]);
-      const u1InMembers=membersRes.rows.find((r:any)=>Number(r.id)===IDS[1]);
-      const u3InMembers=membersRes.rows.find((r:any)=>Number(r.id)===IDS[3]);
-      expect(u1InMembers).toBeTruthy();
-      expect(u1InMembers.email).toBeNull();
-      expect(u1InMembers.phone).toBeNull();
-      expect(u3InMembers.email).toBe(USERS[3].email.toLowerCase());
-
-      // 2. Поиск по скрытому email через filterObj не раскрывает участника
-      const filteredByEmail=await callPageApi(page3,'chat.getGroupMembers',[
-        {groupId:chanPrivId},
-        1,
-        50,
-        {email:{filterVal:USERS[1].email}}
-      ]);
-      expect(filteredByEmail.rows).toEqual([]);
-
-      // 3. getGroupAdmins и getGroupMembersByMsgs также скрывают email и phone
-      const adminsRes=await callPageApi(page3,'chat.getGroupAdmins',[{groupId:chanPrivId},1,50,{}]);
-      const u1InAdmins=adminsRes.rows.find((r:any)=>Number(r.id)===IDS[1]);
-      expect(u1InAdmins?.email).toBeNull();
-      expect(u1InAdmins?.phone).toBeNull();
-
-      const byMsgsRes=await callPageApi(page3,'chat.getGroupMembersByMsgs',[chanPrivId,[chanMsgId]]);
-      const u1ByMsg=byMsgsRes.find((r:any)=>Number(r.id)===IDS[1]);
-      expect(u1ByMsg?.email).toBeNull();
-      expect(u1ByMsg?.phone).toBeNull();
-
-      // 4. В UI карточка автора поста на page3 не содержит ни email, ни телефон User1
-      const cardReader=await openUserInfoFromChatMsg(page3,chanMsgText,USERS[1].fio);
-      await expect(cardReader).not.toContainText(USERS[1].email);
-      await expect(cardReader).not.toContainText(phone1);
-      await closeModals(page3);
-    });
-
-    await test.step('Назначение и снятие администратора канала: chatBroadcastGroupRole обновляет UI и видимость email/phone на лету',async ()=>{
-      // Сервер принимает приглашения в администраторы только для прямых контактов.
-      chat13Id=await seedContact(3);
-      const sibling=await page3.context().newPage();
-      try {
-        await openAppLoggedIn(sibling,USERS[3]);
-        await openChannelAsReader(sibling,chanPrivName);
-        const tabs=[page3,sibling];
-        for (const tab of tabs) {
-          await expect(tab.locator('#chat-input')).toHaveCount(0);
-          await expect(tab.locator('#chatMessages .chat-message').filter({hasText:chanMsgText})).toBeVisible();
-        }
-        // Приглашение получает последняя вкладка с данным ключом. Не переоткрываем чат:
-        // инициатор должен обработать ответ, соседняя вкладка — chatBroadcastGroupRole.
-        expect(await callPageWebRtc(page1,{
-          type:'chatGroupAdminsAdd',
-          params:{chatGroupsId:chanPrivId,usersIds:[IDS[3]]}
-        })).toEqual({ok:true});
-        await handleAdminInvitation(sibling,'accept');
-        await expect.poll(async ()=>Number((await getGroupAdmin(chanPrivId,IDS[3]!))?.status)).toBe(1);
-
-        const checkRole=async (admin:boolean)=>{
-          for (const tab of tabs) {
-            await closeModals(tab);
-            const input=tab.locator('#chat-input');
-            if (admin) {
-              await expect(input).toBeVisible();
-            } else {
-              await expect(input).toHaveCount(0);
-            }
-            const byMsg=await callPageApi(tab,'chat.getGroupMembersByMsgs',[chanPrivId,[chanMsgId]]);
-            const members=await callPageApi(tab,'chat.getGroupMembers',[{groupId:chanPrivId},1,50,{}]);
-            const filtered=await callPageApi(tab,'chat.getGroupMembers',[
-            {groupId:chanPrivId},1,50,{email:{filterVal:USERS[1].email}}
-          ]);
-          expect(filtered.rows.map((r:any)=>Number(r.id))).toEqual((admin)?[IDS[1]]:[]);
-          for (const rows of [byMsg,members.rows]) {
-              expect(rows.find((r:any)=>Number(r.id)===IDS[1])).toMatchObject({
-                email:(admin)?USERS[1].email.toLowerCase():null,phone:(admin)?phone1:null
-              });
-            }
-            const card=await openUserInfoFromChatMsg(tab,chanMsgText,USERS[1].fio);
-            for (const value of [USERS[1].email.toLowerCase(),phone1]) {
-              if (admin) {
-                await expect(card).toContainText(value);
-              } else {
-                await expect(card).not.toContainText(value);
-              }
-            }
-            await closeModals(tab);
-          }
-        };
-        await checkRole(true);
         const removed=await callPageWebRtc(page1,{
-          type:'chatGroupAdminsDel',params:{chatGroupsId:chanPrivId,usersIds:[IDS[3]]}
+          type:'chatContactDel',params:{chatGroupsId:chat13Id,chatGroupsType:1}
         });
-        expect(removed).toMatchObject({groupId:chanPrivId,type:11,msgId:expect.any(Number)});
-        expect(await getGroupAdmin(chanPrivId,IDS[3]!)).toBeNull();
-        await checkRole(false);
-      } finally {
-        await sibling.close();
+        expect(removed?.ok).toBe(true);
+        expect(await getGroupMember(chat13Id,IDS[3]!)).toBeNull();
+        await openUsers(1,3);
+        // getUsersInvitation выбирает только приглашения со статусом 2 от тех, кого нет в контактах.
+        await query.find0({
+          sql:`INSERT INTO chat_groups_members(chat_groups_id,user_id,creator_id,status) VALUES ($1,$2,$3,2)`,
+          params:[chanPrivId,IDS[3],IDS[1]]
+        });
+        try {
+          const invited=await callPageApi(page3,'chat.getUsersInvitation');
+          expect(invited[IDS[1]!]).toMatchObject({id:IDS[1],fio:USERS[1].fio,email:null,phone:null});
+        } finally {
+          await query.find0({
+            sql:'DELETE FROM chat_groups_members WHERE chat_groups_id=$1 AND user_id=$2 AND status=2',
+            params:[chanPrivId,IDS[3]]
+          });
+        }
+        await redis.client.del(`searchContacts${IDS[3]}`);
+        await joinGroupBySearch(page3,chanPrivName,chanSysname,'channel');
+        await expect.poll(async ()=>Number((await getGroupMember(chanPrivId,IDS[3]!))?.status)).toBe(1);
+
+        // В карточке самого канала (isGroup: true) строка "Телефон:" не должна выводиться
+        await openChatWithGroup(page1,chanPrivName);
+        const groupModal=await openChatInfoFromHeader(page1,chanPrivName,true);
+        await expect(groupModal).not.toContainText('Телефон:');
+        await closeModals(page1);
+      });
+
+      let chanMsgText='';
+      let chanMsgId=0;
+      await test.step('Обычный подписчик канала не видит чужие email и телефон ни в API, ни в поиске по email, ни в карточке сообщения',async ()=>{
+        await openChannelAsReader(page3,chanPrivName);
+        await expect(page3.locator('#chat-input')).toHaveCount(0);
+        await openChatWithGroup(page1,chanPrivName);
+        chanMsgText=`Пост автора канала ${Date.now()}`;
+        await sendMessage(page1,chanMsgText);
+        await waitForIncomingMessage(page3,chanMsgText);
+
+        const msgRows=await query.find0({
+          sql:`SELECT id FROM chat_msgs WHERE chat_groups_id=$1 AND txt=$2 ORDER BY id DESC LIMIT 1`,
+          params:[chanPrivId,chanMsgText]
+        });
+        chanMsgId=Number(msgRows[0].id);
+
+        // 1. getGroupMembers для не-админа User3 маскирует email и phone у User1, но оставляет свои
+        const membersRes=await callPageApi(page3,'chat.getGroupMembers',[{groupId:chanPrivId},1,50,{}]);
+        const u1InMembers=membersRes.rows.find((r:any)=>Number(r.id)===IDS[1]);
+        const u3InMembers=membersRes.rows.find((r:any)=>Number(r.id)===IDS[3]);
+        expect(u1InMembers).toBeTruthy();
+        expect(u1InMembers.email).toBeNull();
+        expect(u1InMembers.phone).toBeNull();
+        expect(u3InMembers.email).toBe(USERS[3].email.toLowerCase());
+
+        // 2. Поиск по скрытому email через filterObj не раскрывает участника
+        const filteredByEmail=await callPageApi(page3,'chat.getGroupMembers',[
+          {groupId:chanPrivId},
+          1,
+          50,
+          {email:{filterVal:USERS[1].email}}
+        ]);
+        expect(filteredByEmail.rows).toEqual([]);
+
+        // 3. getGroupAdmins и getGroupMembersByMsgs также скрывают email и phone
+        const adminsRes=await callPageApi(page3,'chat.getGroupAdmins',[{groupId:chanPrivId},1,50,{}]);
+        const u1InAdmins=adminsRes.rows.find((r:any)=>Number(r.id)===IDS[1]);
+        expect(u1InAdmins?.email).toBeNull();
+        expect(u1InAdmins?.phone).toBeNull();
+
+        const byMsgsRes=await callPageApi(page3,'chat.getGroupMembersByMsgs',[chanPrivId,[chanMsgId]]);
+        const u1ByMsg=byMsgsRes.find((r:any)=>Number(r.id)===IDS[1]);
+        expect(u1ByMsg?.email).toBeNull();
+        expect(u1ByMsg?.phone).toBeNull();
+
+        // 4. В UI карточка автора поста на page3 не содержит ни email, ни телефон User1
+        const cardReader=await openUserInfoFromChatMsg(page3,chanMsgText,USERS[1].fio);
+        await expect(cardReader).not.toContainText(USERS[1].email);
+        await expect(cardReader).not.toContainText(phone1);
+        await closeModals(page3);
+      });
+
+      await test.step('Назначение и снятие администратора канала: chatBroadcastGroupRole обновляет UI и видимость email/phone на лету',async ()=>{
+        // Сервер принимает приглашения в администраторы только для прямых контактов.
+        chat13Id=await seedContact(3);
+        const sibling=await page3.context().newPage();
+        try {
+          await openAppLoggedIn(sibling,USERS[3]);
+          await openChannelAsReader(sibling,chanPrivName);
+          const tabs=[page3,sibling];
+          for (const tab of tabs) {
+            await expect(tab.locator('#chat-input')).toHaveCount(0);
+            await expect(tab.locator('#chatMessages .chat-message').filter({hasText:chanMsgText})).toBeVisible();
+          }
+          // Приглашение получает последняя вкладка с данным ключом. Не переоткрываем чат:
+          // инициатор должен обработать ответ, соседняя вкладка — chatBroadcastGroupRole.
+          expect(await callPageWebRtc(page1,{
+            type:'chatGroupAdminsAdd',
+            params:{chatGroupsId:chanPrivId,usersIds:[IDS[3]]}
+          })).toEqual({ok:true});
+          await handleAdminInvitation(sibling,'accept');
+          await expect.poll(async ()=>Number((await getGroupAdmin(chanPrivId,IDS[3]!))?.status)).toBe(1);
+
+          const checkRole=async (admin:boolean)=>{
+            for (const tab of tabs) {
+              await closeModals(tab);
+              const input=tab.locator('#chat-input');
+              if (admin) {
+                await expect(input).toBeVisible();
+              } else {
+                await expect(input).toHaveCount(0);
+              }
+              const byMsg=await callPageApi(tab,'chat.getGroupMembersByMsgs',[chanPrivId,[chanMsgId]]);
+              const members=await callPageApi(tab,'chat.getGroupMembers',[{groupId:chanPrivId},1,50,{}]);
+              const filtered=await callPageApi(tab,'chat.getGroupMembers',[
+                {groupId:chanPrivId},1,50,{email:{filterVal:USERS[1].email}}
+              ]);
+              expect(filtered.rows.map((r:any)=>Number(r.id))).toEqual((admin)?[IDS[1]]:[]);
+              for (const rows of [byMsg,members.rows]) {
+                expect(rows.find((r:any)=>Number(r.id)===IDS[1])).toMatchObject({
+                  email:(admin)?USERS[1].email.toLowerCase():null,phone:(admin)?phone1:null
+                });
+              }
+              const card=await openUserInfoFromChatMsg(tab,chanMsgText,USERS[1].fio);
+              for (const value of [USERS[1].email.toLowerCase(),phone1]) {
+                if (admin) {
+                  await expect(card).toContainText(value);
+                } else {
+                  await expect(card).not.toContainText(value);
+                }
+              }
+              await closeModals(tab);
+            }
+          };
+          await checkRole(true);
+          const removed=await callPageWebRtc(page1,{
+            type:'chatGroupAdminsDel',params:{chatGroupsId:chanPrivId,usersIds:[IDS[3]]}
+          });
+          expect(removed).toMatchObject({groupId:chanPrivId,type:11,msgId:expect.any(Number)});
+          expect(await getGroupAdmin(chanPrivId,IDS[3]!)).toBeNull();
+          await checkRole(false);
+        } finally {
+          await sibling.close();
+        }
+      });
+    } finally {
+      if (!(await getGroupMember(chat13Id,IDS[3]!))) {
+        chat13Id=await seedContact(3);
       }
-    });
+    }
   });
 
   test('Приватная группа: запрет самодобавления без sysname, запрет wildcard-поиска и превью только главного фото',async ()=>{
@@ -1257,29 +1263,70 @@ test.describe('Безопасность, сессии, приватность и
   test('markChatRead: новое сообщение остаётся непрочитанным при запоздалом ответе «Пометить все прочитанными»',async ()=>{
     await openUsers(1,2);
     expect((await callPageApi(page1,'chat.delMsgsStateUser',[chat12Id,[]]))?.ok).toBe(true);
-    // Держим открытым другой чат, чтобы наблюдатель не прочитал новые сообщения сам.
+
+    // Клик по .unread-badge в Aside всплывает до строки контакта и открывает chat12Id.
+    // Помещаем непрочитанное сообщение #01 за 60 уже прочитанных многострочных сообщений:
+    // при открытии чата загружаются только последние 60 прочитанных строк (авточтение не срабатывает),
+    // а после прокрутки к верху списка новое входящее сообщение внизу остаётся вне области видимости.
+    const seedTag=`MarkRead_${TIMESTAMP}`;
+    const seeded=await query.find0({
+      sql:`WITH ins AS (
+             INSERT INTO chat_msgs (chat_groups_id,autor_id,txt,type,stage,insdate)
+             SELECT $1,$2,$3::text || E'\nстрока 2\nстрока 3 #' || lpad(g::text,2,'0'),1,1,
+                    CURRENT_TIMESTAMP + (g || ' milliseconds')::interval
+               FROM generate_series(1,61) g
+             RETURNING id
+           ),
+           st AS (
+             INSERT INTO chat_msgs_state (msg_id,user_id,state)
+             SELECT min(id),$4,1 FROM ins
+           )
+           SELECT max(id) AS tail_id FROM ins`,
+      params:[chat12Id,IDS[2],seedTag,IDS[1]]
+    });
+    const tailId=Number(seeded[0].tail_id);
+    expect(tailId).toBeGreaterThan(0);
+
+    await page1.goto('about:blank');
     await openAppLoggedIn(page1,USERS[1]);
-    await openChatWithContact(page1,USERS[3].fio);
     const badge=page1.locator('table#aside-contacts tr').filter({hasText:USERS[2].fio}).locator('.unread-badge');
+    await expect(badge).toHaveText('1');
+
     const send=async (txt:string)=>{
       const result=await callPageWebRtc(page2,{
         type:'chatSendMsgTxt',params:{groupId:chat12Id,edit:0,type:1,txt}
       });
       expect(result?.id).toBeGreaterThan(0);
-      return result.id;
+      return Number(result.id);
     };
-    await send('Первое '+TIMESTAMP);
-    await expect(badge).toHaveText('1');
+
     await badge.click();
     const modal=page1.locator('.modal.show').filter({hasText:'Пометить все прочитанными'});
+    await expect(modal).toBeVisible();
+    await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${tailId}"]`)).toBeVisible({timeout:15_000});
+
+    // Поднимаем прокрутку к верху истории, чтобы низ ленты оказался вне viewport и не прокручивался сам
+    const scrollMetrics=await page1.evaluate(()=>{
+      const box=document.getElementById('chatMessages')?.closest('div.react-bootstrap-table') as HTMLElement|null;
+      if (!box) {
+        return null;
+      }
+      box.scrollTop=10;
+      return {scrollTop:box.scrollTop,clientHeight:box.clientHeight,scrollHeight:box.scrollHeight};
+    });
+    expect(scrollMetrics).not.toBeNull();
+    expect(scrollMetrics!.scrollHeight).toBeGreaterThan(scrollMetrics!.clientHeight+400);
+
     const mark=modal.getByRole('button',{name:'Пометить все прочитанными'});
     let lastId=0;
     await duringChatReply(page1,'delMsgsStateUser',chat12Id,()=>mark.click(),async ()=>{
       lastId=await send('Второе '+TIMESTAMP);
       await expect(badge).toHaveText('2');
+      await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${lastId}"]`)).toHaveAttribute('data-msgstate','0');
     });
     await expect(modal).toBeHidden();
     await expect(badge).toHaveText('1');
+    await expect(page1.locator(`table#chatMessages .chat-message[data-msgid="${lastId}"]`)).toHaveAttribute('data-msgstate','0');
     const read=await callPageApi(page1,'chat.delMsgsStateUser',[chat12Id,[]]);
     expect(read).toEqual({ok:true,cntMsg:0,cntRead:1,lastReadId:lastId});
   });
@@ -1324,14 +1371,19 @@ test.describe('Безопасность, сессии, приватность и
         chat_groups_id:chat12Id
       }));
 
-      // Закрываем транспорт непосредственно перед выходом. Снимаем состояние до перезагрузки.
+      // Закрываем транспорт непосредственно перед выходом. Адрес system.js берём из App.jsx (с учётом HMR-метки Vite),
+      // а вызов delAuth ставим в setTimeout(0), чтобы ответ page.evaluate вернулся до навигации reload().
       await Promise.all([
         page.waitForEvent('load',{timeout:15_000}),
         page.evaluate(`(async ()=>{
-          const system=await import('/src/system.js');
-          window.__pwApiSocket.close();
-          system.delAuth();
-          sessionStorage.setItem('pwLogoutCleared',String(localStorage.getItem('keyAuth')===null));
+          const appCode=await (await fetch('/src/App.jsx',{cache:'no-store'})).text();
+          const m=appCode.match(/["']([^"']*\\/src\\/system\\.js(?:\\?[^"']*)?)["']/);
+          const system=await import((m)?m[1]:'/src/system.js');
+          setTimeout(()=>{
+            window.__pwApiSocket.close();
+            system.delAuth();
+            sessionStorage.setItem('pwLogoutCleared',String(localStorage.getItem('keyAuth')===null));
+          },0);
         })()`)
       ]);
       await expect(page.locator('#user')).toBeVisible();
@@ -1346,6 +1398,7 @@ test.describe('Безопасность, сессии, приватность и
   test('Сессии, cookie fkey, выход одного устройства, живая синхронизация прав, смена пароля и коды смены email',async ()=>{
     let ctx1b:BrowserContext|null=null;
     const origEmail1=USERS[1].email;
+    const newEmail=`sec1_upd_${TIMESTAMP}@example.com`;
     const hadAdminBefore=(await query.find0({
       sql:`SELECT 1 FROM rep_users_rights WHERE user_id=$1 AND right_id=$2`,
       params:[IDS[1],ADMIN_RIGHT_ID]
@@ -1510,8 +1563,10 @@ test.describe('Безопасность, сессии, приватность и
           const newPwd=generateValidPassword();
 
           const updRes=await callPageApi(page1,'auth.updPwd',[USERS[1].password,newPwd]);
+          if (updRes?.r===1) {
+            USERS[1].password=newPwd;
+          }
           expect(updRes?.r).toBe(1);
-          USERS[1].password=newPwd;
 
           const afterUser=await getUserByLogin(USERS[1].login);
           expect(String(afterUser!.hash)).not.toBe(hashBefore);
@@ -1529,7 +1584,6 @@ test.describe('Безопасность, сессии, приватность и
           await loadGen(page1b);
           await logIn(page1b,USERS[1]);
 
-          const newEmail=`sec1_upd_${TIMESTAMP}@example.com`;
           const reqChange=await callPageApi(page1,'auth.saveUserAttr',[
             'email',
             {email:newEmail,pwd:USERS[1].password}
@@ -1562,8 +1616,10 @@ test.describe('Безопасность, сессии, приватность и
           // Две попытки из одной сессии. Только одна может погасить код.
           const confirm=()=>callPageApi(page1,'auth.userChangeEmail',[{funcName:'confirm',code:changeCode}]);
           const results=await Promise.all([confirm(),confirm()]);
+          if (results.some(r=>r?.data?.err===0)) {
+            USERS[1].email=newEmail;
+          }
           expect(results.map(r=>r?.data?.err).sort()).toEqual([0,1]);
-          USERS[1].email=newEmail;
 
           const updatedUser=await getUserByLogin(USERS[1].login);
           expect(updatedUser?.email).toBe(newEmail.toLowerCase());
@@ -1608,8 +1664,8 @@ test.describe('Безопасность, сессии, приватность и
         params:[IDS[2],ADMIN_RIGHT_ID]
       }).catch(()=>{});
       await query.find0({
-        sql:`DELETE FROM rep_users_email WHERE lower(email)=lower($1)`,
-        params:[origEmail1]
+        sql:`DELETE FROM rep_users_email WHERE lower(email) IN (lower($1),lower($2))`,
+        params:[origEmail1,newEmail]
       }).catch(()=>{});
     }
   });
@@ -1739,11 +1795,15 @@ test.describe('Безопасность, сессии, приватность и
           sql:'SELECT endpoint FROM rep_users_pwa_subscriptions WHERE user_id=$1',params:[uid]
         })).toEqual([]);
       } finally {
-        await extra.close();
+        await extra.close().catch(()=>{});
+        await query.find0({
+          sql:'UPDATE rep_users SET status=4 WHERE user_id=$1',
+          params:[uid]
+        }).catch(()=>{});
         if (grant.length) {
           await query.find0({
             sql:'DELETE FROM rep_users_rights WHERE user_id=$1 AND right_id=$2',params:[IDS[1],ADMIN_RIGHT_ID]
-          });
+          }).catch(()=>{});
         }
       }
     });
