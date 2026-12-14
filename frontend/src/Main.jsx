@@ -21,6 +21,7 @@ import {tx} from './i18n.js';
 //(сворачивание меню и т.п.), и React каждый раз перемонтировал бы страницу заново
 const Home=({showSidebar})=>(
   <section className="messenger-home">
+    <div className="messenger-home__lips" aria-hidden="true"/>
     <div className="messenger-home__intro">
       <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
       <p>{tx('description')}</p>

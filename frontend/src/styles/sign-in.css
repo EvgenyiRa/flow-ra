@@ -65,15 +65,10 @@
 }
 
 .sign-in-lips {
-  position: absolute;
-  left: 50%;
   top: 36.5%;
   width: min(39cqw, 42rem);
-  aspect-ratio: 1664 / 928;
   transform: translate(-50%, -50%);
-  background: url('/img/raVideoChat.webp') center / contain no-repeat;
   mask-image: radial-gradient(ellipse 39% 45%, black 61%, transparent 100%);
-  filter: contrast(1.22) saturate(1.12);
   mix-blend-mode: screen;
 }
 
@@ -391,14 +386,6 @@
     animation: panel-rise 600ms ease-out;
   }
 
-  .sign-in-lips::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse 22% 9%, white, #8fcdff88 33%, transparent);
-    animation: lip-glow 4.8s ease-in-out infinite alternate;
-  }
-
   .meteor,
   .firefly {
     position: absolute;
@@ -444,11 +431,6 @@
 
 @keyframes panel-rise {
   from { opacity: 0; transform: translateY(12px); }
-}
-
-@keyframes lip-glow {
-  from { opacity: 0.2; transform: scale(0.65); }
-  to { opacity: 0.95; transform: scale(1.2); }
 }
 
 @keyframes meteor-flight {

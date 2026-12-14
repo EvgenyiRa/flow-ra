@@ -79,8 +79,22 @@ $home-aubergine: #301b37;
   container-type: inline-size;
   overflow: clip;
   color: #fff;
-  background: linear-gradient(0deg, rgba($home-aubergine, 0.58), rgba($home-aubergine, 0.26) 38%, transparent 70%),
-              $home-aubergine url('/img/raVideoChat.webp') center 32% / cover no-repeat;
+  background: $home-aubergine;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(0deg, rgba($home-aubergine, 0.58), rgba($home-aubergine, 0.26) 38%, transparent 70%);
+  }
+}
+
+.messenger-home__lips {
+  // Повторяем кадрирование cover center 32%, чтобы свет оставался в центре губ при смене ширины меню.
+  height: max(100%, calc(100cqw * 928 / 1664));
+  top: 32%;
+  transform: translate(-50%, -32%);
 }
 
 .messenger-home__intro {
@@ -118,33 +132,57 @@ $home-aubergine: #301b37;
   }
 }
 
-@supports (mask: radial-gradient(black, transparent) no-repeat) {
+$lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
+
+.sign-in-lips,
+.messenger-home__lips {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+  aspect-ratio: 1664 / 928;
+  background: url('/img/raVideoChat.webp') center / contain no-repeat;
+  filter: contrast(1.22) saturate(1.12);
+
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .sign-in-lips::after,
-    .messenger-home::after {
+    &::before {
       content: "";
       position: absolute;
-      pointer-events: none;
-      top: 50%;
-      left: 50%;
-      height: 58%;
-      aspect-ratio: 2;
-      transform: translate(-50%, -50%);
-      background: linear-gradient(105deg, #90eeff 15%, #d2a7ff 50%, #ffcf91 85%);
-      mix-blend-mode: overlay;
-      mask: radial-gradient(ellipse closest-side, #000 15%, transparent) no-repeat;
-      mask-size: 66% 100%;
-      opacity: 0;
-      animation: lip-iridescence 4.8s ease-in-out infinite alternate;
+      inset: 0;
+      background: radial-gradient(ellipse 22% 9%, white, #8fcdff88 33%, transparent);
+      animation: lip-glow 4.8s ease-in-out infinite alternate;
     }
 
-    .messenger-home::after {
-      // Высота WebP при cover. При кадрировании от 32% центр губ находится ещё на 18% высоты картинки ниже этой точки.
-      --art-height: max(100%, calc(100cqw * 928 / 1664));
-      top: calc(32% + var(--art-height) * 0.18);
-      height: calc(var(--art-height) * 0.58);
+    @supports (mask: radial-gradient(black, transparent) no-repeat) {
+      &::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        height: 58%;
+        aspect-ratio: 2;
+        transform: translate(-50%, -50%);
+        background: linear-gradient(105deg, #90eeff 15%, #d2a7ff 50%, #ffcf91 85%);
+        mix-blend-mode: overlay;
+        mask: $lip-shimmer-mask no-repeat;
+        mask-size: 66% 100%;
+        opacity: 0;
+        animation: lip-iridescence 4.8s ease-in-out infinite alternate;
+      }
     }
   }
+}
+
+.messenger-home__lips::after {
+  // Вторая маска занимает всю ширину, поэтому при движении блика её края остаются на месте.
+  mask-image: $lip-shimmer-mask, linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask-size: 66% 100%, 100% 100%;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+@keyframes lip-glow {
+  from { opacity: 0.2; transform: scale(0.65); }
+  to { opacity: 0.95; transform: scale(1.2); }
 }
 
 @keyframes lip-iridescence {
