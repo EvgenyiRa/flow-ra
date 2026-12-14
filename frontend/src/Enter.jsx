@@ -13,6 +13,7 @@ import Auth2faModal from './components/Auth2faModal';
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
 import Button from 'react-bootstrap/Button';
+import {FiArrowRight,FiBell,FiChevronDown,FiEye,FiEyeOff,FiLock,FiSend,FiUser} from 'react-icons/fi';
 
 import {setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
 import {userCard,getModalActivationConfirm} from './forms/admin/Users';
@@ -100,7 +101,7 @@ function Enter({setIsAuth}) {
   //ссылка «Регистрация»: скрыта до ответа сервера (без мелькания при REGISTRATION_OFF=1);
   //настройки не получены (например, старый backend_l1) - показываем, отказ всё равно проверяет сервер
   const [regOn,setRegOn]=useState(null);
-  const [artLoaded,setArtLoaded]=useState(false);
+  const [showPassword,setShowPassword]=useState(false);
 
   useEffect(()=>{
     let active=true;
@@ -120,9 +121,26 @@ function Enter({setIsAuth}) {
   var setSubscription = usePwaInstallButton((state) => state.setSubscription);
   var isLoading = usePwaInstallButton((state) => state.isLoading);
   var setIsLoading = usePwaInstallButton((state) => state.setIsLoading);
-  //ошибка сети или изменение isLoading не должны перезапускать запрос разрешения и подписку бесконечно
-  const refPushPermissionRequest=useRef(false),
-        refPushSubscriptionAttempt=useRef(false);
+  const pushSupported=usePwaInstallButton((state)=>state.isPushSupported);
+  const refPushSubscriptionAttempt=useRef(false);
+
+  useEffect(()=>{
+    // До выбора пользователя подписки нет. Не задерживаем вход ожиданием serviceWorker.ready.
+    if (permission==='default') {
+      setIsLoading(false);
+    }
+  },[permission,setIsLoading]);
+
+  const requestNotifications=async()=>{
+    setIsLoading(true);
+    try {
+      setPermission(await Notification.requestPermission());
+    } catch (err) {
+      console.log('Ошибка запроса разрешения на уведомления');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   useEffect(() => {
     const setSubscriptionThis=async()=>{
@@ -174,35 +192,11 @@ function Enter({setIsAuth}) {
         setIsLoading(false);
       }
     }
-    const requestPermissionAndSubscribe = async (permission) => {
-      // Запрашиваем разрешение, только если пользователь еще не отвечал на вопрос о согласии
-      if ((permission==='default') && (!refPushPermissionRequest.current)) {
-        refPushPermissionRequest.current=true;
-        setIsLoading(true);
-        refAlertPlus.current.handleShow(
-          tx('enter.pushPermission'),
-          async ()=>{
-            try {
-              const perm = await Notification.requestPermission();
-              setPermission(perm);
-              setIsLoading(false);
-              if ((perm==='granted') && (!refPushSubscriptionAttempt.current)) {
-                refPushSubscriptionAttempt.current=true;
-                setSubscriptionThis();
-              }
-            } catch (err) {
-              console.log('Ошибка создания подписки');
-              setIsLoading(false);
-            }
-          }
-        )
-      }
-      else if ((permission==='granted') && (!isLoading) && (subscription===null) && (!refPushSubscriptionAttempt.current)) {
-        refPushSubscriptionAttempt.current=true;
-        setSubscriptionThis();
-      }
-    };
-    requestPermissionAndSubscribe(permission,subscription,isLoading);
+    // Одна попытка подписки после разрешения, в том числе выданного при прошлом посещении.
+    if ((permission==='granted') && (!isLoading) && (subscription===null) && (!refPushSubscriptionAttempt.current)) {
+      refPushSubscriptionAttempt.current=true;
+      setSubscriptionThis();
+    }
   }, [permission,subscription,isLoading]);
 
   //результат входа по паролю: пароль верен - сервер отправил код на email, открываем окно ввода кода
@@ -505,13 +499,17 @@ function Enter({setIsAuth}) {
         onResend={handleTwoFaResend}
         onCancel={closeTwoFa}
       />
+      <div className="sign-in-sky" aria-hidden="true">
+        <i className="meteor"/><i className="meteor"/>
+        <i className="firefly"/><i className="firefly"/><i className="firefly"/>
+        <div className="sign-in-horizon">
+          <div className="sign-in-lips"/>
+        </div>
+      </div>
       <div className="sign-in-layout">
         <div className="sign-in-identity">
-          <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
+          <h1>Flow<span>-ra</span></h1>
           <p>{tx('description')}</p>
-          <div className="sign-in-art" aria-hidden="true" data-loaded={artLoaded}>
-            <img src="/img/raVideoChat.webp" alt="" onLoad={()=>setArtLoaded(true)} />
-          </div>
         </div>
         <div className="sign-in-panel">
           <form id="login" method="post" className="sign-in-card" onSubmit={(event)=>{
@@ -519,14 +517,27 @@ function Enter({setIsAuth}) {
             butEnterClick();
           }}>
             <h2>{tx('enter.authTitle')}</h2>
-            <label htmlFor="user">{tx('enter.loginPlaceholder')}</label>
-            <input id="user" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} title={tx('enter.loginTitle')} />
-            <label htmlFor="password">{tx('common.password')}</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" />
+            <div className="sign-in-field">
+              <FiUser aria-hidden="true"/>
+              <input id="user" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder=" " title={tx('enter.loginTitle')} />
+              <label htmlFor="user">{tx('enter.loginPlaceholder')}</label>
+            </div>
+            <div className="sign-in-field">
+              <FiLock aria-hidden="true"/>
+              <input id="password" name="password" type={(showPassword)?'text':'password'} autoComplete="current-password" placeholder=" " />
+              <label htmlFor="password">{tx('common.password')}</label>
+              <button type="button" onClick={()=>setShowPassword(!showPassword)}
+                aria-label={tx((showPassword)?'enter.hidePassword':'enter.showPassword')}>
+                {(showPassword)?<FiEyeOff aria-hidden="true"/>:<FiEye aria-hidden="true"/>}
+              </button>
+            </div>
             <div className="divUsrPwd" aria-live="polite">
               <label>{txs(resultAuth)}</label>
             </div>
-            <input type="submit" className="but_enter" value={tx('enter.signIn')} />
+            <div className="sign-in-submit">
+              <input type="submit" className="but_enter" value={tx('enter.signIn')} />
+              <FiArrowRight aria-hidden="true"/>
+            </div>
             <div className="sign-in-links">
               <a href="#login" title={tx('enter.toRestore')} onClick={(event)=>{
                 event.preventDefault();
@@ -543,7 +554,6 @@ function Enter({setIsAuth}) {
               {tx('enter.personalUseNotice')}
               <small>
                 <a href="https://www.consultant.ru/document/cons_doc_LAW_61798/9ab7abe2b9fe407f507610f7e6e14a951d575585/" target="_blank" rel="noopener noreferrer">{tx('enter.personalUseLaw')}</a>
-                {' · '}
                 <a href="https://www.consultant.ru/document/cons_doc_LAW_166887/01145a52348f9b8a2e4a8492d2d6aa5e20be5c01/" target="_blank" rel="noopener noreferrer">{tx('enter.personalUseDecree')}</a>
               </small>
               <p>{tx('enter.selfHost', {
@@ -552,17 +562,30 @@ function Enter({setIsAuth}) {
               })}</p>
             </div>
           )}
-          {(enterContacts.length>0) && <div className="enterContacts">
-            <span>{tx('enter.contactPrompt')}</span>
-            <span className="enterContactsLinks">
-              {enterContacts.map(({label,href},index)=>(
-                <Fragment key={label}>
-                  {(index>0) && <span aria-hidden="true">/</span>}
-                  <a href={href} target={(href.startsWith('mailto:'))?undefined:'_blank'} rel="noopener noreferrer">{label}</a>
-                </Fragment>
-              ))}
-            </span>
-          </div>}
+        </div>
+      </div>
+      <div className="sign-in-bottom">
+        {(enterContacts.length>0) && <div className="enterContacts">
+          <FiSend aria-hidden="true"/>
+          <span>{tx('enter.contactPrompt')}</span>
+          <span className="enterContactsLinks">
+            {enterContacts.map(({label,href},index)=>(
+              <Fragment key={label}>
+                {(index>0) && <span aria-hidden="true">/</span>}
+                <a href={href} target={(href.startsWith('mailto:'))?undefined:'_blank'} rel="noopener noreferrer">{label}</a>
+              </Fragment>
+            ))}
+          </span>
+        </div>}
+        <a className="sign-in-down" href="#documentation" aria-label={tx('enter.docs')}>
+          <FiChevronDown aria-hidden="true"/>
+        </a>
+        <div className="sign-in-actions">
+          {((permission==='default') && (pushSupported)) && (
+            <button type="button" onClick={requestNotifications} disabled={isLoading} title={tx('enter.pushPermission')}>
+              <FiBell aria-hidden="true"/>{tx('aside.getNotifications')}
+            </button>
+          )}
           <PWAInstallButton/>
         </div>
       </div>

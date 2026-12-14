@@ -120,7 +120,7 @@ $home-aubergine: #301b37;
 
 @supports (mask: radial-gradient(black, transparent) no-repeat) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .sign-in-art[data-loaded="true"]::after,
+    .sign-in-lips::after,
     .messenger-home::after {
       content: "";
       position: absolute;

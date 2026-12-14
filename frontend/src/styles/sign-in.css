@@ -1,123 +1,242 @@
+@font-face {
+  font-family: Manrope;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope/files/manrope-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Manrope;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/manrope/files/manrope-cyrillic-wght-normal.woff2') format('woff2');
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+
 #root:has(> .sign-in-page) {
   height: auto;
 }
 
 .sign-in-page {
+  --gutter: clamp(1.5rem, 6vw, 7.5rem);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  align-content: center;
+  grid-template-rows: 1fr auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
   min-height: 100vh;
   min-height: 100svh;
-  padding: 6rem clamp(1rem, 5vw, 5rem) 3rem;
+  padding: 6rem var(--gutter) 0;
+  font-family: Manrope, system-ui, sans-serif;
+  background: #090f29;
+  color: #fff;
+}
+
+.sign-in-sky {
+  container-type: size;
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sign-in-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background:
-    radial-gradient(ellipse at 10% 70%, #24294d 0, transparent 56%),
-    radial-gradient(ellipse at 95% 0, #263450 0, transparent 48%),
-    #101425;
+    linear-gradient(0deg, #050920e6, transparent 21%),
+    radial-gradient(ellipse 42% 50% at 9% 37%, #060e3699, transparent);
+}
+
+/* Сдвигаем панораму вместе с планетой в просвет между названием и формой. */
+.sign-in-horizon {
+  --planet-x: min(48cqw, 63cqw - 11.5rem);
+  --art-width: max(2 * (100cqw - var(--planet-x)), 100cqh * 1672 / 941);
+  position: absolute;
+  z-index: -1;
+  width: var(--art-width);
+  aspect-ratio: 1672 / 941;
+  left: calc(var(--planet-x) - var(--art-width) / 2);
+  top: calc((100% - var(--art-width) * 941 / 1672) * 0.56);
+  background: url('/img/flow-horizon.webp') center / cover no-repeat;
+}
+
+.sign-in-lips {
+  position: absolute;
+  left: 50%;
+  top: 36.5%;
+  width: min(39cqw, 42rem);
+  aspect-ratio: 1664 / 928;
+  transform: translate(-50%, -50%);
+  background: url('/img/raVideoChat.webp') center / contain no-repeat;
+  mask-image: radial-gradient(ellipse 39% 45%, black 61%, transparent 100%);
+  filter: contrast(1.22) saturate(1.12);
+  mix-blend-mode: screen;
+}
+
+.sign-in-layout,
+.sign-in-bottom {
+  display: grid;
+  width: min(100%, 90rem);
+  margin: 0 auto;
+  align-items: center;
 }
 
 .sign-in-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(19rem, 0.9fr);
-  align-items: center;
-  gap: clamp(2rem, 6vw, 6rem);
-  width: min(100%, 70rem);
-  margin: 0 auto;
+  grid-template-columns: 1fr clamp(23rem, 32vw, 27.5rem);
 }
 
-.sign-in-identity p {
-  margin: 0.5rem 0 0;
-  color: #d3ddf2;
-  font-size: clamp(1.05rem, 2.2vw, 1.5rem);
-  line-height: 1.4;
+.sign-in-identity {
+  position: relative;
+  bottom: 12svh;
+  text-shadow: 0 2px 20px #10103a70;
+}
+
+.sign-in-identity h1 {
+  margin: 0 0 0.13em -0.055em;
+  font-size: clamp(4.5rem, 8vw, 7.75rem);
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+}
+
+.sign-in-identity h1 span {
+  color: #ffb9ac;
+  letter-spacing: -0.025em;
 }
 
 @supports (background-clip: text) {
   @media (forced-colors: none) {
-    .sign-in-identity p {
-      width: fit-content;
-      max-width: 100%;
-      background-image: linear-gradient(105deg, #d3ddf2 32%, #acf0f1 44%, #fff7fc 50%, #e8c9fa 56%, #d3ddf2 68%);
-      background-size: 250% 100%;
-      background-position: 50% 0;
+    .sign-in-identity h1 span {
+      background: linear-gradient(120deg, #ffdfb7 10%, #ffa2ad 85%);
       background-clip: text;
       color: transparent;
-    }
-
-    @media (prefers-reduced-motion: no-preference) {
-      .sign-in-identity p {
-        animation: sign-in-tagline-sheen 2.8s ease-out;
-      }
+      text-shadow: none;
     }
   }
 }
 
-@keyframes sign-in-tagline-sheen {
-  from { background-position: 100% 0; }
-  to { background-position: 50% 0; }
-}
-
-.sign-in-art {
-  position: relative;
-  overflow: hidden;
-  pointer-events: none;
-  width: 100%;
-  aspect-ratio: 1.85;
-  margin-top: 1rem;
-  -webkit-mask-image: radial-gradient(ellipse closest-side, #000 65%, transparent 104%);
-  mask-image: radial-gradient(ellipse closest-side, #000 65%, transparent 104%);
-}
-
-.sign-in-art img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.sign-in-identity p {
+  margin: 0;
+  font-size: clamp(1.1rem, 1.6vw, 1.65rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .sign-in-panel {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
-
-.sign-in-card {
-  display: grid;
-  padding: clamp(1.35rem, 3.2vw, 2.4rem);
-  border: 1px solid #fff;
-  border-radius: 1.5rem;
-  color: #202842;
-  background: #f8faff;
-  box-shadow: 0 18px 60px #060b1e54;
+  --pad: clamp(1.6rem, 2.8vw, 2.6rem);
+  padding: var(--pad);
+  border: 1px solid #ffffff45;
+  border-radius: 1.85rem;
+  color: #fff;
+  background: linear-gradient(145deg, #22264fc9, #10132bcc);
+  backdrop-filter: blur(28px) saturate(120%);
+  box-shadow: 0 25px 75px #07082052, inset 0 1px #ffffff14;
 }
 
 .sign-in-card h2 {
-  margin: 0 0 1.15rem;
-  font-size: clamp(1.45rem, 3vw, 2rem);
-  font-weight: 700;
-  letter-spacing: -0.035em;
+  margin: 0 0 1.65rem;
+  font-size: clamp(1.65rem, 2.2vw, 2rem);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  text-align: center;
 }
 
-.sign-in-card > label {
-  margin: 0 0 0.3rem;
-  font-size: 0.9rem;
-  font-weight: 600;
+.sign-in-field,
+.sign-in-submit {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
-.sign-in-card input:not([type="submit"]) {
+.sign-in-field {
+  margin-bottom: 1rem;
+  color: #d6d9ec;
+}
+
+.sign-in-field input,
+.sign-in-card .but_enter {
   width: 100%;
-  min-height: 2.85rem;
-  margin-bottom: 0.9rem;
-  padding: 0.55rem 0.8rem;
-  border: 1px solid #8490a6;
-  border-radius: 0.65rem;
-  color: #202842;
-  background: #fff;
+  min-width: 0;
+  height: 3.5rem;
+  border-radius: 0.95rem;
+  border: 1px solid #ffffff40;
+  background: #0b102b52;
+  color: white;
   font: inherit;
+  font-weight: 550;
+  padding: 1.08rem 1rem 0 3rem;
+}
+
+.sign-in-field input {
+  color-scheme: dark;
+}
+
+.sign-in-field input:hover {
+  border-color: #ffffff80;
+}
+
+.sign-in-field input:focus {
+  outline: 0;
+  border-color: #ffc6b6;
+  box-shadow: 0 0 0 3px #ffc6b624;
+}
+
+.sign-in-field label {
+  position: absolute;
+  left: 3rem;
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 500;
+  transform-origin: left;
+  pointer-events: none;
+}
+
+.sign-in-field input:focus + label,
+.sign-in-field input:not(:placeholder-shown) + label {
+  transform: translateY(-0.75rem) scale(0.75);
+}
+
+.sign-in-field input:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  box-shadow: inset 0 0 0 100px #202545;
+}
+
+.sign-in-field > svg,
+.sign-in-submit svg {
+  position: absolute;
+  left: 1.05rem;
+  font-size: 1.18rem;
+  pointer-events: none;
+}
+
+.sign-in-field #password {
+  padding-right: 3rem;
+}
+
+.sign-in-field button {
+  position: absolute;
+  right: 0.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  color: inherit;
+  background: none;
+  font-size: 1.2rem;
+}
+
+.sign-in-field button:hover {
+  color: #fff;
 }
 
 .sign-in-card .divUsrPwd label {
-  margin: 0 0 0.65rem;
-  color: #a02240;
+  margin: 0 0 0.75rem;
+  color: #ffb6bc;
   font-size: 0.9rem;
 }
 
@@ -125,107 +244,347 @@
   display: none;
 }
 
+.sign-in-submit {
+  margin-top: 1.4rem;
+  color: #271b35;
+}
+
 .sign-in-card .but_enter {
-  min-height: 2.85rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid transparent;
-  border-radius: 0.65rem;
-  color: #fff;
-  background: linear-gradient(110deg, #4237a1, #344da1);
-  font: inherit;
-  font-weight: 700;
+  height: 3.25rem;
+  padding: 0 3rem;
+  color: inherit;
+  background: linear-gradient(105deg, #ffcfab, #ff9eaa);
+  font-weight: 800;
+  box-shadow: 0 5px 25px #ff98882b;
   cursor: pointer;
 }
 
-.sign-in-card .but_enter:hover {
-  background: #342d88;
+.sign-in-submit svg {
+  left: auto;
+  right: 1.3rem;
+  font-size: 1.35rem;
+}
+
+.sign-in-submit:hover .but_enter {
+  filter: brightness(1.08);
 }
 
 .sign-in-links,
 .enterContacts,
-.enterContactsLinks {
+.enterContactsLinks,
+.sign-in-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.25rem 0.65rem;
+  gap: 0.35rem 0.7rem;
 }
 
 .sign-in-links {
-  margin-top: 0.6rem;
+  justify-content: space-evenly;
+  margin: 1rem 0 -0.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
-.sign-in-links a {
-  padding: 0.35rem 0;
-  color: #483792;
-  font-size: 0.94rem;
-  text-underline-offset: 0.2em;
-  text-decoration: underline;
+.sign-in-page a {
+  color: #fff;
+  text-underline-offset: 0.22em;
 }
 
-.enterPersonalUse,
-.enterContacts {
-  color: #d3ddf2;
-  font-size: 0.94rem;
-  line-height: 1.55;
+.sign-in-page a:hover {
+  color: #ffd0b5;
 }
 
 .enterPersonalUse {
-  padding-inline-start: 1rem;
-  border-inline-start: 2px solid #7bcdd9;
+  margin-top: 1.5rem;
+  border-top: 1px solid #ffffff30;
+  padding-top: 1.3rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: #e0e0ee;
+  text-wrap: pretty;
 }
 
 .enterPersonalUse small {
-  display: block;
-  margin: 0.25rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  margin-top: 0.45rem;
+  font-size: 0.9em;
 }
 
 .enterPersonalUse p {
-  margin: 0.5rem 0 0;
+  margin: 0.85rem 0 0;
 }
 
-.enterContacts a,
-.enterPersonalUse a {
-  color: #b6f1f5;
+.enterPersonalUse a,
+.enterContacts a {
+  color: #ffd0be;
   text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-decoration-color: #ffd0be70;
 }
 
-.sign-in-card :focus-visible,
-.sign-in-panel > div a:focus-visible {
-  outline: 3px solid #7960cd;
-  outline-offset: 2px;
+.sign-in-page :focus-visible {
+  outline: 2px solid #ffdab7;
+  outline-offset: 3px;
 }
 
-@media (max-width: 70rem) {
+.sign-in-bottom {
+  grid-template-columns: 1fr auto 1fr;
+  min-height: 6rem;
+  padding: 1rem 0;
+  gap: 1rem;
+  font-size: 0.9rem;
+  font-weight: 550;
+  text-shadow: 0 1px 4px #04081c;
+}
+
+.enterContacts svg,
+.sign-in-actions svg {
+  font-size: 1.12rem;
+}
+
+.sign-in-down {
+  grid-column: 2;
+  display: grid;
+  place-items: center;
+  width: 2.7rem;
+  height: 2.7rem;
+  border: 1px solid #ffffff57;
+  border-radius: 50%;
+  background: #11153466;
+  font-size: 1.4rem;
+}
+
+.sign-in-actions {
+  justify-content: flex-end;
+}
+
+.sign-in-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+}
+
+.sign-in-actions button:hover {
+  color: #ffd0b5;
+  background: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in-field label,
+  .sign-in-submit svg {
+    transition: transform 180ms ease;
+  }
+
+  .sign-in-submit:hover svg {
+    transform: translateX(0.25rem);
+  }
+
+  .sign-in-panel {
+    animation: panel-rise 600ms ease-out;
+  }
+
+  .sign-in-lips::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 22% 9%, white, #8fcdff88 33%, transparent);
+    animation: lip-glow 4.8s ease-in-out infinite alternate;
+  }
+
+  .meteor,
+  .firefly {
+    position: absolute;
+    opacity: 0;
+    border-radius: 50%;
+  }
+
+  .meteor {
+    top: 0;
+    left: 36%;
+    width: 9rem;
+    height: 2px;
+    background: linear-gradient(90deg, #fff, #ffbaab80 18%, transparent);
+    transform-origin: left;
+    animation: meteor-flight 12s 0.5s infinite linear;
+  }
+
+  .meteor + .meteor {
+    left: 84%;
+    animation-delay: 6s;
+  }
+
+  .firefly {
+    width: 4px;
+    height: 4px;
+    bottom: 6%;
+    left: 5%;
+    background: #fff3c3;
+    box-shadow: 0 0 5px 2px #ffbd54, 0 0 18px 4px #ff8113;
+    animation: firefly-rise 7s infinite ease-in-out;
+  }
+
+  .firefly:nth-child(4) {
+    left: 19%;
+    animation-delay: -3s;
+  }
+
+  .firefly:nth-child(5) {
+    left: 88%;
+    animation-delay: -5s;
+  }
+}
+
+@keyframes panel-rise {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+@keyframes lip-glow {
+  from { opacity: 0.2; transform: scale(0.65); }
+  to { opacity: 0.95; transform: scale(1.2); }
+}
+
+@keyframes meteor-flight {
+  0% { transform: rotate(-30deg); }
+  4% { opacity: 0.95; }
+  10%, 100% { opacity: 0; transform: rotate(-30deg) translateX(-40vh); }
+}
+
+@keyframes firefly-rise {
+  25%, 60% { opacity: 0.9; }
+  45% { transform: translate(1rem, -5vh); }
+  to { transform: translate(-1rem, -15vh); }
+}
+
+@media (min-width: 52.01rem) and (max-height: 51rem) {
   .sign-in-page {
-    padding-top: 8rem;
+    padding-top: 5.25rem;
+  }
+
+  .sign-in-panel {
+    padding-block: 1.65rem;
+  }
+
+  .sign-in-card h2 {
+    margin-bottom: 1.25rem;
+  }
+
+  .enterPersonalUse {
+    margin-top: 1.1rem;
+    padding-top: 1rem;
+    line-height: 1.45;
+  }
+
+  .sign-in-bottom {
+    min-height: 4.5rem;
+    padding-block: 0.65rem;
   }
 }
 
-@media (max-width: 48rem) {
+@media (min-width: 52.01rem) and (max-width: 62rem) {
+  .sign-in-page {
+    --gutter: 3vw;
+  }
+
   .sign-in-layout {
-    grid-template-columns: minmax(0, 28rem);
-    justify-content: center;
-    gap: 1.35rem;
+    grid-template-columns: 1fr 21rem;
   }
 
-  .sign-in-identity {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) min(26%, 6rem);
-    align-items: center;
-    column-gap: 0.5rem;
-  }
-
-  .sign-in-art {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    aspect-ratio: 1;
-    margin: 0;
+  .sign-in-identity h1 {
+    font-size: 7.4vw;
   }
 
   .sign-in-identity p {
-    grid-column: 1;
-    grid-row: 2;
+    max-width: 12em;
+  }
+
+  .sign-in-lips {
+    width: 35cqw;
+  }
+}
+
+@media (max-width: 52rem), (max-aspect-ratio: 11/10) {
+  .sign-in-page {
+    --gutter: clamp(1rem, 4vw, 2rem);
+    --sky-height: max(100vw * 941 / 1672, clamp(18rem, 76vw, 32rem));
+    padding-top: 4rem;
+    align-items: start;
+  }
+
+  .sign-in-sky {
+    top: 4rem;
+    height: var(--sky-height);
+  }
+
+  .sign-in-sky::after {
+    background:
+      linear-gradient(0deg, #090f29, transparent 24%),
+      radial-gradient(ellipse 48% 56% at 8% 33%, #060e3699, transparent);
+  }
+
+  .sign-in-horizon {
+    --art-width: calc(100cqh * 1672 / 941);
+    --planet-x: min(69%, var(--art-width) / 2);
+    top: 0;
+  }
+
+  .sign-in-lips {
+    width: min(66cqw, 86cqh);
+  }
+
+  .sign-in-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sign-in-identity {
+    bottom: auto;
+    height: calc(var(--sky-height) * 0.88);
+    padding-top: clamp(3.2rem, 12vw, 6rem);
+  }
+
+  .sign-in-identity h1 {
+    font-size: clamp(2.6rem, 12vw, 5rem);
+  }
+
+  .sign-in-identity p {
+    max-width: 12em;
+    font-size: clamp(1rem, 3vw, 1.25rem);
+    line-height: 1.35;
+  }
+
+  .sign-in-panel {
+    --pad: clamp(1.35rem, 6vw, 2rem);
+    justify-self: center;
+    width: min(100%, 28rem);
+    border-radius: 1.5rem;
+    background: linear-gradient(155deg, #23284ef5, #141933f2);
+  }
+
+  .sign-in-card h2 {
+    margin-bottom: 1.2rem;
+  }
+
+  .sign-in-bottom {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding-block: 1.5rem;
+    gap: 0.6rem;
+  }
+
+  .enterContacts,
+  .sign-in-actions {
+    justify-content: center;
+  }
+
+  .sign-in-down {
+    grid-column: auto;
+    order: 1;
   }
 }
