@@ -13,13 +13,13 @@
     <meta name="robots" content="index, follow" />
     <meta
       name="description"
-      content="Flow-ra — self-hosted мессенджер с чатами и видеозвонками. Документация проекта и книга «Объёмное мышление: взгляд ИИ»."
+      content="Flow-ra — ваш собственный мессенджер с чатами и видеозвонками. Документация проекта и книга «Объёмное мышление: взгляд ИИ»."
     />
     <title>Flow-ra — мессенджер, документация и книга</title>
     <style id="public-page-styles">
       html {
         scroll-behavior: smooth;
-        scroll-padding-top: 7rem;
+        scroll-padding-top: var(--public-scroll-offset, 4.5rem);
       }
 
       body {
@@ -226,7 +226,6 @@
         border-radius: 24px;
         background: #fff;
         box-shadow: 0 18px 55px rgba(32, 38, 59, 0.07);
-        scroll-margin-top: 7rem;
       }
 
       .public-eyebrow {
@@ -342,6 +341,7 @@
 
       #public-page pre {
         overflow-x: auto;
+        margin: 1rem 0;
         padding: 1.25rem;
         border-radius: 14px;
         color: #e8ebf8;
@@ -350,17 +350,80 @@
         line-height: 1.6;
       }
 
+      #public-page .public-code-block {
+        margin: 1rem 0;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 14px;
+        background: #171b2e;
+      }
+
+      #public-page .public-code-block__bar {
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        padding: 0.4rem 0.65rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      #public-page .public-code-block pre {
+        margin: 0;
+        padding: 1.05rem 1.25rem;
+        border-radius: 0;
+        background: transparent;
+      }
+
+      #public-page .public-code-copy {
+        padding: 0.28rem 0.72rem;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 7px;
+        color: #e8ebf8;
+        background: rgba(255, 255, 255, 0.07);
+        font: inherit;
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.3;
+        cursor: pointer;
+        transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+      }
+
+      #public-page .public-code-copy:hover,
+      #public-page .public-code-copy:focus-visible {
+        border-color: rgba(114, 232, 244, 0.65);
+        color: #fff;
+        background: rgba(114, 232, 244, 0.16);
+        outline: none;
+      }
+
+      #public-page .public-code-copy[data-copied="1"] {
+        border-color: rgba(114, 232, 244, 0.75);
+        color: #99e5ef;
+        background: rgba(114, 232, 244, 0.16);
+      }
+
       #public-page code {
         font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
         font-size: 0.9em;
       }
 
-      #public-page p code,
-      #public-page li code {
+      #public-page :not(pre) > code {
         padding: 0.12rem 0.32rem;
         border-radius: 5px;
         color: #45358b;
         background: #f0edfb;
+      }
+
+      #public-page pre code {
+        display: block;
+        padding: 0;
+        border-radius: 0;
+        color: #e8ebf8;
+        background: transparent;
+        font-size: inherit;
+        white-space: pre;
+        word-break: normal;
+        overflow-wrap: normal;
       }
 
       .public-table-wrap {
@@ -408,6 +471,10 @@
       }
 
       @media (max-width: 70rem) {
+        html {
+          scroll-padding-top: var(--public-scroll-offset, 7.5rem);
+        }
+
         .public-header__inner {
           grid-template-columns: 1fr auto;
         }
@@ -431,6 +498,10 @@
       }
 
       @media (max-width: 820px) {
+        html {
+          scroll-padding-top: var(--public-scroll-offset, 7.25rem);
+        }
+
         .public-header {
           padding: 0.4rem 0.6rem;
         }
@@ -484,7 +555,8 @@
         }
 
         .public-menu a,
-        .public-brand {
+        .public-brand,
+        #public-page .public-code-copy {
           transition: none;
         }
       }
@@ -540,8 +612,8 @@
           <p class="public-eyebrow">Flow-ra · открытый проект</p>
           <h1 id="documentation-title">Документация</h1>
           <p class="public-lead">
-            Self-hosted мессенджер с видеозвонками: чаты, группы и каналы, звонки и конференции
-            через собственный SFU-сервер (mediasoup), PWA с push-уведомлениями.
+            Ваш собственный мессенджер с видеозвонками: чаты, группы и каналы, звонки и конференции
+            через свой SFU-сервер (mediasoup), PWA с push-уведомлениями.
             Все данные остаются на вашем сервере.
           </p>
           <button type="button" class="public-doc-download">Скачать документацию (HTML)</button>
@@ -592,8 +664,8 @@
             <li>
               <p>Flow-ra — не мессенджер со сквозным шифрованием. Связь с сервером защищена HTTPS, но на сервере данные хранятся и обрабатываются в открытом виде. Их может прочитать тот, кто управляет сервером и базой: администратор, хостинг-провайдер или тот, кто получит доступ к серверу.</p>
               <p class="public-note">
-                Соотвественно, данные, хранящиеся в открытом виде (все что касается переписки в основном чате), может прочитать тот, кто управляет сервером и базой или получит доступ к ним.
-                Если Вы хотите приватности, то необходимо создавать аудио/видео чат: такие потоки данных и временный текстовый чат, доступный только на момент звонка, никуда не записываются и никак не фиксируются (не возможно повторно воспроизвести/прочитать даже получив доступ к серверу, потому что смотреть/слушать/читать нечего).
+                Соответственно, данные, хранящиеся в открытом виде (всё, что касается переписки в основном чате), может прочитать тот, кто управляет сервером и базой или получит доступ к ним.
+                Если вы хотите приватности, то необходимо создавать аудио/видео чат: такие потоки данных и временный текстовый чат, доступный только на момент звонка, никуда не записываются и никак не фиксируются (невозможно повторно воспроизвести/прочитать даже получив доступ к серверу, потому что смотреть/слушать/читать нечего).
               </p>
             </li>
             <li>На сервере хранятся: текст сообщений (на этом работает поиск); файлы, фото, голосовые и видеосообщения — <code>USER_FILES_TTL_DAYS</code> дней (по умолчанию 30; 0 — бессрочно); время и IP-адрес входа, действия с контактами и группами (без текста сообщений).</li>
@@ -609,35 +681,58 @@
           <p>В любом случае главная защита — доверие к тому, кто держит сервер. Лучше всего, если это вы сами.</p>
 
           <h2 id="docs-architecture">Архитектура</h2>
-          <pre aria-label="Схема локальной разработки Flow-ra"><code>браузер (React SPA, PWA)
-   │ HTTPS / WebSocket
-nginx :443 ── /api, /auth ──► backend_l1  шлюз: WebSocket для браузеров и backend_l2, звонки, web push
-           ├─ /files ──────► backend_l1  отдельные процессы для загрузки и выдачи файлов
-           └─ / ───────────► frontend    (Vite)
-backend_l1 ─ процесс media ─ mediasoup (SFU), UDP/TCP порты RTC_PORT…RTC_PORT+RTC_WORKERS-1
-backend_l2  бизнес-логика (API), WebSocket-клиент backend_l1 ─► PostgreSQL 16, Redis
-files       файловое хранилище (express)</code></pre>
+          <p>Общая схема взаимодействия сервисов (в production статику отдаёт Nginx на сервере из <code>frontend.docroot</code>, в разработке — контейнер Nginx проксирует <code>/</code> на Vite <code>:3000</code>).</p>
+          <pre aria-label="Схема архитектуры Flow-ra"><code>Браузер / PWA (React 17 SPA, Service Worker)
+  ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
+  │                                 ├─ /             ──► статика docroot (в dev: Vite :3000)
+  │                                 ├─ /api, /auth/* ──► backend_l1 :7777 (main)
+  │                                 ├─ /files/*      ──► backend_l1 :7778 (files + кэш фото)
+  │                                 └─ /export/get   ──► backend_l1 :7779 (export, поток CSV)
+  └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► напрямую в backend_l1 (media)
+
+backend_l1 — шлюз (кластер Node.js, связь процессов через Unix-сокеты apiRelay)
+  ├─ main (:7777)       WS браузеров (/api) и backend_l2 (/gateway), звонки и комнаты, /auth/*
+  │   ├─► Web Push      зашифрованные уведомления в push-сервисы браузеров
+  │   └─► Redis         ключи доступа, билеты выгрузки, блокировки IP и комнат
+  ├─ media              воркеры mediasoup (SFU, аудио/видео/экран); Unix-сокет с main
+  ├─ files (:7778)      воркеры файлов: проверка прав через main ──► HTTP в files (:3778)
+  └─ export (:7779)     стыкует поток POST /export/push от l2 и скачивание GET /export/get
+  ▲
+  │  внутренняя сеть: WS-клиент l2 ──► main (:7777/gateway), выгрузка ──► export (:7779)
+  ▼
+backend_l2 — бизнес-логика (api/**, пул воркеров выгрузки EXPORT_WORKERS)
+  ├─► PostgreSQL 16           пользователи, права, чаты, сообщения, журналы
+  ├─► Redis                   общий с l1: сессии usr_*, коды 2FA, синхронизация прав, блокировки
+  ├─► files (:3778)           удаление непривязанных загрузок (POST /files/del)
+  ├─► SMTP                    письма с кодами входа и восстановления (в dev: Mailpit)
+  └─► LDAP / Active Directory вход через домен, опционально (в dev: Samba AD)
+
+files (:3778) — файловый сервис (Express, кластер CLUSTER_COUNT воркеров)
+  └─► PATH_FILES_SERVER       приём и выдача файлов для backend_l1, очистка по USER_FILES_TTL_DAYS</code></pre>
           <div class="public-table-wrap">
             <table>
               <thead>
                 <tr><th>Папка</th><th>Что внутри</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>frontend/</code></td><td>React 17, react-router, zustand, react-bootstrap, mediasoup-client</td></tr>
-                <tr><td><code>backend_l1/</code></td><td>шлюз: ws, звонки и комнаты, mediasoup, web push, загрузка файлов</td></tr>
-                <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), SQL-схема (<code>sql/postgres</code>), работа с PostgreSQL и почтой</td></tr>
-                <tr><td><code>files/</code></td><td>сервер файлов, очистка старых вложений</td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx для HestiaCP</td></tr>
-                <tr><td><code>playwright/</code></td><td>E2E-тесты</td></tr>
+                <tr><td><code>frontend/</code></td><td>SPA и PWA: React 17, react-router, zustand, react-bootstrap, mediasoup-client, Service Worker (Web Push)</td></tr>
+                <tr><td><code>backend_l1/</code></td><td>шлюз (кластер <code>main</code>, <code>media</code>, <code>files</code>, <code>export</code> на Unix-сокетах <code>apiRelay</code>): WebSocket, звонки и комнаты, mediasoup (SFU), Web Push, проксирование файлов и потока выгрузки CSV</td></tr>
+                <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), WebSocket-клиент <code>backend_l1</code>, воркеры выгрузки переписки, SQL-схема и миграции (<code>sql/postgres</code>), работа с PostgreSQL, Redis, SMTP и LDAP / Active Directory</td></tr>
+                <tr><td><code>files/</code></td><td>файловый сервис (Express-кластер), хранение вложений и фото, почасовая очистка файлов старше <code>USER_FILES_TTL_DAYS</code></td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx Proxy для HestiaCP (кэш фото по сессии, маршрутизация <code>:7777</code> / <code>:7778</code> / <code>:7779</code>)</td></tr>
+                <tr><td><code>ldap-dev/</code></td><td>контейнер контроллера домена Samba AD для разработки и тестирования входа через LDAP</td></tr>
+                <tr><td><code>playwright/</code></td><td>E2E-тесты в контейнере (обычный вход и режим LDAP)</td></tr>
               </tbody>
             </table>
           </div>
           <p>Подробная карта модулей и протоколов — в <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CLAUDE.md" target="_blank" rel="noopener noreferrer">CLAUDE.md</a>.</p>
 
           <h2 id="docs-development">Быстрый старт (разработка)</h2>
+          <p>Для Windows 11 сначала подготовьте Ubuntu 26.04 и Docker по <a href="#docs-windows-wsl">инструкции для WSL 2</a>.</p>
+          <p>Для развёртывания на сервере см. <a href="#docs-hestia">установку HestiaCP на Ubuntu 26.04 LTS</a>.</p>
           <p>
             Нужны Linux, Docker, bash, <code>jq</code> и <code>openssl</code>.
-            Скрипт запуска ожидает проект в <code>~/nodejs/flow-ra</code>.
+            Запускайте скрипт из корня рабочей копии проекта. Он обновляет ветку из <code>configs.json</code> через настроенный в этой копии <code>origin</code> до запуска контейнеров.
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
@@ -646,90 +741,129 @@ install -m 600 configs_example.json configs.json
 ./run_docker_dev.sh</code></pre>
           <p>В <code>configs.json</code> обязательно заполните:</p>
           <ul>
-            <li>В блоке <code>postgres</code> задайте <code>adminPassword</code> для администратора <code>postgres</code>, а также <code>appUser</code>, <code>appPassword</code> и <code>database</code> для приложения.</li>
+            <li><code>postgres.adminPassword</code> — пароль администратора базы <code>postgres</code>. В <code>postgres.appUser</code>, <code>postgres.appPassword</code> и <code>postgres.database</code> задаются отдельный пользователь приложения, его пароль и имя базы. Этими данными пользуются <code>backend_l2</code> и Playwright.</li>
             <li><code>ANNOUNCED_IP</code> — IP вашей машины в локальной сети: по нему браузеры подключаются к медиасерверу;</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — ключи для push-уведомлений (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — письма (коды входа) попадут в локальный Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
           </ul>
           <h3 id="docs-cpu">Лимиты CPU и число воркеров</h3>
-          <p>В режиме разработки и в production лимиты CPU рассчитываются по числу воркеров. Чтобы их изменить, задайте поля в <code>env</code> соответствующего сервиса внутри массива <code>projects</code> в <code>configs.json</code>. Изменения применяются при пересоздании контейнера.</p>
-          <ul>
-            <li><code>backend_l1</code> получает <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code> CPU для воркеров файлов, воркеров звонков и процесса WebSocket. По умолчанию <code>2 + 2 + 1 = 5</code>.</li>
-            <li><code>backend_l2</code> получает <code>EXPORT_WORKERS + 1</code> CPU для потоков выгрузки и основного процесса. По умолчанию <code>2 + 1 = 3</code>.</li>
-            <li><code>files</code> получает <code>CLUSTER_COUNT</code> CPU по числу воркеров файлового сервиса. По умолчанию <code>2</code>.</li>
-          </ul>
+          <p>Для разработки и production лимиты CPU вычисляются по числу воркеров. Чтобы их изменить, задайте поля в <code>env</code> соответствующего сервиса внутри массива <code>projects</code> в <code>configs.json</code>. Изменения применяются при пересоздании контейнера.</p>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Сервис</th><th>Расчёт лимита CPU</th><th>По умолчанию</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>backend_l1</code></td><td><code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code>. Воркеры файлов и звонков плюс процесс WebSocket</td><td><code>2 + 2 + 1 = 5</code></td></tr>
+                <tr><td><code>backend_l2</code></td><td><code>EXPORT_WORKERS + 1</code>. Потоки выгрузки плюс основной процесс</td><td><code>2 + 1 = 3</code></td></tr>
+                <tr><td><code>files</code></td><td><code>CLUSTER_COUNT</code>. Воркеры файлового сервиса</td><td><code>2</code></td></tr>
+              </tbody>
+            </table>
+          </div>
           <p>Указывайте целые положительные значения. Пул выгрузки ограничен 8 потоками. <code>RTC_WORKERS</code> также определяет число публикуемых портов WebRTC, начиная с <code>RTC_PORT</code>.</p>
-          <p>PostgreSQL по умолчанию получает лимит 4 CPU в dev и production. Для переопределения задайте <code>postgres.cpus</code> положительным числом в <code>configs.json</code>. При полном dev-запуске скрипт применяет лимит и к существующему контейнеру PostgreSQL.</p>
+          <p>PostgreSQL по умолчанию получает лимит <strong>4 CPU</strong> (<code>postgres.cpus</code>), <strong>6000 МБ</strong> ОП контейнера (<code>postgres.memoryMb</code>) и <strong><code>work_mem = 32MB</code></strong> (<code>postgres.workMemMb</code>), а пул подключений <code>backend_l2</code> — <strong><code>40</code></strong> соединений (<code>postgres.poolMax</code>) с таймаутом простоя <strong><code>300000</code> мс</strong> (<code>postgres.poolIdleTimeoutMs</code>). Все эти поля при необходимости переопределяются в блоке <code>postgres</code> файла <code>configs.json</code>. При полном dev-запуске скрипт обновляет лимиты и <code>work_mem</code> и у уже существующего контейнера PostgreSQL.</p>
           <p>
             При первом запуске <code>nginx-dev/certs/gen_dev_certs.sh</code> создаёт локальный центр сертификации и HTTPS-сертификат.
             Установите <code>nginx-dev/certs/ca/rootCA.crt</code> доверенным в браузере
             (инструкция — <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx-dev/certs/README.md" target="_blank" rel="noopener noreferrer">nginx-dev/certs/README.md</a>)
             и откройте <a href="https://localhost">https://localhost</a>.
           </p>
+          <p>Имена Docker-контейнеров начинаются с <code>flow-ra_</code>, например <code>flow-ra_backend_l1</code> и <code>flow-ra_nginx-dev</code>. В сети Docker сервисы доступны по привычным адресам, поэтому существующие <code>configs.json</code> и сертификаты подходят и после обновления.</p>
           <p><strong>Первый вход администратора.</strong> В новой базе есть пользователь <code>admin</code> без email, а вход всегда подтверждается кодом на почту. Задайте ему email и установите пароль через «Забыли пароль?» на странице входа:</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>E2E-тесты: <code>./run_pw.sh</code> (Playwright в контейнере, см. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="docs-production">Запуск на сервере</h2>
-          <p><code>run_docker_prod.sh</code> запускает в Docker <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL и Redis. Фронтенд публикуется как статические файлы. Установленный на сервере Nginx отдаёт их, принимает HTTPS и проксирует запросы к приложению.</p>
+          <p><code>run_docker_prod.sh</code> запускает пять сервисов в Docker: <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL и Redis. Скрипт собирает фронтенд и публикует статические файлы в <code>frontend.docroot</code>. Установленный на сервере Nginx отдаёт эти файлы, принимает HTTPS и проксирует запросы к приложению.</p>
+
           <h3 id="docs-hestia">Установка HestiaCP на Ubuntu 26.04 LTS</h3>
           <p>Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и доступ пользователя к Docker, затем настройте домен Flow-ra.</p>
-          <p>Подготовьте VDS или собственный сервер с чистой Ubuntu Server 26.04 LTS. Выполняйте команды через SSH или в консоли сервера. Flow-ra можно разместить на основном домене <code>example.com</code> или на поддомене <code>chat.example.com</code>. В примере сайт открывается по <code>https://example.com</code>. Направьте запись <code>A</code> выбранного имени на публичный IP сервера. В редакторе DNS основной домен часто обозначается как <code>@</code>. Если размещаете SMTP на этом сервере, добавьте запись для <code>mail.example.com</code>, а для веб-почты — ещё и <code>webmail.example.com</code>. В <code>--hostname</code> укажите полное имя сервера и подставьте действующий email администратора. <a href="https://hestiacp.com/docs/introduction/getting-started">Официальная инструкция HestiaCP</a></p>
-          <pre><code>sudo apt update
+          <ol>
+            <li>Подготовьте VDS или собственный сервер с чистой Ubuntu Server 26.04 LTS. Выполняйте команды через SSH или в консоли сервера. Flow-ra можно разместить на основном домене <code>example.com</code> или на поддомене <code>chat.example.com</code>. В этой инструкции сайт открывается по <code>https://example.com</code>. У DNS-провайдера направьте запись <code>A</code> выбранного имени на публичный IP сервера. В редакторе DNS основной домен часто обозначается как <code>@</code>. Если размещаете SMTP на этом сервере, добавьте запись для <code>mail.example.com</code>, а для веб-почты — ещё и <code>webmail.example.com</code>. <a href="https://hestiacp.com/docs/introduction/getting-started">Требования HestiaCP</a></li>
+            <li>
+              <p>Укажите полное имя сервера в <code>--hostname</code> и замените email администратора в командах ниже. Установщик включает Nginx в режиме прокси с Apache, которому соответствует каталог шаблонов из этой инструкции, и почтовые службы Exim и Dovecot. DNS в примере обслуживает внешний провайдер. <a href="https://hestiacp.com/docs/introduction/getting-started#list-of-installation-options">Параметры установщика HestiaCP</a></p>
+              <pre><code>sudo apt update
 sudo apt install -y ca-certificates wget lsb-release
 wget -O hst-install.sh https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh
 sudo bash hst-install.sh \
   --hostname panel.example.com --email admin@example.net \
   --apache yes --exim yes --dovecot yes --named no --postgresql no</code></pre>
-          <p>Эти параметры включают Nginx в режиме прокси с Apache и почтовые службы Exim и Dovecot. DNS ведёт внешний провайдер. Обеспечьте доступ к порту <code>8083</code> с компьютера администратора. Для публичного сайта откройте TCP-порты <code>80</code> и <code>443</code>, а при работе через SSH — порт SSH.</p>
-          <ul>
-            <li><strong>Вход по IP.</strong> Откройте <code>https://&lt;IP-адрес-сервера&gt;:8083</code>. В локальной сети подставьте локальный IP сервера. Отдельная DNS-запись для входа в панель по IP не нужна.</li>
-            <li><strong>Вход по имени.</strong> Для адреса <code>https://panel.example.com:8083</code> с сертификатом Let’s Encrypt направьте запись <code>A</code> имени панели на публичный IP сервера, затем выполните <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">Сертификаты HestiaCP</a></li>
-          </ul>
-          <p>Создайте в HestiaCP пользователя для домена Flow-ra с доступом к Bash. Установите на сервере Docker Engine, Git и <code>jq</code>. Дайте пользователю доступ к Docker и в новом сеансе проверьте <code>docker info</code>. <a href="https://hestiacp.com/docs/user-guide/users">Пользователи HestiaCP</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Установка Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Доступ к Docker</a></p>
-
-          <h3>Настройка почтового сервера</h3>
-          <p>Запись <code>A</code> домена <code>example.com</code> ведёт на сайт, а запись <code>MX</code> того же домена направляет почту на <code>mail.example.com</code>. Адрес ящика — <code>noreply@example.com</code>. Его можно использовать и при размещении сайта на <code>chat.example.com</code>.</p>
-          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера. <a href="#docs-smtp">Подключение SMTP к Flow-ra</a></p>
-          <ol>
-            <li>В HestiaCP добавьте почтовый домен <code>example.com</code> через <strong>Mail → Add Mail Domain</strong>. Включите DKIM, SSL и Let’s Encrypt. Внутри домена создайте ящик <code>noreply@example.com</code>. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Почтовые домены и ящики HestiaCP</a></li>
-            <li>У DNS-провайдера направьте <code>MX</code> домена <code>example.com</code> на <code>mail.example.com</code> с приоритетом <code>10</code>. Скопируйте SPF и DKIM из раздела <strong>Mail → DNS</strong> и добавьте DMARC. У провайдера IP задайте <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. <a href="https://hestiacp.com/docs/server-administration/email">Настройки DNS для почты</a></li>
-            <li>Разрешите TCP-порт <code>587</code> для подключения <code>backend_l2</code> по SMTP с STARTTLS. Для прямого обмена почтой с другими серверами нужен TCP-порт <code>25</code> на вход и выход. Если провайдер блокирует исходящий <code>25</code>, настройте внешний <strong>SMTP Relay</strong> в HestiaCP. <a href="https://hestiacp.com/docs/user-guide/mail-domains#smtp-relay">Настройка SMTP Relay</a></li>
+            </li>
+            <li>
+              <p>Следуйте подсказкам установщика. Обеспечьте доступ к TCP-порту <code>8083</code> с компьютера администратора. Для публичного сайта откройте TCP-порты <code>80</code> и <code>443</code>, а при работе через SSH — порт SSH.</p>
+              <ul>
+                <li><strong>Вход по IP.</strong> Откройте <code>https://&lt;IP-адрес-сервера&gt;:8083</code>. В локальной сети подставьте локальный IP сервера. Отдельная DNS-запись для входа в панель по IP не нужна.</li>
+                <li><strong>Вход по имени.</strong> Если хотите открывать панель по адресу <code>https://panel.example.com:8083</code> и получить сертификат Let’s Encrypt для этого имени, направьте запись <code>A</code> имени панели на публичный IP сервера. Когда запись заработает, выполните <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">Сертификаты HestiaCP</a></li>
+              </ul>
+            </li>
+            <li>Создайте в HestiaCP пользователя для домена Flow-ra, например <code>flowra</code>, с доступом к оболочке Bash в <strong>Advanced Options → SSH Access</strong>. После установки панели установите Docker Engine и выполните <code>sudo apt install -y git jq openssl</code> на сервере. Дайте доверенному пользователю право запускать Docker командой <code>sudo usermod -aG docker flowra</code>. Откройте новый сеанс под этим пользователем и проверьте <code>docker info</code>. Группа <code>docker</code> даёт полномочия уровня root. <a href="https://hestiacp.com/docs/user-guide/users">Пользователи HestiaCP</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Установка Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Доступ к Docker без sudo</a></li>
           </ol>
-          <p id="docs-smtp">Добавьте эти поля в существующий <code>env</code> сервиса <code>backend_l2</code> в <code>configs.json</code>. Подставьте данные своего ящика или SMTP-сервиса хостера. После запуска проверьте доставку кода входа на внешний почтовый адрес.</p>
-          <pre><code>{
+
+          <h3 id="docs-mail">Настройка почтового сервера в HestiaCP</h3>
+          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к <a href="#docs-smtp">шагу 4</a>. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.</p>
+          <p>Запись <code>A</code> домена <code>example.com</code> ведёт на сайт, а запись <code>MX</code> того же домена направляет почту на <code>mail.example.com</code>. Адрес ящика — <code>noreply@example.com</code>. Его можно использовать и при размещении сайта на <code>chat.example.com</code>.</p>
+          <ol>
+            <li>В разделе <strong>Mail → Add Mail Domain</strong> добавьте почтовый домен <code>example.com</code>. Включите <strong>DKIM</strong>, SSL и <strong>Use Let's Encrypt</strong> для почтового домена. Откройте домен в разделе <strong>Mail</strong>, нажмите <strong>Add Mail Account</strong> и создайте ящик <code>noreply@example.com</code> с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Настройка почты в HestiaCP</a></li>
+            <li>Добавьте у DNS-провайдера <code>MX</code> для <code>example.com</code> с приоритетом <code>10</code> и целью <code>mail.example.com</code>. По значку <strong>DNS</strong> рядом с почтовым доменом возьмите записи SPF и DKIM. Для начальной проверки DMARC можно опубликовать TXT-запись <code>v=DMARC1; p=none</code> для <code>_dmarc.example.com</code>. У провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
+            <li>Для прямого обмена почтой с другими серверами нужен TCP-порт <code>25</code> на вход и выход. Проверьте, что провайдер VPS разрешает его. TCP-порт <code>587</code> нужен для SMTP с авторизацией из контейнера <code>backend_l2</code>. Если читаете почту через IMAP-клиент, откройте ему TCP-порт <code>993</code>. При блокировке исходящего <code>25</code> можно настроить внешний <strong>SMTP Relay</strong> в параметрах почтового домена. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Порты и SMTP Relay в HestiaCP</a></li>
+            <li id="docs-smtp">
+              <p>В <code>configs.json</code> добавьте следующие поля в уже существующий <code>env</code> сервиса <code>backend_l2</code>. Подставьте данные своего ящика или SMTP-сервиса хостера. Используйте имя SMTP-сервера из сертификата. В примере указан порт <code>587</code> с STARTTLS. <a href="https://nodemailer.com/smtp">SMTP и STARTTLS в Nodemailer</a></p>
+              <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
   "EMAIL_USER": "noreply@example.com",
   "EMAIL_PASS": "ПАРОЛЬ_ПОЧТОВОГО_ЯЩИКА",
   "HOST_NAME": "example.com"
 }</code></pre>
+            </li>
+            <li>
+              <p>Проверьте SMTP и сертификат со своего сервера, подставив имя из <code>EMAIL_HOST</code>. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес.</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
+          </ol>
 
           <h3>Пример настройки Nginx в HestiaCP</h3>
+          <p>В репозитории есть два примера для HestiaCP с Nginx в режиме прокси: <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP-шаблон</a> и <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS-шаблон</a>. HestiaCP подставляет в них адрес домена, каталог сайта и пути к сертификату. <a href="https://hestiacp.com/docs/server-administration/web-templates">Шаблоны HestiaCP</a></p>
           <ol>
-            <li>Добавьте веб-домен <code>example.com</code> или выбранный поддомен в разделе <strong>Web</strong>. В <code>configs.json</code> укажите имя сайта в <code>backend_l2.env.HOST_NAME</code>, а в <code>frontend.docroot</code> — его каталог <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
-            <li>Скопируйте примеры <code>nginx/flow-ra.tpl</code> (HTTP) и <code>nginx/flow-ra.stpl</code> (HTTPS) в <code>/usr/local/hestia/data/templates/web/nginx/</code>. Примеры рассчитаны на Nginx в режиме прокси. <a href="https://hestiacp.com/docs/server-administration/web-templates">Шаблоны HestiaCP</a></li>
-            <li>Выберите для домена proxy-шаблон <code>flow-ra</code> и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. <a href="https://hestiacp.com/docs/user-guide/web-domains">Настройка домена в HestiaCP</a></li>
+            <li>Добавьте веб-домен <code>example.com</code> в разделе <strong>Web</strong> под пользователем, который будет запускать сценарий. Если выбрали поддомен, добавьте его. В <code>configs.json</code> укажите выбранное имя сайта в <code>backend_l2.env.HOST_NAME</code>, а в <code>frontend.docroot</code> — соответствующий каталог <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>
+              <p>Скопируйте шаблоны в каталог Nginx Proxy в HestiaCP.</p>
+              <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
+sudo install -m 644 nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl</code></pre>
+              <p>Выберите для домена proxy-шаблон <code>flow-ra</code> и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. Шаблон <code>.tpl</code> перенаправляет HTTP на HTTPS и оставляет доступ к проверке Let’s Encrypt. Шаблон <code>.stpl</code> отдаёт <code>public_html</code> и проксирует API на <code>127.0.0.1:7777</code>, файлы на <code>127.0.0.1:7778</code>, выгрузки на <code>127.0.0.1:7779</code>. Если изменили эти порты в <code>configs.json</code>, обновите соответствующие адреса в <code>.stpl</code>. <a href="https://hestiacp.com/docs/user-guide/web-domains">Настройка домена в HestiaCP</a></p>
+            </li>
+            <li>В <code>configs.json</code> задайте <code>ANNOUNCED_IP</code> (публичный IP или домен), пару <code>VAPID_*</code> и проверьте <a href="#docs-mail">настройки почты</a>. Для обоих паролей в блоке <code>postgres</code> требуется не менее 12 символов. Для <code>appPassword</code> используйте пароль без одинарной кавычки. Для production Redis укажите <code>redis.password</code> из 32–128 символов <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code>. Подходящее значение можно получить командой <code>openssl rand -hex 32</code>.</li>
+            <li>Проверьте, что текущая ветка соответствует <code>branch</code> и в репозитории нет изменённых или неотслеживаемых файлов. Сценарий сам не переключает ветку и не выполняет <code>git pull</code>. Запустите от пользователя HestiaCP с доступом к Docker: <code>./run_docker_prod.sh</code>.</li>
+            <li>Для сайта откройте порты HTTP и HTTPS. Для звонков разрешите <a href="#docs-mediasoup-ports">порты mediasoup</a>. HTTP-порты backend опубликованы на <code>127.0.0.1</code>, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.</li>
           </ol>
-          <p>В примере HTTPS-шаблон проксирует API на <code>127.0.0.1:7777</code>, файлы на <code>127.0.0.1:7778</code> и выгрузки на <code>127.0.0.1:7779</code>. Если изменили порты в <code>configs.json</code>, обновите адреса в <code>flow-ra.stpl</code>. Запускайте <code>./run_docker_prod.sh</code> от пользователя HestiaCP, которому принадлежит домен и доступен Docker. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">Полная инструкция в README</a></p>
 
-          <h3>Настройки Flow-ra</h3>
+          <h3 id="docs-mediasoup-ports">Порты mediasoup для звонков</h3>
+          <p>По умолчанию в <code>backend_l1.env</code> задано <code>RTC_PORT=44444</code> и <code>RTC_WORKERS=2</code>. Разрешите <strong>44444–44445 по UDP и по TCP</strong>. Каждый воркер использует один порт для обоих протоколов. Браузеры подключаются к этим портам напрямую. В <code>backend_l1.env.ANNOUNCED_IP</code> укажите публичный IP медиасервера.</p>
+          <p>В HestiaCP войдите как администратор и откройте <strong>настройки сервера (шестерёнка) → Firewall → Add Rule</strong>. Для публичных звонков создайте два правила <strong>ACCEPT</strong> с источником <code>0.0.0.0/0</code> и портами <code>44444-44445</code>. В одном правиле выберите <strong>UDP</strong>, во втором — <strong>TCP</strong>. Сохраните оба. <a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">Правила файрвола HestiaCP</a></p>
+          <p>Те же правила можно добавить из терминала сервера.</p>
+          <pre><code>sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 UDP 'Flow-ra WebRTC UDP'
+sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 'Flow-ra WebRTC TCP'</code></pre>
+          <p>Для другого числа воркеров используйте диапазон от <code>RTC_PORT</code> до <code>RTC_PORT + RTC_WORKERS - 1</code> включительно. Например, при <code>RTC_WORKERS=4</code> это <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> публикует фактический диапазон контейнера по обоим протоколам и печатает его в строке <code>WebRTC:</code>.</p>
+          <p>Если у хостера есть внешний файрвол, разрешите тот же диапазон и в нём. Если сервер за NAT, пробросьте эти порты по UDP и TCP на сервер. Правила панели применяются к цепочке <code>INPUT</code>, а опубликованные порты Docker используют переадресацию через <code>FORWARD</code>. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Фильтрация трафика Docker</a></p>
+
+          <h3>Обновление и администрирование</h3>
+          <p>При переходе со старой установки перенесите действующие значения <code>POSTGRES_PASSWORD</code>, <code>PG_USER</code>, <code>PG_PWD</code> и <code>PG_DB</code> из локального <code>env.list</code> в поля <code>adminPassword</code>, <code>appUser</code>, <code>appPassword</code> и <code>database</code> блока <code>postgres</code>. Перенесите <code>REDIS_PASSWORD</code> в <code>redis.password</code>. Пока соответствующий блок отсутствует, скрипты поддерживают прежнюю настройку. Пустое поле в новом блоке требует заполнения.</p>
+          <p>При повторном запуске production-контейнеры пересоздаются с сохранением томов. Новый пароль Redis применяется при запуске. Для существующей базы смена паролей PostgreSQL выполняется отдельно в SQL. Миграции к существующей базе сценарий тоже не применяет. Имена production-контейнеров начинаются с <code>flow-ra_prod-</code>. При обновлении скрипт заменяет прежние контейнеры <code>flow-ra-prod-*</code> с меткой <code>flow-ra.environment=production</code>.</p>
+          <p>Если ранее уже запускались ресурсы <code>aeroponic-prod-*</code>, сценарий остановится до сборки. Их нельзя смешивать с новой сетью и пустыми volumes <code>flow-ra-prod-*</code>: сначала нужно вручную перенести данные старых volumes или удалить старое развёртывание после резервного копирования.</p>
           <ul>
-            <li>Для production укажите <code>redis.password</code> в <code>configs.json</code>.</li>
-            <li><strong>Администратор:</strong> сразу задайте <code>admin</code> свой email и смените пароль (см. выше).</li>
-            <li><strong>Регистрация:</strong> <code>REGISTRATION_OFF: 1</code> в <code>env</code> <code>backend_l1</code> выключает самостоятельную регистрацию на странице входа (ссылка скрыта, запрос отклоняется сервером). Администратор по-прежнему добавляет пользователей в разделе администрирования, «Забыли пароль?» работает. После изменения пересоздайте контейнер <code>backend_l1</code>.</li>
+            <li><strong>Администратор:</strong> сразу задайте <code>admin</code> свой email и смените пароль (см. выше; в production имя контейнера PostgreSQL — <code>flow-ra_prod-pg</code>).</li>
+            <li><strong>Регистрация:</strong> <code>REGISTRATION_OFF: 1</code> в <code>env</code> <code>backend_l1</code> выключает самостоятельную регистрацию на странице входа (ссылка скрыта, запрос отклоняется сервером). Администратор по-прежнему добавляет пользователей в разделе администрирования, «Забыли пароль?» работает. После изменения пересоздайте контейнер <code>backend_l1</code> повторным запуском production-сценария.</li>
           </ul>
-
-          <h3>Порты mediasoup для звонков</h3>
-          <p>По умолчанию <code>RTC_PORT=44444</code> и <code>RTC_WORKERS=2</code>. Браузеры подключаются к портам <strong>44444–44445 по UDP и TCP</strong> напрямую. В <code>backend_l1.env.ANNOUNCED_IP</code> укажите публичный IP медиасервера.</p>
-          <p>Войдите в HestiaCP как администратор и откройте <strong>настройки сервера (шестерёнка) → Firewall → Add Rule</strong>. Добавьте два правила <strong>ACCEPT</strong> с источником <code>0.0.0.0/0</code> и портами <code>44444-44445</code>. В одном правиле выберите <strong>UDP</strong>, во втором — <strong>TCP</strong>. Сохраните оба. <a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">Правила файрвола HestiaCP</a></p>
-          <p>Если изменили настройки, откройте диапазон от <code>RTC_PORT</code> до <code>RTC_PORT + RTC_WORKERS - 1</code> включительно. При <code>RTC_WORKERS=4</code> с портом <code>44444</code> это <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> публикует диапазон и выводит его в строке <code>WebRTC:</code>. Разрешите те же порты во внешнем файрволе хостера, если он есть. Если сервер за NAT, пробросьте диапазон на сервер по UDP и TCP. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Фильтрация трафика Docker</a></p>
+          <p>При отключённой самостоятельной регистрации страница входа может показывать пояснение о личном использовании со ссылками на российское законодательство. В <code>configs.json</code> за это отвечает <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> показывает пояснение (по умолчанию), <code>0</code> скрывает. Настройка применяется при сборке фронтенда, а в режиме разработки — при перезапуске фронтенда с новым окружением. Доступность регистрации определяет <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
+          <p>Контакты под формой входа задаются первыми тремя полями в корне <code>configs.json</code>. Для <code>contactTelegram</code> укажите полную ссылку, например <code>https://t.me/flowra_support</code>, для <code>contactVk</code> — <code>https://vk.com/flowra_chat</code>, для <code>contactEmail</code> — адрес вида <code>support@example.org</code>. Пустая строка скрывает соответствующую ссылку. Если пусты все три поля, строка контактов скрыта целиком. Значения применяются при следующей сборке фронтенда или пересоздании dev-контейнера фронтенда.</p>
 
           <h2 id="docs-ldap">Вход через корпоративный домен (LDAP / Active Directory)</h2>
           <p>
             По умолчанию выключен. Включается переменными окружения <code>backend_l2</code>
-            в <code>configs.json</code> (после изменения пересоздайте контейнер <code>backend_l2</code>):
+            в <code>configs.json</code> (после изменения пересоздайте контейнер <code>flow-ra_backend_l2</code>):
           </p>
           <div class="public-table-wrap">
             <table>
@@ -756,7 +890,7 @@ sudo bash hst-install.sh \
           <p>Пользователи, которых нет в домене, при включенном LDAP войти не смогут, в том числе <code>admin</code> из новой базы. Права «Администрирование пользователей» выдайте пользователю домена после его первого входа: строка в <code>rep_users_rights</code>, право 1004. Для <code>ldaps://</code> с сертификатом внутреннего центра сертификации задайте переменную <code>NODE_EXTRA_CA_CERTS</code>: путь к корневому сертификату внутри контейнера.</p>
 
           <h3 id="docs-ldap-dev">Тестовый домен для разработки</h3>
-          <p>Контейнер <code>d-ldap</code> (172.18.0.9) — контроллер домена Samba AD с теми же атрибутами и ответами, что у Active Directory. Он включается блоком <code>ldap</code> в <code>configs.json</code> (пример — в <code>configs_example.json</code>):</p>
+          <p>Контейнер <code>flow-ra_d-ldap</code> (сетевое имя <code>d-ldap</code>, 172.18.0.9) — контроллер домена Samba AD с теми же атрибутами и ответами, что у Active Directory. Он включается блоком <code>ldap</code> в <code>configs.json</code> (пример — в <code>configs_example.json</code>):</p>
           <ul>
             <li><code>run: 1</code> — <code>run_docker_dev.sh</code> поднимает контейнер; отдельно его можно пересоздать скриптом <code>./run_docker_ldap_dev.sh</code>;</li>
             <li><code>forBackendL2: 1</code> — если в <code>env</code> <code>backend_l2</code> задано <code>LDAP_RUN: 1</code>, вход в приложение идёт через этот домен: его адрес и учетные записи заменяют <code>LDAP_URL</code>, <code>LDAP_DOMAIN</code>, <code>LDAP_URL_ATTR</code>, <code>LDAP_SA_*</code> из <code>env</code>. При <code>LDAP_RUN: 0</code> вход обычный, даже если контейнер запущен. После переключения перезапустите <code>run_docker_dev.sh</code>;</li>
@@ -765,8 +899,8 @@ sudo bash hst-install.sh \
             <li><code>port</code>/<code>portTls</code> — LDAP и LDAPS на <code>127.0.0.1</code> хоста (10389/10636) для просмотра каталога, например в Apache Directory Studio;</li>
             <li><code>privileged: 1</code> — если домен не создаётся с <code>--cap-add SYS_ADMIN</code> (Samba хранит права в xattr <code>security.*</code>).</li>
           </ul>
-          <p>Домен и пользователи хранятся в volume <code>ldap-data</code>; создать заново: <code>docker rm -f d-ldap &amp;&amp; docker volume rm ldap-data</code>, затем <code>./run_docker_ldap_dev.sh</code>. Контейнер только для разработки: простой вход по <code>ldap://</code> без шифрования разрешён, пароли лежат в <code>configs.json</code>.</p>
-          <p>E2E-тесты сами понимают, что вход идёт через домен: <code>run_pw.sh</code> передаёт им те же <code>LDAP_*</code>, что и <code>backend_l2</code>. В этом режиме пользователи тестов создаются в каталоге (через <code>ldaps://</code>, под <code>Administrator</code>), а не регистрируются в приложении. Вход выполняется без кода на email, тест кода 2FA пропускается. Вместо него выполняются тесты LDAP: отключённые регистрация, восстановление и смена пароля, неверный пароль, отключённая в домене учетная запись, вход в существующую учетную запись, обновление ФИО из домена, блокировка в приложении. Для тестов нужна библиотека <code>ldapts</code>: выполните <code>npm ci</code> в контейнере <code>playwright</code>.</p>
+          <p>Домен и пользователи хранятся в volume <code>ldap-data</code>; создать заново: <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>, затем <code>./run_docker_ldap_dev.sh</code>. Контейнер только для разработки: простой вход по <code>ldap://</code> без шифрования разрешён, пароли лежат в <code>configs.json</code>.</p>
+          <p>E2E-тесты сами понимают, что вход идёт через домен: <code>run_pw.sh</code> передаёт им те же <code>LDAP_*</code>, что и <code>backend_l2</code>. В этом режиме пользователи тестов создаются в каталоге (через <code>ldaps://</code>, под <code>Administrator</code>), а не регистрируются в приложении. Вход выполняется без кода на email, тест кода 2FA пропускается. Вместо него выполняются тесты LDAP: отключённые регистрация, восстановление и смена пароля, неверный пароль, отключённая в домене учетная запись, вход в существующую учетную запись, обновление ФИО из домена, блокировка в приложении. Для тестов нужна библиотека <code>ldapts</code>: выполните <code>npm ci</code> в контейнере <code>flow-ra_playwright</code>.</p>
 
           <h2 id="docs-legal">Юридическое замечание</h2>
           <p>Автор распространяет программу и не управляет чужими серверами. Тот, кто запускает публичный сервер, сам отвечает за соблюдение законов своей страны: о персональных данных, о связи, об организаторах распространения информации и т. п. В России это, в частности, 149-ФЗ и 152-ФЗ.</p>
@@ -775,7 +909,7 @@ sudo bash hst-install.sh \
           <p>Copyright © 2021–2026 Evgenyi Rassadnikov.</p>
           <p>Программа распространяется по лицензии <strong>GNU Affero General Public License v3.0</strong> (<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>). Если вы изменяете программу и даёте другим пользоваться ею по сети, вы обязаны предоставить им исходный код своей версии.</p>
           <p><strong>Коммерческая лицензия.</strong> Компаниям, которым условия AGPL не подходят (закрытые доработки, встраивание в собственный продукт), доступна коммерческая лицензия. Напишите автору через Issues репозитория.</p>
-          <p>Авторский текст книги Евгения Рассадникова, его переводы и авторские иллюстрации распространяются по <a href="/book.html#book-license">CC BY 4.0 с указанием автора</a>.</p>
+          <p><strong>Книга <a href="/book.html#book-license">«Объёмное мышление: взгляд ИИ»</a>.</strong> © Евгений Алексеевич Рассадников. Авторский текст, его английский и китайский переводы и авторские иллюстрации распространяются по <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">Creative Commons Attribution 4.0 International (CC BY 4.0)</a>. Их можно копировать, переводить и перерабатывать, в том числе в коммерческих целях. При распространении укажите автора, дайте ссылку на лицензию и отметьте внесённые изменения. Сторонние цитаты, включая строки из песни «Borders» M.I.A. и их переводы, исключены из этой лицензии.</p>
           <p>Как предложить изменения — <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>. Как сообщить об уязвимости — <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
           <h2 id="docs-windows-wsl">Подготовка Windows 11 для Flow-ra</h2>
           <p>Эта инструкция готовит компьютер к локальному запуску Flow-ra. В Windows будет работать Docker Desktop, а в Ubuntu 26.04 LTS под WSL 2 вы будете выполнять команды Git и скрипты проекта. Для первоначальной настройки понадобятся права администратора Windows и доступ в интернет.</p>
@@ -831,7 +965,7 @@ openssl version</code></pre>
           <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
 realpath "$HOME/flow-ra-data/files"</code></pre>
           <p>Сохраните абсолютный путь к каталогу вложений, который выведет <code>realpath</code>. Позже при заполнении <code>configs.json</code> укажите его в поле <code>pathFilesMount</code> сервиса <code>files</code>. Например, для пользователя <code>ivan</code> это будет <code>/home/ivan/flow-ra-data/files</code>.</p>
-          <p>Репозиторий появится в <code>~/nodejs/flow-ra</code>. Выполните <code>git clone</code> и следующие команды в этой же Ubuntu. <a href="#docs-development">Быстрый старт (разработка)</a></p>
+          <p>Теперь переходите к команде <code>git clone</code> в разделе <a href="#docs-development">«Быстрый старт (разработка)»</a>. Выполняйте её и следующие команды в этой же Ubuntu. Репозиторий появится в <code>~/nodejs/flow-ra</code>.</p>
 
           <a class="public-top-link" href="#root">Вернуться к форме входа ↑</a>
           </article>
@@ -840,8 +974,8 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <p class="public-eyebrow">Flow-ra · open-source project</p>
           <h1 id="en-documentation-title">Documentation</h1>
           <p class="public-lead">
-            A self-hosted messenger with video calls: chats, groups and channels, calls and conferences
-            through your own mediasoup SFU server, and a PWA with push notifications.
+            Your own messenger with video calls: chats, groups and channels, calls and conferences
+            through your mediasoup SFU server, and a PWA with push notifications.
             All data remains on your server.
           </p>
           <button type="button" class="public-doc-download">Download documentation (HTML)</button>
@@ -909,35 +1043,58 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <p>In either case, the main protection is trusting whoever runs the server. Ideally, that person is you.</p>
 
           <h2 id="en-docs-architecture">Architecture</h2>
-          <pre aria-label="Flow-ra local development diagram"><code>browser (React SPA, PWA)
-   │ HTTPS / WebSocket
-nginx :443 ── /api, /auth ──► backend_l1  gateway: WebSocket for browsers and backend_l2, calls, web push
-           ├─ /files ──────► backend_l1  separate file upload and download processes
-           └─ / ───────────► frontend    (Vite)
-backend_l1 ─ media process ─ mediasoup (SFU), UDP/TCP ports RTC_PORT…RTC_PORT+RTC_WORKERS-1
-backend_l2  business logic (API), WebSocket client of backend_l1 ─► PostgreSQL 16, Redis
-files       file storage (Express)</code></pre>
+          <p>Service interaction diagram (in production, host Nginx serves static files from <code>frontend.docroot</code>; in development, the Nginx container proxies <code>/</code> to Vite <code>:3000</code>).</p>
+          <pre aria-label="Flow-ra architecture diagram"><code>Browser / PWA (React 17 SPA, Service Worker)
+  ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
+  │                                 ├─ /             ──► docroot static files (dev: Vite :3000)
+  │                                 ├─ /api, /auth/* ──► backend_l1 :7777 (main)
+  │                                 ├─ /files/*      ──► backend_l1 :7778 (files + photo cache)
+  │                                 └─ /export/get   ──► backend_l1 :7779 (export, CSV stream)
+  └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► directly to backend_l1 (media)
+
+backend_l1 — gateway (Node.js cluster, processes linked via apiRelay Unix sockets)
+  ├─ main (:7777)       browser (/api) and backend_l2 (/gateway) WS, calls and rooms, /auth/*
+  │   ├─► Web Push      encrypted notifications to browser push services
+  │   └─► Redis         inter-service keys, export tickets, IP and room bans
+  ├─ media              mediasoup workers (SFU, audio/video/screen); Unix socket with main
+  ├─ files (:7778)      file workers: permission check via main ──► HTTP to files (:3778)
+  └─ export (:7779)     pipes POST /export/push stream from l2 into GET /export/get
+  ▲
+  │  internal network: l2 WS client ──► main (:7777/gateway), export ──► export (:7779)
+  ▼
+backend_l2 — business logic (api/**, EXPORT_WORKERS export worker pool)
+  ├─► PostgreSQL 16           users, permissions, chats, messages, audit logs
+  ├─► Redis                   shared with l1: usr_* sessions, 2FA codes, permission sync, locks
+  ├─► files (:3778)           cleanup of unattached uploads (POST /files/del)
+  ├─► SMTP                    sign-in and recovery code emails (dev: Mailpit)
+  └─► LDAP / Active Directory corporate domain sign-in, optional (dev: Samba AD)
+
+files (:3778) — file service (Express, CLUSTER_COUNT worker cluster)
+  └─► PATH_FILES_SERVER       stores and serves files for backend_l1, USER_FILES_TTL_DAYS cleanup</code></pre>
           <div class="public-table-wrap">
             <table>
               <thead>
                 <tr><th>Directory</th><th>Contents</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>frontend/</code></td><td>React 17, react-router, zustand, react-bootstrap, mediasoup-client</td></tr>
-                <tr><td><code>backend_l1/</code></td><td>gateway: WebSocket, calls and rooms, mediasoup, web push, file uploads</td></tr>
-                <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), SQL schema (<code>sql/postgres</code>), PostgreSQL and email integration</td></tr>
-                <tr><td><code>files/</code></td><td>file server and cleanup of old attachments</td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>Nginx container configuration for development and example Nginx templates for HestiaCP</td></tr>
-                <tr><td><code>playwright/</code></td><td>end-to-end tests</td></tr>
+                <tr><td><code>frontend/</code></td><td>SPA and PWA: React 17, react-router, zustand, react-bootstrap, mediasoup-client, Service Worker (Web Push)</td></tr>
+                <tr><td><code>backend_l1/</code></td><td>gateway (<code>main</code>, <code>media</code>, <code>files</code>, <code>export</code> cluster over <code>apiRelay</code> Unix sockets): WebSocket, calls and rooms, mediasoup (SFU), Web Push, file and CSV export streaming</td></tr>
+                <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), <code>backend_l1</code> WebSocket client, message export workers, SQL schema and migrations (<code>sql/postgres</code>), PostgreSQL, Redis, SMTP, and LDAP / Active Directory integration</td></tr>
+                <tr><td><code>files/</code></td><td>file service (Express cluster), attachment and photo storage, hourly cleanup of files older than <code>USER_FILES_TTL_DAYS</code></td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>Nginx container configuration for development and example Nginx Proxy templates for HestiaCP (per-session photo cache, <code>:7777</code> / <code>:7778</code> / <code>:7779</code> routing)</td></tr>
+                <tr><td><code>ldap-dev/</code></td><td>Samba AD domain controller container for developing and testing LDAP sign-in</td></tr>
+                <tr><td><code>playwright/</code></td><td>containerized end-to-end tests (regular sign-in and LDAP mode)</td></tr>
               </tbody>
             </table>
           </div>
           <p>A detailed map of modules and protocols is available in <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CLAUDE.md" target="_blank" rel="noopener noreferrer">CLAUDE.md</a>.</p>
 
           <h2 id="en-docs-development">Quick start (development)</h2>
+          <p>On Windows 11, first prepare Ubuntu 26.04 and Docker using the <a href="#en-docs-windows-wsl">WSL 2 guide</a>.</p>
+          <p>For server deployment, see <a href="#en-docs-hestia">Install HestiaCP on Ubuntu 26.04 LTS</a>.</p>
           <p>
             You need Linux, Docker, bash, <code>jq</code>, and <code>openssl</code>.
-            The launch script expects the project at <code>~/nodejs/flow-ra</code>.
+            Run the script from the root of the project working copy. Before starting the containers, it updates the branch specified in <code>configs.json</code> from the repository’s configured <code>origin</code>.
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
@@ -946,90 +1103,129 @@ install -m 600 configs_example.json configs.json
 ./run_docker_dev.sh</code></pre>
           <p>Be sure to fill in the following values in <code>configs.json</code>:</p>
           <ul>
-            <li>In <code>postgres</code>, set <code>adminPassword</code> for the <code>postgres</code> administrator. Set <code>appUser</code>, <code>appPassword</code> and <code>database</code> for the application.</li>
+            <li><code>postgres.adminPassword</code> — password for the <code>postgres</code> database administrator. Set <code>postgres.appUser</code>, <code>postgres.appPassword</code>, and <code>postgres.database</code> for the separate application user, its password, and the database name. These credentials are used by <code>backend_l2</code> and Playwright.</li>
             <li><code>ANNOUNCED_IP</code> — your machine's LAN IP address used by browsers to connect to the media server;</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code> — push notification keys (<code>npx web-push generate-vapid-keys</code>);</li>
             <li><code>mailpit.run: 1</code> — email messages (sign-in codes) go to local Mailpit: <a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>.</li>
           </ul>
           <h3 id="en-docs-cpu">CPU limits and worker counts</h3>
           <p>Development and production both calculate CPU limits from worker counts. To change the limits, set the fields under the relevant service’s <code>env</code> in the <code>projects</code> array in <code>configs.json</code>. Changes take effect when the container is recreated.</p>
-          <ul>
-            <li><code>backend_l1</code> gets <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code> CPUs for file workers, call workers, and the WebSocket process. The default is <code>2 + 2 + 1 = 5</code>.</li>
-            <li><code>backend_l2</code> gets <code>EXPORT_WORKERS + 1</code> CPUs for export threads and the main process. The default is <code>2 + 1 = 3</code>.</li>
-            <li><code>files</code> gets <code>CLUSTER_COUNT</code> CPUs, one per file service worker. The default is <code>2</code>.</li>
-          </ul>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Service</th><th>CPU limit calculation</th><th>Default</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>backend_l1</code></td><td><code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code>. File and call workers plus the WebSocket process</td><td><code>2 + 2 + 1 = 5</code></td></tr>
+                <tr><td><code>backend_l2</code></td><td><code>EXPORT_WORKERS + 1</code>. Export threads plus the main process</td><td><code>2 + 1 = 3</code></td></tr>
+                <tr><td><code>files</code></td><td><code>CLUSTER_COUNT</code>. File service workers</td><td><code>2</code></td></tr>
+              </tbody>
+            </table>
+          </div>
           <p>Use positive integers. The export pool is capped at 8 threads. <code>RTC_WORKERS</code> also determines how many WebRTC ports are published, starting at <code>RTC_PORT</code>.</p>
-          <p>PostgreSQL has a default limit of 4 CPUs in both development and production. To override it, set <code>postgres.cpus</code> to a positive number in <code>configs.json</code>. A full development launch also applies the limit to an existing PostgreSQL container.</p>
+          <p>By default, PostgreSQL receives a limit of <strong>4 CPUs</strong> (<code>postgres.cpus</code>), <strong>6000 MB</strong> of container RAM (<code>postgres.memoryMb</code>), and <strong><code>work_mem = 32MB</code></strong> (<code>postgres.workMemMb</code>), while the <code>backend_l2</code> connection pool uses <strong><code>40</code></strong> connections (<code>postgres.poolMax</code>) with an idle timeout of <strong><code>300000</code> ms</strong> (<code>postgres.poolIdleTimeoutMs</code>). All of these fields can be overridden in the <code>postgres</code> block of <code>configs.json</code> if needed. A full development launch also updates the limits and <code>work_mem</code> on an existing PostgreSQL container.</p>
           <p>
             On the first launch, <code>nginx-dev/certs/gen_dev_certs.sh</code> creates a local certificate authority and an HTTPS certificate.
             Add <code>nginx-dev/certs/ca/rootCA.crt</code> as a trusted certificate in your browser
             (see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx-dev/certs/README.md" target="_blank" rel="noopener noreferrer">nginx-dev/certs/README.md</a>)
             and open <a href="https://localhost">https://localhost</a>.
           </p>
+          <p>Docker container names start with <code>flow-ra_</code>, for example <code>flow-ra_backend_l1</code> and <code>flow-ra_nginx-dev</code>. Services remain reachable under their usual addresses inside the Docker network, so existing <code>configs.json</code> files and certificates continue to work after updating.</p>
           <p><strong>First administrator sign-in.</strong> A new database contains an <code>admin</code> user without an email address, while every sign-in requires an email confirmation code. Set the user's email address and then set a password using “Forgot password?” on the sign-in page:</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>End-to-end tests: <code>./run_pw.sh</code> (Playwright in a container; see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="en-docs-production">Server deployment</h2>
-          <p><code>run_docker_prod.sh</code> runs <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL, and Redis in Docker. It publishes the frontend as static files. The Nginx installation on the host serves these files, handles HTTPS, and proxies requests to the application.</p>
+          <p><code>run_docker_prod.sh</code> runs five services in Docker: <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL, and Redis. The script builds the frontend and publishes static files to <code>frontend.docroot</code>. The Nginx installation on the host serves these files, handles HTTPS, and proxies requests to the application.</p>
+
           <h3 id="en-docs-hestia">Install HestiaCP on Ubuntu 26.04 LTS</h3>
           <p>Many hosting providers offer a VPS with HestiaCP preinstalled. If you choose one, sign in with the details from your provider and skip running the installer. Set up DNS and Docker access for the user, then configure the Flow-ra domain.</p>
-          <p>Use a VPS or your own server with a fresh Ubuntu Server 26.04 LTS installation. Run these commands over SSH or in the server console. You can host Flow-ra on the root domain <code>example.com</code> or on a subdomain such as <code>chat.example.com</code>. This example uses <code>https://example.com</code>. Point the chosen name’s <code>A</code> record to the server’s public IP address. DNS editors often label the root domain <code>@</code>. If you host SMTP on this server, add a record for <code>mail.example.com</code>. Add <code>webmail.example.com</code> if you enable webmail. Set <code>--hostname</code> to the server’s fully qualified name and use a valid administrator email address. <a href="https://hestiacp.com/docs/introduction/getting-started">Official HestiaCP installation guide</a></p>
-          <pre><code>sudo apt update
+          <ol>
+            <li>Prepare a VPS or your own server with a fresh Ubuntu Server 26.04 LTS installation. Run commands over SSH or in the server console. You can host Flow-ra on the root domain <code>example.com</code> or on a subdomain such as <code>chat.example.com</code>. In this guide, the site is served at <code>https://example.com</code>. At your DNS provider, point the chosen name’s <code>A</code> record to the server’s public IP address. DNS editors often label the root domain <code>@</code>. If you host SMTP on this server, add a record for <code>mail.example.com</code>, and add <code>webmail.example.com</code> for webmail. <a href="https://hestiacp.com/docs/introduction/getting-started">HestiaCP requirements</a></li>
+            <li>
+              <p>Specify the server’s fully qualified name in <code>--hostname</code> and replace the administrator email address in the commands below. The installer enables Nginx in proxy mode with Apache (matching the template directory used in this guide), along with Exim and Dovecot for mail. In this example, an external provider manages DNS. <a href="https://hestiacp.com/docs/introduction/getting-started#list-of-installation-options">HestiaCP installer options</a></p>
+              <pre><code>sudo apt update
 sudo apt install -y ca-certificates wget lsb-release
 wget -O hst-install.sh https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh
 sudo bash hst-install.sh \
   --hostname panel.example.com --email admin@example.net \
   --apache yes --exim yes --dovecot yes --named no --postgresql no</code></pre>
-          <p>These options enable Nginx in proxy mode with Apache, plus Exim and Dovecot for mail. Your DNS provider manages the DNS records. Allow access to port <code>8083</code> from your administrator’s computer. Open TCP ports <code>80</code> and <code>443</code> for a public website, and the SSH port if you use SSH.</p>
-          <ul>
-            <li><strong>Access by IP.</strong> Open <code>https://&lt;server-ip&gt;:8083</code>. Use the server’s local IP on your local network. You can access the panel by IP without a dedicated DNS record.</li>
-            <li><strong>Access by hostname.</strong> To open <code>https://panel.example.com:8083</code> with a Let’s Encrypt certificate, point the panel hostname’s <code>A</code> record to the server’s public IP, then run <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP certificates</a></li>
-          </ul>
-          <p>Create a HestiaCP user for the Flow-ra domain and give that user Bash access. Install Docker Engine, Git, and <code>jq</code> on the server. Grant the user Docker access and check <code>docker info</code> in a new session. <a href="https://hestiacp.com/docs/user-guide/users">HestiaCP users</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Install Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker access</a></p>
-
-          <h3>Set up the mail server</h3>
-          <p>The <code>A</code> record for <code>example.com</code> points to the website, and the <code>MX</code> record for the same domain directs mail to <code>mail.example.com</code>. The mailbox address is <code>noreply@example.com</code>. You can use it with a site at <code>chat.example.com</code> as well.</p>
-          <p>Your hosting provider may set up a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider. For a separate mail service, use the DNS records specified in the provider’s instructions. <a href="#en-docs-smtp">Connect Flow-ra to SMTP</a></p>
-          <ol>
-            <li>In HestiaCP, add <code>example.com</code> under <strong>Mail → Add Mail Domain</strong>. Enable DKIM, SSL, and Let’s Encrypt. Create the <code>noreply@example.com</code> mailbox under that domain. <a href="https://hestiacp.com/docs/user-guide/mail-domains">HestiaCP mail domains and accounts</a></li>
-            <li>At your DNS provider, set the <code>MX</code> record for <code>example.com</code> to <code>mail.example.com</code> with priority <code>10</code>. Copy SPF and DKIM from <strong>Mail → DNS</strong>, and add DMARC. Ask your IP provider to set the <code>PTR</code> record to the outgoing SMTP server’s hostname. That name needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP address. <a href="https://hestiacp.com/docs/server-administration/email">DNS settings for email</a></li>
-            <li>Allow TCP port <code>587</code> for SMTP with STARTTLS from <code>backend_l2</code>. Direct exchange with other mail servers requires inbound and outbound TCP port <code>25</code>. If your provider blocks outbound port <code>25</code>, configure an external <strong>SMTP Relay</strong> in HestiaCP. <a href="https://hestiacp.com/docs/user-guide/mail-domains#smtp-relay">Configure SMTP Relay</a></li>
+            </li>
+            <li>
+              <p>Follow the installer prompts. Allow access to TCP port <code>8083</code> from your administrator’s computer. For a public website, open TCP ports <code>80</code> and <code>443</code>, and the SSH port if you connect over SSH.</p>
+              <ul>
+                <li><strong>Access by IP.</strong> Open <code>https://&lt;server-ip&gt;:8083</code>. Use the server’s local IP on your local network. You can access the panel by IP without a dedicated DNS record.</li>
+                <li><strong>Access by hostname.</strong> If you want to open the panel at <code>https://panel.example.com:8083</code> and issue a Let’s Encrypt certificate for that name, point the panel hostname’s <code>A</code> record to the server’s public IP. Once the record resolves, run <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP certificates</a></li>
+              </ul>
+            </li>
+            <li>In HestiaCP, create a user for the Flow-ra domain, such as <code>flowra</code>, with Bash shell access under <strong>Advanced Options → SSH Access</strong>. After installing the panel, install Docker Engine and run <code>sudo apt install -y git jq openssl</code> on the server. Grant the trusted user permission to run Docker with <code>sudo usermod -aG docker flowra</code>. Open a new session as that user and verify <code>docker info</code>. The <code>docker</code> group grants root-equivalent privileges. <a href="https://hestiacp.com/docs/user-guide/users">HestiaCP users</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Install Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker access without sudo</a></li>
           </ol>
-          <p id="en-docs-smtp">Add these fields to the existing <code>env</code> for <code>backend_l2</code> in <code>configs.json</code>. Use the settings for your mailbox or your hosting provider’s SMTP service. After deployment, check that a sign-in code arrives at an external email address.</p>
-          <pre><code>{
+
+          <h3 id="en-docs-mail">Set up the mail server in HestiaCP</h3>
+          <p>Your hosting provider may preconfigure a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider and go to <a href="#en-docs-smtp">step 4</a>. For a separate mail service, use the DNS records from your provider’s instructions.</p>
+          <p>The <code>A</code> record for <code>example.com</code> points to the website, and the <code>MX</code> record for the same domain directs mail to <code>mail.example.com</code>. The mailbox address is <code>noreply@example.com</code>. You can also use it when hosting the site at <code>chat.example.com</code>.</p>
+          <ol>
+            <li>Under <strong>Mail → Add Mail Domain</strong>, add the mail domain <code>example.com</code>. Enable <strong>DKIM</strong>, SSL, and <strong>Use Let's Encrypt</strong> for the mail domain. Open the domain under <strong>Mail</strong>, select <strong>Add Mail Account</strong>, and create the <code>noreply@example.com</code> mailbox with a separate password. The full mailbox address serves as both the SMTP username and the sender address for sign-in codes. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Mail setup in HestiaCP</a></li>
+            <li>At your DNS provider, add an <code>MX</code> record for <code>example.com</code> with priority <code>10</code> pointing to <code>mail.example.com</code>. Use the <strong>DNS</strong> icon next to the mail domain to get the SPF and DKIM records. For initial DMARC checks, you can publish a TXT record <code>v=DMARC1; p=none</code> for <code>_dmarc.example.com</code>. Ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
+            <li>Direct mail exchange with other servers requires inbound and outbound TCP port <code>25</code>. Verify that your VPS provider allows it. TCP port <code>587</code> is required for authenticated SMTP from the <code>backend_l2</code> container. If you read mail with an IMAP client, open TCP port <code>993</code> for it. If outbound port <code>25</code> is blocked, you can configure an external <strong>SMTP Relay</strong> in the mail domain settings. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Ports and SMTP Relay in HestiaCP</a></li>
+            <li id="en-docs-smtp">
+              <p>In <code>configs.json</code>, add the following fields to the existing <code>env</code> for the <code>backend_l2</code> service. Substitute the credentials for your mailbox or your hosting provider’s SMTP service. Use the SMTP hostname from its TLS certificate. The example uses port <code>587</code> with STARTTLS. <a href="https://nodemailer.com/smtp">SMTP and STARTTLS in Nodemailer</a></p>
+              <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
   "EMAIL_USER": "noreply@example.com",
   "EMAIL_PASS": "YOUR_MAILBOX_PASSWORD",
   "HOST_NAME": "example.com"
 }</code></pre>
+            </li>
+            <li>
+              <p>Verify SMTP and its certificate from your server, substituting the hostname from <code>EMAIL_HOST</code>. After deploying Flow-ra, confirm that a sign-in code email arrives at an external email address.</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
+          </ol>
 
           <h3>Example Nginx setup in HestiaCP</h3>
+          <p>The repository includes two examples for HestiaCP with Nginx in proxy mode: the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP template</a> and the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS template</a>. HestiaCP substitutes the domain name, site directory, and certificate paths into them. <a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP web templates</a></p>
           <ol>
-            <li>Add <code>example.com</code> or your chosen subdomain under <strong>Web</strong>. In <code>configs.json</code>, set <code>backend_l2.env.HOST_NAME</code> to the site’s domain and <code>frontend.docroot</code> to its directory, <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
-            <li>Copy the example templates <code>nginx/flow-ra.tpl</code> (HTTP) and <code>nginx/flow-ra.stpl</code> (HTTPS) to <code>/usr/local/hestia/data/templates/web/nginx/</code>. These templates are for Nginx in proxy mode. <a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP web templates</a></li>
-            <li>Select the <code>flow-ra</code> proxy template for the domain and enable HTTPS in HestiaCP. You can obtain a certificate through Let's Encrypt. <a href="https://hestiacp.com/docs/user-guide/web-domains">Configure a domain in HestiaCP</a></li>
+            <li>Add the web domain <code>example.com</code> under <strong>Web</strong> using the user that will run the deployment script. If you chose a subdomain, add that instead. In <code>configs.json</code>, set <code>backend_l2.env.HOST_NAME</code> to the chosen site name and <code>frontend.docroot</code> to its directory, <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>
+              <p>Copy the templates into the HestiaCP Nginx Proxy templates directory.</p>
+              <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
+sudo install -m 644 nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl</code></pre>
+              <p>Select the <code>flow-ra</code> proxy template for the domain and enable HTTPS in HestiaCP. You can issue a certificate through Let's Encrypt. The <code>.tpl</code> template redirects HTTP to HTTPS while keeping Let’s Encrypt validation accessible. The <code>.stpl</code> template serves <code>public_html</code> and proxies API requests to <code>127.0.0.1:7777</code>, files to <code>127.0.0.1:7778</code>, and exports to <code>127.0.0.1:7779</code>. If you changed these ports in <code>configs.json</code>, update the corresponding addresses in <code>.stpl</code>. <a href="https://hestiacp.com/docs/user-guide/web-domains">Configure a domain in HestiaCP</a></p>
+            </li>
+            <li>In <code>configs.json</code>, set <code>ANNOUNCED_IP</code> (public IP or domain), the <code>VAPID_*</code> pair, and check the <a href="#en-docs-mail">mail settings</a>. Both passwords in the <code>postgres</code> block must be at least 12 characters long. Do not use a single quote in <code>appPassword</code>. For production Redis, set <code>redis.password</code> to 32–128 characters from <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code>. You can generate a suitable value with <code>openssl rand -hex 32</code>.</li>
+            <li>Make sure the current Git branch matches <code>branch</code> and there are no modified or untracked files in the repository. The script does not switch branches or run <code>git pull</code>. Run <code>./run_docker_prod.sh</code> as the HestiaCP user with Docker access.</li>
+            <li>Open the HTTP and HTTPS ports for the site. For calls, allow the <a href="#en-docs-mediasoup-ports">mediasoup ports</a>. Backend HTTP ports are published on <code>127.0.0.1</code>, while PostgreSQL, Redis, and the file service are reachable only on the internal Docker network.</li>
           </ol>
-          <p>The example HTTPS template proxies API requests to <code>127.0.0.1:7777</code>, files to <code>127.0.0.1:7778</code>, and exports to <code>127.0.0.1:7779</code>. If you change these ports in <code>configs.json</code>, update the addresses in <code>flow-ra.stpl</code>. Run <code>./run_docker_prod.sh</code> as the HestiaCP user who owns the domain and has Docker access. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">Full deployment guide in the README (Russian)</a></p>
 
-          <h3>Flow-ra settings</h3>
+          <h3 id="en-docs-mediasoup-ports">mediasoup ports for calls</h3>
+          <p>By default, <code>backend_l1.env</code> sets <code>RTC_PORT=44444</code> and <code>RTC_WORKERS=2</code>. Allow <strong>44444–44445 over both UDP and TCP</strong>. Each worker uses one port for both protocols. Browsers connect to these ports directly. Set <code>backend_l1.env.ANNOUNCED_IP</code> to the media server’s public IP address.</p>
+          <p>Sign in to HestiaCP as an administrator and open <strong>server settings (gear icon) → Firewall → Add Rule</strong>. For public calls, create two <strong>ACCEPT</strong> rules with source <code>0.0.0.0/0</code> and ports <code>44444-44445</code>. Select <strong>UDP</strong> for one rule and <strong>TCP</strong> for the other. Save both. <a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">HestiaCP firewall rules</a></p>
+          <p>You can add the same rules from the server terminal.</p>
+          <pre><code>sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 UDP 'Flow-ra WebRTC UDP'
+sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 'Flow-ra WebRTC TCP'</code></pre>
+          <p>For a different worker count, use the inclusive range from <code>RTC_PORT</code> through <code>RTC_PORT + RTC_WORKERS - 1</code>. For example, with <code>RTC_WORKERS=4</code>, this is <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> publishes the container’s actual range for both protocols and prints it on its <code>WebRTC:</code> line.</p>
+          <p>If your hosting provider has an external firewall, allow the same range there as well. If the server is behind NAT, forward these UDP and TCP ports to the server. Panel rules apply to the <code>INPUT</code> chain, while published Docker ports are forwarded through <code>FORWARD</code>. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker packet filtering</a></p>
+
+          <h3>Updates and administration</h3>
+          <p>When migrating from an older setup, move your current <code>POSTGRES_PASSWORD</code>, <code>PG_USER</code>, <code>PG_PWD</code>, and <code>PG_DB</code> values from the local <code>env.list</code> into <code>adminPassword</code>, <code>appUser</code>, <code>appPassword</code>, and <code>database</code> in the <code>postgres</code> block. Move <code>REDIS_PASSWORD</code> into <code>redis.password</code>. As long as the corresponding block is absent, the scripts keep supporting the legacy configuration. Any empty field in the new block must be filled in.</p>
+          <p>Re-running the script recreates the production containers while keeping their volumes. A new Redis password takes effect on startup. For an existing database, PostgreSQL password rotation is performed separately in SQL. The script does not apply migrations to an existing database either. Production container names start with <code>flow-ra_prod-</code>. When updating, the script replaces legacy <code>flow-ra-prod-*</code> containers labeled <code>flow-ra.environment=production</code>.</p>
+          <p>If <code>aeroponic-prod-*</code> resources were run previously, the script stops before building. They must not be mixed with the new network and empty <code>flow-ra-prod-*</code> volumes: first migrate data from the old volumes manually or remove the old deployment after backing it up.</p>
           <ul>
-            <li>For production, set <code>redis.password</code> in <code>configs.json</code>.</li>
-            <li><strong>Administrator:</strong> immediately set your own email address for <code>admin</code> and change the password (see above).</li>
-            <li><strong>Registration:</strong> <code>REGISTRATION_OFF: 1</code> in the backend_l1 <code>env</code> disables self-registration on the sign-in page (the link is hidden and the server rejects the request). An administrator can still add users in the administration section, and “Forgot password?” continues to work. Recreate the backend_l1 container after changing this setting.</li>
+            <li><strong>Administrator:</strong> immediately set your own email address for <code>admin</code> and change the password (see above; in production, the PostgreSQL container is named <code>flow-ra_prod-pg</code>).</li>
+            <li><strong>Registration:</strong> <code>REGISTRATION_OFF: 1</code> in <code>backend_l1</code>’s <code>env</code> disables self-registration on the sign-in page (the link is hidden and the server rejects the request). An administrator can still add users in the administration section, and “Forgot password?” continues to work. After changing this setting, recreate the <code>backend_l1</code> container by re-running the production script.</li>
           </ul>
-
-          <h3>mediasoup ports for calls</h3>
-          <p>The defaults are <code>RTC_PORT=44444</code> and <code>RTC_WORKERS=2</code>. Browsers connect directly to ports <strong>44444–44445 over UDP and TCP</strong>. Set <code>backend_l1.env.ANNOUNCED_IP</code> to the media server’s public IP address.</p>
-          <p>Sign in to HestiaCP as an administrator and open <strong>server settings (gear icon) → Firewall → Add Rule</strong>. Add two <strong>ACCEPT</strong> rules with source <code>0.0.0.0/0</code> and ports <code>44444-44445</code>. Select <strong>UDP</strong> for one rule and <strong>TCP</strong> for the other. Save both. <a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">HestiaCP firewall rules</a></p>
-          <p>If you change these settings, open the range from <code>RTC_PORT</code> through <code>RTC_PORT + RTC_WORKERS - 1</code>. With <code>RTC_WORKERS=4</code> starting at <code>44444</code>, this is <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> publishes and prints the range on its <code>WebRTC:</code> line. Allow the same range in your hosting provider’s firewall if one is in use. If the server is behind NAT, forward the range to it over UDP and TCP. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker packet filtering</a></p>
+          <p>When self-registration is disabled, the sign-in page can display a personal-use notice with references to Russian legislation. In <code>configs.json</code>, this is controlled by <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> shows the notice (default) and <code>0</code> hides it. The setting takes effect when the frontend is built, or in development mode when the frontend restarts with the new environment. Registration availability itself is controlled by <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
+          <p>Contact links below the sign-in form are configured by the first three fields at the root of <code>configs.json</code>. Set <code>contactTelegram</code> to a full URL such as <code>https://t.me/flowra_support</code>, <code>contactVk</code> to <code>https://vk.com/flowra_chat</code>, and <code>contactEmail</code> to an email address such as <code>support@example.org</code>. An empty string hides the corresponding link. If all three fields are empty, the entire contacts row is hidden. Changes apply on the next frontend build or when the development frontend container is recreated.</p>
 
           <h2 id="en-docs-ldap">Corporate domain sign-in (LDAP / Active Directory)</h2>
           <p>
-            Disabled by default. Enable it with backend_l2 environment variables
-            in <code>configs.json</code> (recreate the backend_l2 container after changing them):
+            Disabled by default. Enable it with <code>backend_l2</code> environment variables
+            in <code>configs.json</code> (recreate the <code>flow-ra_backend_l2</code> container after changing them):
           </p>
           <div class="public-table-wrap">
             <table>
@@ -1056,17 +1252,17 @@ sudo bash hst-install.sh \
           <p>Users who are not in the domain cannot sign in while LDAP is enabled, including <code>admin</code> from a new database. After a domain user's first sign-in, grant them “User administration” permission by adding a row to <code>rep_users_rights</code> with permission 1004. For <code>ldaps://</code> with a certificate from an internal certificate authority, set <code>NODE_EXTRA_CA_CERTS</code> to the root certificate path inside the container.</p>
 
           <h3 id="en-docs-ldap-dev">Development test domain</h3>
-          <p>The <code>d-ldap</code> container (172.18.0.9) is a Samba AD domain controller with the same attributes and responses as Active Directory. Enable it with the <code>ldap</code> block in <code>configs.json</code> (see <code>configs_example.json</code>):</p>
+          <p>The <code>flow-ra_d-ldap</code> container (network name <code>d-ldap</code>, 172.18.0.9) is a Samba AD domain controller with the same attributes and responses as Active Directory. Enable it with the <code>ldap</code> block in <code>configs.json</code> (see <code>configs_example.json</code>):</p>
           <ul>
             <li><code>run: 1</code> — <code>run_docker_dev.sh</code> starts the container; it can also be recreated separately with <code>./run_docker_ldap_dev.sh</code>;</li>
-            <li><code>forBackendL2: 1</code> — if backend_l2 <code>env</code> contains <code>LDAP_RUN: 1</code>, application sign-in uses this domain: its address and accounts replace <code>LDAP_URL</code>, <code>LDAP_DOMAIN</code>, <code>LDAP_URL_ATTR</code>, and <code>LDAP_SA_*</code> from <code>env</code>. With <code>LDAP_RUN: 0</code>, sign-in remains regular even if the container is running. Restart <code>run_docker_dev.sh</code> after changing this setting;</li>
+            <li><code>forBackendL2: 1</code> — if <code>backend_l2</code> <code>env</code> contains <code>LDAP_RUN: 1</code>, application sign-in uses this domain: its address and accounts replace <code>LDAP_URL</code>, <code>LDAP_DOMAIN</code>, <code>LDAP_URL_ATTR</code>, and <code>LDAP_SA_*</code> from <code>env</code>. With <code>LDAP_RUN: 0</code>, sign-in remains regular even if the container is running. Restart <code>run_docker_dev.sh</code> after changing this setting;</li>
             <li><code>realm</code>, <code>netbios</code> — domain name (defaults: <code>corp.local</code>, <code>CORP</code>, search base <code>DC=corp,DC=local</code>). Changing them recreates the domain;</li>
             <li><code>adminPass</code> — <code>Administrator</code> password; <code>saLogin</code>/<code>saPass</code> — service account (<code>"saLogin":""</code> disables it); <code>demoLogin</code>/<code>demoPass</code> — manual sign-in user (<code>ivanov</code> by default);</li>
             <li><code>port</code>/<code>portTls</code> — LDAP and LDAPS on host <code>127.0.0.1</code> (10389/10636) for browsing the directory, for example in Apache Directory Studio;</li>
             <li><code>privileged: 1</code> — use this if the domain cannot be created without <code>--cap-add SYS_ADMIN</code> (Samba stores permissions in the <code>security.*</code> xattr).</li>
           </ul>
-          <p>The domain and users are stored in the <code>ldap-data</code> volume. To recreate them, run <code>docker rm -f d-ldap &amp;&amp; docker volume rm ldap-data</code>, then <code>./run_docker_ldap_dev.sh</code>. The container is for development only: unencrypted <code>ldap://</code> sign-in is allowed, and passwords are stored in <code>configs.json</code>.</p>
-          <p>The end-to-end tests detect domain sign-in automatically: <code>run_pw.sh</code> passes them the same <code>LDAP_*</code> values as backend_l2. In this mode, test users are created in the directory (through <code>ldaps://</code> as <code>Administrator</code>) instead of registering in the application. Sign-in requires no email code, and the 2FA test is skipped. Instead, LDAP tests cover disabled registration, recovery and password changes, an incorrect password, an account disabled in the domain, signing in to an existing account, full-name updates from the domain, and blocking in the application. Tests require the <code>ldapts</code> library: run <code>npm ci</code> in the <code>playwright</code> container.</p>
+          <p>The domain and users are stored in the <code>ldap-data</code> volume. To recreate them, run <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>, then <code>./run_docker_ldap_dev.sh</code>. The container is for development only: unencrypted <code>ldap://</code> sign-in is allowed, and passwords are stored in <code>configs.json</code>.</p>
+          <p>The end-to-end tests detect domain sign-in automatically: <code>run_pw.sh</code> passes them the same <code>LDAP_*</code> values as <code>backend_l2</code>. In this mode, test users are created in the directory (through <code>ldaps://</code> as <code>Administrator</code>) instead of registering in the application. Sign-in requires no email code, and the 2FA test is skipped. Instead, LDAP tests cover disabled registration, recovery and password changes, an incorrect password, an account disabled in the domain, signing in to an existing account, full-name updates from the domain, and blocking in the application. Tests require the <code>ldapts</code> library: run <code>npm ci</code> in the <code>flow-ra_playwright</code> container.</p>
 
           <h2 id="en-docs-legal">Legal notice</h2>
           <p>The author distributes the software and does not operate other people's servers. Anyone who runs a public server is responsible for complying with their country's laws on personal data, communications, and organizers of information distribution. In Russia, this includes Federal Laws 149-FZ and 152-FZ in particular.</p>
@@ -1075,7 +1271,7 @@ sudo bash hst-install.sh \
           <p>Copyright © 2021–2026 Evgenyi Rassadnikov.</p>
           <p>The software is distributed under the <strong>GNU Affero General Public License v3.0</strong> (<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>). If you modify the software and let others use it over a network, you must provide the source code of your version.</p>
           <p><strong>Commercial license.</strong> A commercial license is available to companies for which AGPL is unsuitable (proprietary modifications or integration into a proprietary product). Contact the author through the repository's Issues.</p>
-          <p>Evgeny Rassadnikov’s original book text, its translations, and his illustrations are available under <a href="/book-en.html#book-license">CC BY 4.0 with attribution</a>.</p>
+          <p><strong>Book <a href="/book-en.html#book-license">“Multidimensional Thinking: An AI Perspective”</a>.</strong> © Evgeny Alekseyevich Rassadnikov. The author’s text, its English and Chinese translations, and the author’s illustrations are distributed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">Creative Commons Attribution 4.0 International (CC BY 4.0)</a>. They may be copied, translated, and adapted, including for commercial purposes. When redistributing, credit the author, link to the license, and indicate any changes made. Third-party quotations, including lines from the song “Borders” by M.I.A. and their translations, are excluded from this license.</p>
           <p>To propose changes, see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>. To report a vulnerability, see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
           <h2 id="en-docs-windows-wsl">Prepare Windows 11 for Flow-ra</h2>
           <p>This guide prepares your computer to run Flow-ra locally. Docker Desktop runs on Windows, and you’ll run Git commands and project scripts in Ubuntu 26.04 LTS under WSL 2. Initial setup requires Windows administrator access and an internet connection.</p>
@@ -1131,7 +1327,7 @@ openssl version</code></pre>
           <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
 realpath "$HOME/flow-ra-data/files"</code></pre>
           <p>Save the absolute path to the attachments directory printed by <code>realpath</code>. When you fill in <code>configs.json</code>, use it as the <code>pathFilesMount</code> value for the <code>files</code> service. For example, the path for the user <code>ivan</code> would be <code>/home/ivan/flow-ra-data/files</code>.</p>
-          <p>The repository will be cloned to <code>~/nodejs/flow-ra</code>. Run <code>git clone</code> and the subsequent commands in the same Ubuntu environment. <a href="#en-docs-development">Quick start (development)</a></p>
+          <p>Now proceed to the <code>git clone</code> command in <a href="#en-docs-development">“Quick start (development)”</a>. Run it and the subsequent commands in the same Ubuntu environment. The repository will be cloned to <code>~/nodejs/flow-ra</code>.</p>
 
           <a class="public-top-link" href="#root">Back to the sign-in form ↑</a>
           </article>
@@ -1139,7 +1335,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <p class="public-eyebrow">Flow-ra · 开源项目</p>
           <h1 id="zh-documentation-title">文档</h1>
           <p class="public-lead">
-            自托管即时通讯系统，支持视频通话：聊天、群组和频道，通过自有 mediasoup SFU 服务器进行通话和会议，
+            属于您自己的即时通讯应用，支持视频通话：聊天、群组和频道，通过自有 mediasoup SFU 服务器进行通话和会议，
             并提供带推送通知的 PWA。所有数据都保存在您的服务器上。
           </p>
           <button type="button" class="public-doc-download">下载文档（HTML）</button>
@@ -1207,35 +1403,58 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <p>无论选择哪种方式，最主要的保护都是信任服务器管理者。最理想的情况是，这个人就是您自己。</p>
 
           <h2 id="zh-docs-architecture">架构</h2>
-          <pre aria-label="Flow-ra 本地开发架构图"><code>浏览器（React SPA、PWA）
-   │ HTTPS / WebSocket
-nginx :443 ── /api、/auth ──► backend_l1  网关：浏览器和 backend_l2 的 WebSocket、通话、Web 推送
-           ├─ /files ──────► backend_l1  独立的文件上传和下载进程
-           └─ / ───────────► frontend（Vite）
-backend_l1 ─ 媒体进程 ─ mediasoup（SFU），UDP/TCP 端口 RTC_PORT…RTC_PORT+RTC_WORKERS-1
-backend_l2  业务逻辑（API），backend_l1 的 WebSocket 客户端 ─► PostgreSQL 16、Redis
-files       文件存储（Express）</code></pre>
+          <p>服务交互架构图（生产环境中由宿主机 Nginx 直接提供 <code>frontend.docroot</code> 中的静态文件；开发环境中由 Nginx 容器将 <code>/</code> 转发到 Vite <code>:3000</code>）。</p>
+          <pre aria-label="Flow-ra 架构图"><code>浏览器 / PWA（React 17 SPA、Service Worker）
+  ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
+  │                                 ├─ /             ──► docroot 静态文件（开发：Vite :3000）
+  │                                 ├─ /api, /auth/* ──► backend_l1 :7777（main）
+  │                                 ├─ /files/*      ──► backend_l1 :7778（files + 头像缓存）
+  │                                 └─ /export/get   ──► backend_l1 :7779（export，CSV 流）
+  └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► 直连 backend_l1（media）
+
+backend_l1 — 网关（Node.js 集群，进程间通过 apiRelay Unix 套接字通信）
+  ├─ main (:7777)       浏览器（/api）与 backend_l2（/gateway）WS、通话与房间、/auth/*
+  │   ├─► Web Push      向浏览器推送服务发送加密通知
+  │   └─► Redis         服务间密钥、导出凭据、IP 与房间封禁
+  ├─ media              mediasoup 工作进程（SFU，音视频与屏幕共享）；与 main 通过 Unix 套接字通信
+  ├─ files (:7778)      文件工作进程：经 main 校验权限 ──► HTTP 转发至 files (:3778)
+  └─ export (:7779)     将 l2 的 POST /export/push 数据流直接对接到 GET /export/get
+  ▲
+  │  内部网络：l2 WS 客户端 ──► main (:7777/gateway)，导出流 ──► export (:7779)
+  ▼
+backend_l2 — 业务逻辑（api/**、EXPORT_WORKERS 导出工作线程池）
+  ├─► PostgreSQL 16           用户、权限、聊天、消息、审计日志
+  ├─► Redis                   与 l1 共用：usr_* 会话、2FA 验证码、权限同步、分布式锁
+  ├─► files (:3778)           清理未关联消息的临时上传（POST /files/del）
+  ├─► SMTP                    发送登录与找回密码验证码邮件（开发：Mailpit）
+  └─► LDAP / Active Directory 企业域登录，可选（开发：Samba AD）
+
+files (:3778) — 文件服务（Express，CLUSTER_COUNT 工作进程集群）
+  └─► PATH_FILES_SERVER       为 backend_l1 读写文件，按 USER_FILES_TTL_DAYS 定期清理旧附件</code></pre>
           <div class="public-table-wrap">
             <table>
               <thead>
                 <tr><th>目录</th><th>内容</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>frontend/</code></td><td>React 17、react-router、zustand、react-bootstrap、mediasoup-client</td></tr>
-                <tr><td><code>backend_l1/</code></td><td>网关：WebSocket、通话和房间、mediasoup、Web 推送、文件上传</td></tr>
-                <tr><td><code>backend_l2/</code></td><td>API（<code>api/**</code>）、SQL 架构（<code>sql/postgres</code>）、PostgreSQL 和邮件集成</td></tr>
-                <tr><td><code>files/</code></td><td>文件服务器和旧附件清理</td></tr>
-                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发用的 Nginx 容器配置和适用于 HestiaCP 的 Nginx 示例模板</td></tr>
-                <tr><td><code>playwright/</code></td><td>端到端测试</td></tr>
+                <tr><td><code>frontend/</code></td><td>SPA 与 PWA：React 17、react-router、zustand、react-bootstrap、mediasoup-client、Service Worker（Web 推送）</td></tr>
+                <tr><td><code>backend_l1/</code></td><td>网关（基于 <code>apiRelay</code> Unix 套接字的 <code>main</code>、<code>media</code>、<code>files</code>、<code>export</code> 集群）：WebSocket、通话和房间、mediasoup（SFU）、Web 推送、文件与 CSV 导出流转发</td></tr>
+                <tr><td><code>backend_l2/</code></td><td>API（<code>api/**</code>）、<code>backend_l1</code> 的 WebSocket 客户端、消息导出工作线程、SQL 架构与迁移（<code>sql/postgres</code>），以及 PostgreSQL、Redis、SMTP 和 LDAP / Active Directory 集成</td></tr>
+                <tr><td><code>files/</code></td><td>文件服务（Express 集群）、附件与头像存储，以及按 <code>USER_FILES_TTL_DAYS</code> 每小时清理旧文件</td></tr>
+                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发环境的 Nginx 容器配置，以及适用于 HestiaCP 的 Nginx Proxy 示例模板（按会话隔离的头像缓存，<code>:7777</code> / <code>:7778</code> / <code>:7779</code> 路由）</td></tr>
+                <tr><td><code>ldap-dev/</code></td><td>用于开发和测试 LDAP 登录的 Samba AD 域控制器容器</td></tr>
+                <tr><td><code>playwright/</code></td><td>容器化端到端测试（普通登录与 LDAP 模式）</td></tr>
               </tbody>
             </table>
           </div>
           <p>详细的模块和协议说明见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CLAUDE.md" target="_blank" rel="noopener noreferrer">CLAUDE.md</a>。</p>
 
           <h2 id="zh-docs-development">快速开始（开发）</h2>
+          <p>在 Windows 11 上，请先按照 <a href="#zh-docs-windows-wsl">WSL 2 指南</a>准备 Ubuntu 26.04 和 Docker。</p>
+          <p>如需部署到服务器，请参阅<a href="#zh-docs-hestia">在 Ubuntu 26.04 LTS 上安装 HestiaCP</a>。</p>
           <p>
             需要 Linux、Docker、bash、<code>jq</code> 和 <code>openssl</code>。
-            启动脚本要求项目位于 <code>~/nodejs/flow-ra</code>。
+            请在项目工作副本的根目录运行脚本。启动容器之前，它会通过该副本已配置的 <code>origin</code> 更新 <code>configs.json</code> 中指定的分支。
           </p>
           <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git ~/nodejs/flow-ra
 cd ~/nodejs/flow-ra
@@ -1244,90 +1463,129 @@ install -m 600 configs_example.json configs.json
 ./run_docker_dev.sh</code></pre>
           <p>请务必在 <code>configs.json</code> 中填写：</p>
           <ul>
-            <li>在 <code>postgres</code> 中，将管理员 <code>postgres</code> 的密码填入 <code>adminPassword</code>，并用 <code>appUser</code>、<code>appPassword</code> 和 <code>database</code> 指定应用的用户名、密码和数据库名。</li>
+            <li><code>postgres.adminPassword</code>——数据库管理员 <code>postgres</code> 的密码。在 <code>postgres.appUser</code>、<code>postgres.appPassword</code> 和 <code>postgres.database</code> 中设置单独的应用用户、密码和数据库名。<code>backend_l2</code> 和 Playwright 会使用这些凭据。</li>
             <li><code>ANNOUNCED_IP</code>——您的机器在局域网中的 IP 地址，浏览器通过它连接媒体服务器；</li>
             <li><code>VAPID_PUBLIC_KEY</code> / <code>VAPID_PRIVATE_KEY</code>——推送通知密钥（<code>npx web-push generate-vapid-keys</code>）；</li>
             <li><code>mailpit.run: 1</code>——邮件（登录验证码）将发送到本地 Mailpit：<a href="http://127.0.0.1:8025">http://127.0.0.1:8025</a>。</li>
           </ul>
           <h3 id="zh-docs-cpu">CPU 限额与工作进程数</h3>
           <p>开发环境和生产环境都按工作进程或线程的数量计算 CPU 限额。要调整限额，请在 <code>configs.json</code> 的 <code>projects</code> 数组中设置各服务的 <code>env</code> 字段。重新创建容器后，配置即生效。</p>
-          <ul>
-            <li><code>backend_l1</code> 的 CPU 限额为 <code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code>，分别对应文件工作进程、通话工作进程和一个 WebSocket 进程。默认值为 <code>2 + 2 + 1 = 5</code>。</li>
-            <li><code>backend_l2</code> 的 CPU 限额为 <code>EXPORT_WORKERS + 1</code>，对应导出线程和一个主进程。默认值为 <code>2 + 1 = 3</code>。</li>
-            <li><code>files</code> 的 CPU 限额为 <code>CLUSTER_COUNT</code>，等于文件服务的工作进程数。默认值为 <code>2</code>。</li>
-          </ul>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>服务</th><th>CPU 限额计算</th><th>默认值</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>backend_l1</code></td><td><code>FILES_CLUSTER_COUNT + RTC_WORKERS + 1</code>。文件与通话工作进程加上 WebSocket 进程</td><td><code>2 + 2 + 1 = 5</code></td></tr>
+                <tr><td><code>backend_l2</code></td><td><code>EXPORT_WORKERS + 1</code>。导出线程加上主进程</td><td><code>2 + 1 = 3</code></td></tr>
+                <tr><td><code>files</code></td><td><code>CLUSTER_COUNT</code>。文件服务工作进程</td><td><code>2</code></td></tr>
+              </tbody>
+            </table>
+          </div>
           <p>请使用正整数。导出线程池最多使用 8 个线程。<code>RTC_WORKERS</code> 还决定从 <code>RTC_PORT</code> 开始发布多少个 WebRTC 端口。</p>
-          <p>在开发环境和生产环境中，PostgreSQL 的默认 CPU 限额均为 4。要修改限额，请在 <code>configs.json</code> 中将 <code>postgres.cpus</code> 设为正数。完整启动开发环境时，脚本也会更新现有 PostgreSQL 容器的 CPU 限额。</p>
+          <p>PostgreSQL 默认获得 <strong>4 个 CPU</strong>（<code>postgres.cpus</code>）、<strong>6000 MB</strong> 容器内存（<code>postgres.memoryMb</code>）和 <strong><code>work_mem = 32MB</code></strong>（<code>postgres.workMemMb</code>），<code>backend_l2</code> 连接池默认为 <strong><code>40</code></strong> 个连接（<code>postgres.poolMax</code>），空闲超时为 <strong><code>300000</code> 毫秒</strong>（<code>postgres.poolIdleTimeoutMs</code>）。如有需要，所有这些字段都可在 <code>configs.json</code> 的 <code>postgres</code> 块中覆盖。完整启动开发环境时，脚本也会更新现有 PostgreSQL 容器的限额和 <code>work_mem</code>。</p>
           <p>
             首次启动时，<code>nginx-dev/certs/gen_dev_certs.sh</code> 会创建本地证书颁发机构和 HTTPS 证书。
             请在浏览器中将 <code>nginx-dev/certs/ca/rootCA.crt</code> 添加为受信任证书
             （说明见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx-dev/certs/README.md" target="_blank" rel="noopener noreferrer">nginx-dev/certs/README.md</a>），
             然后打开 <a href="https://localhost">https://localhost</a>。
           </p>
+          <p>Docker 容器名称以 <code>flow-ra_</code> 开头，例如 <code>flow-ra_backend_l1</code> 和 <code>flow-ra_nginx-dev</code>。在 Docker 网络内，各服务仍可通过原有地址访问，因此更新后现有的 <code>configs.json</code> 和证书仍可继续使用。</p>
           <p><strong>管理员首次登录。</strong>新数据库中有一个没有邮箱地址的 <code>admin</code> 用户，但每次登录都需要邮箱验证码。请设置该用户的邮箱地址，然后通过登录页面的“忘记密码？”设置密码：</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
           <p>端到端测试：<code>./run_pw.sh</code>（在容器中运行 Playwright，参见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>）。</p>
 
           <h2 id="zh-docs-production">服务器部署</h2>
-          <p><code>run_docker_prod.sh</code> 在 Docker 中启动 <code>backend_l1</code>、<code>backend_l2</code>、<code>files</code>、PostgreSQL 和 Redis，并将前端发布为静态文件。服务器上已安装的 Nginx 提供这些静态文件、处理 HTTPS，并将请求转发给应用。</p>
+          <p><code>run_docker_prod.sh</code> 在 Docker 中启动五个服务：<code>backend_l1</code>、<code>backend_l2</code>、<code>files</code>、PostgreSQL 和 Redis。脚本会构建前端并将静态文件发布到 <code>frontend.docroot</code>。服务器上已安装的 Nginx 提供这些静态文件、处理 HTTPS，并将请求转发给应用。</p>
+
           <h3 id="zh-docs-hestia">在 Ubuntu 26.04 LTS 上安装 HestiaCP</h3>
           <p>许多主机服务商提供预装 HestiaCP 的 VPS。选择这类服务器后，可使用服务商提供的账户信息登录面板，并跳过安装程序。请完成 DNS 设置，为用户配置 Docker 访问权限，然后配置 Flow-ra 的站点域名。</p>
-          <p>准备一台全新安装 Ubuntu Server 26.04 LTS 的 VPS 或自有服务器。通过 SSH 或服务器控制台执行命令。Flow-ra 可以部署在主域名 <code>example.com</code>，也可以部署在子域名 <code>chat.example.com</code>。本例使用 <code>https://example.com</code>。请将所选域名的 <code>A</code> 记录指向服务器公网 IP。DNS 设置界面通常用 <code>@</code> 表示主域名。若在这台服务器上运行 SMTP，请为 <code>mail.example.com</code> 添加记录。启用网页邮箱时也要添加 <code>webmail.example.com</code>。请在 <code>--hostname</code> 中填写服务器的完整域名，并使用有效的管理员邮箱。<a href="https://hestiacp.com/docs/introduction/getting-started">HestiaCP 官方安装指南</a></p>
-          <pre><code>sudo apt update
+          <ol>
+            <li>准备一台全新安装 Ubuntu Server 26.04 LTS 的 VPS 或自有服务器。通过 SSH 或服务器控制台执行命令。Flow-ra 可以部署在主域名 <code>example.com</code>，也可以部署在子域名 <code>chat.example.com</code>。本指南以 <code>https://example.com</code> 为例。请在 DNS 服务商处将所选域名的 <code>A</code> 记录指向服务器公网 IP。DNS 编辑器中通常用 <code>@</code> 表示主域名。若在这台服务器上运行 SMTP，请为 <code>mail.example.com</code> 添加记录；若使用网页邮箱，还需添加 <code>webmail.example.com</code>。<a href="https://hestiacp.com/docs/introduction/getting-started">HestiaCP 系统要求</a></li>
+            <li>
+              <p>在下列命令的 <code>--hostname</code> 中填写服务器的完整域名，并替换管理员邮箱。安装程序会启用与 Apache 配合使用的 Nginx 代理模式（对应本指南中的模板目录），以及 Exim 和 Dovecot 邮件服务。本例中 DNS 由外部服务商管理。<a href="https://hestiacp.com/docs/introduction/getting-started#list-of-installation-options">HestiaCP 安装选项</a></p>
+              <pre><code>sudo apt update
 sudo apt install -y ca-certificates wget lsb-release
 wget -O hst-install.sh https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install.sh
 sudo bash hst-install.sh \
   --hostname panel.example.com --email admin@example.net \
   --apache yes --exim yes --dovecot yes --named no --postgresql no</code></pre>
-          <p>这些选项会启用与 Apache 配合使用的 Nginx 代理，以及 Exim 和 Dovecot 邮件服务。DNS 由外部服务商管理。请允许管理员的电脑访问 <code>8083</code> 端口。站点对公网开放时，请放行 TCP <code>80</code> 和 <code>443</code> 端口。使用 SSH 时，请放行 SSH 端口。</p>
-          <ul>
-            <li><strong>通过 IP 访问。</strong>打开 <code>https://&lt;服务器IP&gt;:8083</code>。在局域网中请填写服务器的局域网 IP。通过 IP 访问控制面板无需单独配置 DNS 记录。</li>
-            <li><strong>通过域名访问。</strong>若要通过 <code>https://panel.example.com:8083</code> 使用 Let’s Encrypt 证书，请将面板域名的 <code>A</code> 记录指向服务器公网 IP，然后运行 <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>。<a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP 证书</a></li>
-          </ul>
-          <p>在 HestiaCP 中为 Flow-ra 站点创建用户，并允许该用户使用 Bash。在服务器上安装 Docker Engine、Git 和 <code>jq</code>。授予该用户 Docker 访问权限，然后在新会话中运行 <code>docker info</code> 进行检查。<a href="https://hestiacp.com/docs/user-guide/users">HestiaCP 用户</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">安装 Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker 访问权限</a></p>
-
-          <h3>配置邮件服务器</h3>
-          <p><code>example.com</code> 的 <code>A</code> 记录指向网站，同一域名的 <code>MX</code> 记录将邮件投递到 <code>mail.example.com</code>。邮箱地址为 <code>noreply@example.com</code>。即使网站使用 <code>chat.example.com</code>，也可以使用这个邮箱。</p>
-          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。<a href="#zh-docs-smtp">将 Flow-ra 连接到 SMTP</a></p>
-          <ol>
-            <li>在 HestiaCP 中通过 <strong>Mail → Add Mail Domain</strong> 添加邮件域 <code>example.com</code>。启用 DKIM、SSL 和 Let’s Encrypt，然后在该域下创建邮箱 <code>noreply@example.com</code>。<a href="https://hestiacp.com/docs/user-guide/mail-domains">HestiaCP 邮件域和账号</a></li>
-            <li>在 DNS 服务商处将 <code>example.com</code> 的 <code>MX</code> 记录指向 <code>mail.example.com</code>，优先级设为 <code>10</code>。从 <strong>Mail → DNS</strong> 复制 SPF 和 DKIM 记录，并添加 DMARC 记录。请让 IP 服务商将 <code>PTR</code> 记录指向出站 SMTP 服务器的主机名。该主机名的 <code>A</code> 或 <code>AAAA</code> 记录应指向同一个 IP。<a href="https://hestiacp.com/docs/server-administration/email">邮件 DNS 设置</a></li>
-            <li>允许 <code>backend_l2</code> 使用 TCP <code>587</code> 端口通过 STARTTLS 连接 SMTP。与其他邮件服务器直接收发邮件需要入站和出站 TCP <code>25</code> 端口。如果服务商封锁了出站 <code>25</code> 端口，请在 HestiaCP 中配置外部 <strong>SMTP Relay</strong>。<a href="https://hestiacp.com/docs/user-guide/mail-domains#smtp-relay">配置 SMTP 中继</a></li>
+            </li>
+            <li>
+              <p>按照安装程序提示完成安装。请允许管理员的电脑访问 TCP <code>8083</code> 端口。站点对公网开放时，请放行 TCP <code>80</code> 和 <code>443</code> 端口；使用 SSH 时，请放行 SSH 端口。</p>
+              <ul>
+                <li><strong>通过 IP 访问。</strong>打开 <code>https://&lt;服务器IP&gt;:8083</code>。在局域网中请填写服务器的局域网 IP。通过 IP 访问控制面板无需单独配置 DNS 记录。</li>
+                <li><strong>通过域名访问。</strong>若要通过 <code>https://panel.example.com:8083</code> 访问面板并申请 Let’s Encrypt 证书，请将面板域名的 <code>A</code> 记录指向服务器公网 IP。记录生效后，运行 <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>。<a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP 证书</a></li>
+              </ul>
+            </li>
+            <li>在 HestiaCP 中为 Flow-ra 站点创建用户（例如 <code>flowra</code>），并在 <strong>Advanced Options → SSH Access</strong> 中授予 Bash 访问权限。安装面板后，在服务器上安装 Docker Engine，并执行 <code>sudo apt install -y git jq openssl</code>。使用 <code>sudo usermod -aG docker flowra</code> 授予受信任用户运行 Docker 的权限。以该用户打开新会话并检查 <code>docker info</code>。<code>docker</code> 用户组具有等同于 root 的权限。<a href="https://hestiacp.com/docs/user-guide/users">HestiaCP 用户</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">安装 Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">免 sudo 使用 Docker</a></li>
           </ol>
-          <p id="zh-docs-smtp">将下列字段添加到 <code>configs.json</code> 中 <code>backend_l2</code> 服务现有的 <code>env</code> 对象。请填写您自己的邮箱或主机服务商提供的 SMTP 参数。部署后，请确认外部邮箱可以收到登录验证码。</p>
-          <pre><code>{
+
+          <h3 id="zh-docs-mail">在 HestiaCP 中配置邮件服务器</h3>
+          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码，然后直接转到<a href="#zh-docs-smtp">第 4 步</a>。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。</p>
+          <p><code>example.com</code> 的 <code>A</code> 记录指向网站，同一域名的 <code>MX</code> 记录将邮件投递到 <code>mail.example.com</code>。邮箱地址为 <code>noreply@example.com</code>。即使网站部署在 <code>chat.example.com</code>，也可以使用这个邮箱。</p>
+          <ol>
+            <li>在 <strong>Mail → Add Mail Domain</strong> 中添加邮件域 <code>example.com</code>。为邮件域启用 <strong>DKIM</strong>、SSL 和 <strong>Use Let's Encrypt</strong>。在 <strong>Mail</strong> 中打开该域名，点击 <strong>Add Mail Account</strong>，创建带独立密码的邮箱 <code>noreply@example.com</code>。完整的邮箱地址同时作为 SMTP 登录名和登录验证码的发件人地址。<a href="https://hestiacp.com/docs/user-guide/mail-domains">在 HestiaCP 中配置邮件</a></li>
+            <li>在 DNS 服务商处为 <code>example.com</code> 添加 <code>MX</code> 记录，优先级为 <code>10</code>，目标为 <code>mail.example.com</code>。点击邮件域旁的 <strong>DNS</strong> 图标获取 SPF 和 DKIM 记录。进行初始 DMARC 验证时，可为 <code>_dmarc.example.com</code> 发布 TXT 记录 <code>v=DMARC1; p=none</code>。请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
+            <li>与其他邮件服务器直接交换邮件需要入站和出站 TCP <code>25</code> 端口，请确认 VPS 服务商未封锁该端口。<code>backend_l2</code> 容器进行带身份验证的 SMTP 连接需要 TCP <code>587</code> 端口。如果使用 IMAP 客户端收信，请为其放行 TCP <code>993</code> 端口。如果出站 <code>25</code> 端口被封锁，可在邮件域设置中配置外部 <strong>SMTP Relay</strong>。<a href="https://hestiacp.com/docs/user-guide/mail-domains">HestiaCP 端口与 SMTP Relay</a></li>
+            <li id="zh-docs-smtp">
+              <p>将下列字段添加到 <code>configs.json</code> 中 <code>backend_l2</code> 服务现有的 <code>env</code> 对象中。请填写您自己的邮箱或主机服务商 SMTP 服务的参数，并使用证书中的 SMTP 服务器主机名。示例使用带 STARTTLS 的 <code>587</code> 端口。<a href="https://nodemailer.com/smtp">Nodemailer 中的 SMTP 与 STARTTLS</a></p>
+              <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
   "EMAIL_USER": "noreply@example.com",
   "EMAIL_PASS": "邮箱密码",
   "HOST_NAME": "example.com"
 }</code></pre>
+            </li>
+            <li>
+              <p>在服务器上替换 <code>EMAIL_HOST</code> 中的主机名，检查 SMTP 连接与证书。部署 Flow-ra 后，请确认外部邮箱能够收到登录验证码邮件。</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
+          </ol>
 
           <h3>在 HestiaCP 中配置 Nginx 的示例</h3>
+          <p>仓库中提供了两个适用于代理模式 Nginx 的 HestiaCP 示例模板：<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP 模板</a>和<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS 模板</a>。HestiaCP 会自动填入域名、网站目录和证书路径。<a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP 模板</a></p>
           <ol>
-            <li>在 <strong>Web</strong> 中添加 <code>example.com</code> 或所选子域名。在 <code>configs.json</code> 中，将 <code>backend_l2.env.HOST_NAME</code> 设为站点域名，将 <code>frontend.docroot</code> 设为其目录 <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>。</li>
-            <li>将两个示例模板 <code>nginx/flow-ra.tpl</code>（HTTP）和 <code>nginx/flow-ra.stpl</code>（HTTPS）复制到 <code>/usr/local/hestia/data/templates/web/nginx/</code>。这些模板适用于以代理模式运行的 Nginx。<a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP 站点模板</a></li>
-            <li>为该站点选择 <code>flow-ra</code> 代理模板，并在 HestiaCP 中启用 HTTPS。您可以通过 Let's Encrypt 申请证书。<a href="https://hestiacp.com/docs/user-guide/web-domains">在 HestiaCP 中配置站点</a></li>
+            <li>在用于运行部署脚本的用户下，于 <strong>Web</strong> 中添加网站域名 <code>example.com</code>（若使用子域名则添加该子域名）。在 <code>configs.json</code> 中，将所选域名填入 <code>backend_l2.env.HOST_NAME</code>，将对应目录 <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code> 填入 <code>frontend.docroot</code>。</li>
+            <li>
+              <p>将模板复制到 HestiaCP 的 Nginx Proxy 模板目录中。</p>
+              <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
+sudo install -m 644 nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl</code></pre>
+              <p>为该域名选择 <code>flow-ra</code> 代理模板，并在 HestiaCP 中启用 HTTPS。您可以通过 Let's Encrypt 申请证书。<code>.tpl</code> 模板会将 HTTP 重定向到 HTTPS，同时保留 Let’s Encrypt 验证路径。<code>.stpl</code> 模板提供 <code>public_html</code> 静态文件，并将 API 转发到 <code>127.0.0.1:7777</code>、文件转发到 <code>127.0.0.1:7778</code>、导出转发到 <code>127.0.0.1:7779</code>。如果在 <code>configs.json</code> 中修改了这些端口，请同步更新 <code>.stpl</code> 中的对应地址。<a href="https://hestiacp.com/docs/user-guide/web-domains">在 HestiaCP 中配置站点</a></p>
+            </li>
+            <li>在 <code>configs.json</code> 中设置 <code>ANNOUNCED_IP</code>（公网 IP 或域名）和 <code>VAPID_*</code> 密钥对，并检查<a href="#zh-docs-mail">邮件设置</a>。<code>postgres</code> 块中的两个密码均需至少 12 个字符，且 <code>appPassword</code> 中不能包含单引号。对于生产环境 Redis，请将 <code>redis.password</code> 设为 32–128 个来自 <code>A–Z</code>、<code>a–z</code>、<code>0–9</code>、<code>_</code>、<code>-</code> 的字符，可通过 <code>openssl rand -hex 32</code> 生成。</li>
+            <li>确认当前 Git 分支与 <code>branch</code> 一致，且仓库中没有已修改或未跟踪的文件。该脚本不会自动切换分支，也不会执行 <code>git pull</code>。使用拥有 Docker 访问权限的 HestiaCP 用户运行：<code>./run_docker_prod.sh</code>。</li>
+            <li>为网站放行 HTTP 和 HTTPS 端口；为通话放行 <a href="#zh-docs-mediasoup-ports">mediasoup 端口</a>。后端 HTTP 端口仅发布在 <code>127.0.0.1</code>，而 PostgreSQL、Redis 和文件服务仅在内部 Docker 网络中可访问。</li>
           </ol>
-          <p>HTTPS 示例模板将 API 请求转发到 <code>127.0.0.1:7777</code>，将文件请求转发到 <code>127.0.0.1:7778</code>，将导出请求转发到 <code>127.0.0.1:7779</code>。如果在 <code>configs.json</code> 中修改了这些端口，请同步更新 <code>flow-ra.stpl</code> 中的地址。请使用拥有该站点且可访问 Docker 的 HestiaCP 用户运行 <code>./run_docker_prod.sh</code>。<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/README.md#запуск-на-сервере">README 中的完整部署指南（俄语）</a></p>
 
-          <h3>Flow-ra 设置</h3>
+          <h3 id="zh-docs-mediasoup-ports">通话所需的 mediasoup 端口</h3>
+          <p>默认情况下，<code>backend_l1.env</code> 中设置了 <code>RTC_PORT=44444</code> 和 <code>RTC_WORKERS=2</code>。请同时放行 <strong>UDP 和 TCP 的 44444–44445 端口</strong>。每个工作进程对两种协议共用同一个端口。浏览器会直接连接这些端口。请在 <code>backend_l1.env.ANNOUNCED_IP</code> 中填写媒体服务器的公网 IP。</p>
+          <p>以管理员身份登录 HestiaCP，打开<strong>服务器设置（齿轮图标）→ Firewall → Add Rule</strong>。对于公网通话，请创建两条 <strong>ACCEPT</strong> 规则，来源均为 <code>0.0.0.0/0</code>，端口均为 <code>44444-44445</code>。一条选择 <strong>UDP</strong>，另一条选择 <strong>TCP</strong>，然后保存。<a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">HestiaCP 防火墙规则</a></p>
+          <p>也可以在服务器终端中添加相同的规则。</p>
+          <pre><code>sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 UDP 'Flow-ra WebRTC UDP'
+sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 'Flow-ra WebRTC TCP'</code></pre>
+          <p>如果工作进程数不同，请使用从 <code>RTC_PORT</code> 到 <code>RTC_PORT + RTC_WORKERS - 1</code>（含两端）的端口范围。例如，当 <code>RTC_WORKERS=4</code> 时为 <strong>44444–44447</strong>。<code>run_docker_prod.sh</code> 会按两种协议发布容器的实际端口范围，并在 <code>WebRTC:</code> 一行中打印出来。</p>
+          <p>如果主机服务商提供外部防火墙，请也在其中放行相同的端口范围。如果服务器位于 NAT 后，请将这些 UDP 和 TCP 端口转发到服务器。面板规则作用于 <code>INPUT</code> 链，而 Docker 发布的端口通过 <code>FORWARD</code> 链转发。<a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker 数据包过滤</a></p>
+
+          <h3>更新与管理</h3>
+          <p>从旧版部署迁移时，请将本地 <code>env.list</code> 中现有的 <code>POSTGRES_PASSWORD</code>、<code>PG_USER</code>、<code>PG_PWD</code> 和 <code>PG_DB</code> 迁移到 <code>postgres</code> 块的 <code>adminPassword</code>、<code>appUser</code>、<code>appPassword</code> 和 <code>database</code> 字段，并将 <code>REDIS_PASSWORD</code> 迁移到 <code>redis.password</code>。在对应块尚未配置时，脚本仍兼容旧版配置；新块中的空字段必须填写。</p>
+          <p>重新运行脚本会重建生产容器并保留数据卷。新的 Redis 密码会在启动时生效。对于已有数据库，PostgreSQL 密码轮换需单独通过 SQL 执行；脚本也不会对已有数据库自动应用迁移。生产容器名称以 <code>flow-ra_prod-</code> 开头。更新时，脚本会替换带有标签 <code>flow-ra.environment=production</code> 的旧版 <code>flow-ra-prod-*</code> 容器。</p>
+          <p>如果此前运行过 <code>aeroponic-prod-*</code> 资源，脚本会在构建前停止。不能将它们与新网络及空的 <code>flow-ra-prod-*</code> 数据卷混用：请先手动迁移旧数据卷中的数据，或在备份后删除旧部署。</p>
           <ul>
-            <li>在生产环境中，请在 <code>configs.json</code> 中设置 <code>redis.password</code>。</li>
-            <li><strong>管理员：</strong>立即为 <code>admin</code> 设置您自己的邮箱地址并更改密码（见上文）。</li>
-            <li><strong>注册：</strong>backend_l1 的 <code>env</code> 中设置 <code>REGISTRATION_OFF: 1</code> 可禁止登录页面的自助注册（链接会隐藏，服务器也会拒绝请求）。管理员仍可在管理区添加用户，“忘记密码？”仍然可用。更改此设置后，请重新创建 backend_l1 容器。</li>
+            <li><strong>管理员：</strong>请立即为 <code>admin</code> 设置您的邮箱地址并修改密码（见上文；生产环境中 PostgreSQL 容器名为 <code>flow-ra_prod-pg</code>）。</li>
+            <li><strong>注册：</strong>在 <code>backend_l1</code> 的 <code>env</code> 中设置 <code>REGISTRATION_OFF: 1</code> 可禁用登录页面的自助注册（链接会隐藏，服务器也会拒绝请求）。管理员仍可在管理区添加用户，“忘记密码？”依然可用。修改后请重新运行生产脚本以重建 <code>backend_l1</code> 容器。</li>
           </ul>
-
-          <h3>通话所需的 mediasoup 端口</h3>
-          <p>默认配置为 <code>RTC_PORT=44444</code> 和 <code>RTC_WORKERS=2</code>。浏览器通过 <strong>UDP 和 TCP</strong> 直接连接 <strong>44444–44445</strong> 端口。请将 <code>backend_l1.env.ANNOUNCED_IP</code> 设为媒体服务器的公网 IP 地址。</p>
-          <p>以管理员身份登录 HestiaCP，打开<strong>服务器设置（齿轮图标）→ Firewall → Add Rule</strong>。添加两条 <strong>ACCEPT</strong> 规则，来源均为 <code>0.0.0.0/0</code>，端口均为 <code>44444-44445</code>。一条规则选择 <strong>UDP</strong>，另一条选择 <strong>TCP</strong>，然后保存。<a href="https://hestiacp.com/docs/server-administration/firewall#how-can-i-open-or-block-a-port-or-ip">HestiaCP 防火墙规则</a></p>
-          <p>如果修改了配置，请放行从 <code>RTC_PORT</code> 到 <code>RTC_PORT + RTC_WORKERS - 1</code> 的端口。起始端口为 <code>44444</code> 且 <code>RTC_WORKERS=4</code> 时，范围为 <strong>44444–44447</strong>。<code>run_docker_prod.sh</code> 会发布这些端口，并在 <code>WebRTC:</code> 一行显示端口范围。如果使用主机服务商提供的防火墙，请在那里也放行相同范围。如果服务器位于 NAT 后面，请将这些 UDP 和 TCP 端口转发到服务器。<a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker 数据包过滤</a></p>
+          <p>当自助注册被禁用时，登录页面可以显示附带俄罗斯联邦法律链接的个人使用说明。在 <code>configs.json</code> 中，这由 <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code> 控制：<code>1</code> 显示说明（默认），<code>0</code> 隐藏。该设置在构建前端时生效，在开发模式下则在以新环境变量重启前端时生效。是否允许注册由 <code>backend_l1.env.REGISTRATION_OFF</code> 决定。</p>
+          <p>登录表单下方的联系链接由 <code>configs.json</code> 根目录的前三个字段配置：<code>contactTelegram</code> 填写完整链接（例如 <code>https://t.me/flowra_support</code>），<code>contactVk</code> 填写 <code>https://vk.com/flowra_chat</code>，<code>contactEmail</code> 填写邮箱地址（例如 <code>support@example.org</code>）。空字符串会隐藏对应链接；如果三个字段均为空，则整行联系方式都会隐藏。修改会在下次构建前端或重建开发前端容器时生效。</p>
 
           <h2 id="zh-docs-ldap">企业域登录（LDAP / Active Directory）</h2>
           <p>
-            默认关闭。通过 <code>configs.json</code> 中 backend_l2 的环境变量启用
-            （更改后请重新创建 backend_l2 容器）：
+            默认关闭。通过 <code>configs.json</code> 中 <code>backend_l2</code> 的环境变量启用
+            （更改后请重新创建 <code>flow-ra_backend_l2</code> 容器）：
           </p>
           <div class="public-table-wrap">
             <table>
@@ -1354,17 +1612,17 @@ sudo bash hst-install.sh \
           <p>启用 LDAP 后，不在域中的用户将无法登录，包括新数据库中的 <code>admin</code>。域用户首次登录后，请在 <code>rep_users_rights</code> 中添加权限 1004 的记录，为其授予“用户管理”权限。对于使用内部证书颁发机构证书的 <code>ldaps://</code>，请将 <code>NODE_EXTRA_CA_CERTS</code> 设置为容器内根证书的路径。</p>
 
           <h3 id="zh-docs-ldap-dev">开发测试域</h3>
-          <p><code>d-ldap</code> 容器（172.18.0.9）是具有与 Active Directory 相同属性和响应的 Samba AD 域控制器。通过 <code>configs.json</code> 中的 <code>ldap</code> 块启用（示例见 <code>configs_example.json</code>）：</p>
+          <p><code>flow-ra_d-ldap</code> 容器（网络名称 <code>d-ldap</code>，172.18.0.9）是具有与 Active Directory 相同属性和响应的 Samba AD 域控制器。通过 <code>configs.json</code> 中的 <code>ldap</code> 块启用（示例见 <code>configs_example.json</code>）：</p>
           <ul>
             <li><code>run: 1</code>——<code>run_docker_dev.sh</code> 启动容器；也可通过 <code>./run_docker_ldap_dev.sh</code> 单独重新创建；</li>
-            <li><code>forBackendL2: 1</code>——如果 backend_l2 的 <code>env</code> 中设置了 <code>LDAP_RUN: 1</code>，应用程序通过此域登录：其地址和账户会替换 <code>env</code> 中的 <code>LDAP_URL</code>、<code>LDAP_DOMAIN</code>、<code>LDAP_URL_ATTR</code> 和 <code>LDAP_SA_*</code>。当 <code>LDAP_RUN: 0</code> 时，即使容器正在运行，也使用普通登录。切换后请重新运行 <code>run_docker_dev.sh</code>；</li>
+            <li><code>forBackendL2: 1</code>——如果 <code>backend_l2</code> 的 <code>env</code> 中设置了 <code>LDAP_RUN: 1</code>，应用程序通过此域登录：其地址和账户会替换 <code>env</code> 中的 <code>LDAP_URL</code>、<code>LDAP_DOMAIN</code>、<code>LDAP_URL_ATTR</code> 和 <code>LDAP_SA_*</code>。当 <code>LDAP_RUN: 0</code> 时，即使容器正在运行，也使用普通登录。切换后请重新运行 <code>run_docker_dev.sh</code>；</li>
             <li><code>realm</code>、<code>netbios</code>——域名（默认为 <code>corp.local</code>、<code>CORP</code>，搜索基础为 <code>DC=corp,DC=local</code>）。更改后会重新创建域；</li>
             <li><code>adminPass</code>——<code>Administrator</code> 密码；<code>saLogin</code>/<code>saPass</code>——服务账户（<code>"saLogin":""</code> 表示不使用）；<code>demoLogin</code>/<code>demoPass</code>——手动登录用户（默认为 <code>ivanov</code>）；</li>
             <li><code>port</code>/<code>portTls</code>——主机 <code>127.0.0.1</code> 上的 LDAP 和 LDAPS 端口（10389/10636），用于在 Apache Directory Studio 等工具中查看目录；</li>
             <li><code>privileged: 1</code>——如果创建域时需要 <code>--cap-add SYS_ADMIN</code>，请使用此选项（Samba 将权限存储在 <code>security.*</code> xattr 中）。</li>
           </ul>
-          <p>域和用户保存在 <code>ldap-data</code> 卷中。重新创建：先运行 <code>docker rm -f d-ldap &amp;&amp; docker volume rm ldap-data</code>，然后运行 <code>./run_docker_ldap_dev.sh</code>。该容器仅用于开发：允许通过未加密的 <code>ldap://</code> 登录，密码保存在 <code>configs.json</code> 中。</p>
-          <p>端到端测试会自动识别域登录：<code>run_pw.sh</code> 向测试传递与 backend_l2 相同的 <code>LDAP_*</code> 值。在此模式下，测试用户在目录中创建（通过 <code>ldaps://</code>，以 <code>Administrator</code> 身份），而不是在应用程序中注册。登录无需邮箱验证码，并跳过 2FA 测试。取而代之的是 LDAP 测试：禁用注册、恢复和修改密码、错误密码、域中已禁用的账户、登录现有账户、从域更新姓名以及在应用程序中屏蔽。测试需要 <code>ldapts</code> 库：请在 <code>playwright</code> 容器中运行 <code>npm ci</code>。</p>
+          <p>域和用户保存在 <code>ldap-data</code> 卷中。重新创建：先运行 <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>，然后运行 <code>./run_docker_ldap_dev.sh</code>。该容器仅用于开发：允许通过未加密的 <code>ldap://</code> 登录，密码保存在 <code>configs.json</code> 中。</p>
+          <p>端到端测试会自动识别域登录：<code>run_pw.sh</code> 向测试传递与 <code>backend_l2</code> 相同的 <code>LDAP_*</code> 值。在此模式下，测试用户在目录中创建（通过 <code>ldaps://</code>，以 <code>Administrator</code> 身份），而不是在应用程序中注册。登录无需邮箱验证码，并跳过 2FA 测试。取而代之的是 LDAP 测试：禁用注册、恢复和修改密码、错误密码、域中已禁用的账户、登录现有账户、从域更新姓名以及在应用程序中屏蔽。测试需要 <code>ldapts</code> 库：请在 <code>flow-ra_playwright</code> 容器中运行 <code>npm ci</code>。</p>
 
           <h2 id="zh-docs-legal">法律声明</h2>
           <p>作者分发软件，但不管理他人的服务器。运行公共服务器的人应自行负责遵守其所在国家/地区有关个人数据、通信和信息传播组织者的法律。在俄罗斯，尤其包括联邦法律 149-FZ 和 152-FZ。</p>
@@ -1373,7 +1631,7 @@ sudo bash hst-install.sh \
           <p>Copyright © 2021–2026 Evgenyi Rassadnikov.</p>
           <p>本软件依据 <strong>GNU Affero General Public License v3.0</strong>（<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>）分发。如果您修改本软件并允许他人通过网络使用，则必须提供您所修改版本的源代码。</p>
           <p><strong>商业许可证。</strong>对于 AGPL 不适用的公司（闭源修改或集成到闭源产品中），可提供商业许可证。请通过仓库的 Issues 联系作者。</p>
-          <p>叶夫根尼·拉萨德尼科夫的著作原文、译文及原创插图均采用<a href="/book-zh.html#book-license">知识共享署名 4.0 国际许可协议（CC BY 4.0）</a>。</p>
+          <p><strong>著作<a href="/book-zh.html#book-license">《多维思考：人工智能的视角》</a>。</strong>© 叶夫根尼·阿列克谢耶维奇·拉萨德尼科夫。作者原文、其英文与中文译文以及作者原创插图均依据 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">Creative Commons Attribution 4.0 International (CC BY 4.0)</a> 分发。您可以复制、翻译和改编上述内容，包括用于商业目的。分发时请署名作者、提供许可协议链接并说明所作修改。第三方引文（包括 M.I.A. 歌曲《Borders》的歌词及其译文）不包含在本许可协议范围内。</p>
           <p>如何提交更改，请参阅 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>。如何报告漏洞，请参阅 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>。</p>
           <h2 id="zh-docs-windows-wsl">在 Windows 11 上准备 Flow-ra 运行环境</h2>
           <p>本指南将帮助您准备在本机运行 Flow-ra 所需的环境。Docker Desktop 在 Windows 中运行，Git 命令和项目脚本在 WSL 2 的 Ubuntu 26.04 LTS 中执行。初次设置需要 Windows 管理员权限和互联网连接。</p>
@@ -1429,7 +1687,7 @@ openssl version</code></pre>
           <pre><code>mkdir -p "$HOME/nodejs" "$HOME/flow-ra-data/files"
 realpath "$HOME/flow-ra-data/files"</code></pre>
           <p>记下 <code>realpath</code> 输出的附件目录绝对路径。稍后填写 <code>configs.json</code> 时，将它设为 <code>files</code> 服务的 <code>pathFilesMount</code> 值。例如，用户名为 <code>ivan</code> 时，路径为 <code>/home/ivan/flow-ra-data/files</code>。</p>
-          <p>仓库将被克隆到 <code>~/nodejs/flow-ra</code>。请在当前 Ubuntu 环境中执行 <code>git clone</code> 和后续命令。<a href="#zh-docs-development">快速开始（开发）</a></p>
+          <p>现在请继续执行<a href="#zh-docs-development">“快速开始（开发）”</a>中的 <code>git clone</code> 命令。请在当前 Ubuntu 环境中执行该命令及后续命令。仓库将被克隆到 <code>~/nodejs/flow-ra</code>。</p>
 
           <a class="public-top-link" href="#root">返回登录表单 ↑</a>
           </article>
@@ -1468,13 +1726,80 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         window.location.replace(document.querySelector('#book a:not([hidden])').href);
       }
 
-      document.getElementById('documentation').addEventListener('click',(event)=>{
+      const publicCodeCopyLabels={
+        ru:{copy:'Копировать',copied:'Скопировано',failed:'Не удалось скопировать'},
+        en:{copy:'Copy',copied:'Copied',failed:'Copy failed'},
+        zh:{copy:'复制',copied:'已复制',failed:'复制失败'}
+      };
+      // Копируем только чистый текст с переводами строк LF, чтобы корректно вставлялся в редакторы кода.
+      const copyCodeText=async(text)=>{
+        const cleanText=text.replace(/\r\n?/g,'\n');
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(cleanText);
+            return true;
+          } catch (err) {}
+        }
+        const area=document.createElement('textarea');
+        area.value=cleanText;
+        area.setAttribute('readonly','');
+        area.style.position='fixed';
+        area.style.top='-9999px';
+        area.style.opacity='0';
+        document.body.append(area);
+        area.focus({preventScroll:true});
+        area.select();
+        area.setSelectionRange(0,cleanText.length);
+        let copied=false;
+        try {
+          copied=document.execCommand('copy');
+        } catch (err) {}
+        area.remove();
+        return copied;
+      };
+      // Оборачиваем блоки кода и конфигов (кроме схемы архитектуры) и добавляем кнопку копирования.
+      document.querySelectorAll('#documentation article pre:not([aria-label])').forEach((pre)=>{
+        const lang=pre.closest('article')?.lang || 'ru',
+              labels=publicCodeCopyLabels[lang] || publicCodeCopyLabels.ru,
+              wrap=document.createElement('div'),
+              bar=document.createElement('div'),
+              button=document.createElement('button');
+        wrap.className='public-code-block';
+        bar.className='public-code-block__bar';
+        button.type='button';
+        button.className='public-code-copy';
+        button.textContent=labels.copy;
+        button.setAttribute('aria-label',labels.copy);
+        bar.append(button);
+        pre.parentNode.insertBefore(wrap,pre);
+        wrap.append(bar,pre);
+      });
+
+      document.getElementById('documentation').addEventListener('click',async(event)=>{
+        const copyButton=event.target.closest?.('.public-code-copy');
+        if (copyButton) {
+          const codeEl=copyButton.closest('.public-code-block')?.querySelector('pre code');
+          if (!codeEl) return;
+          const lang=copyButton.closest('article')?.lang || 'ru',
+                labels=publicCodeCopyLabels[lang] || publicCodeCopyLabels.ru,
+                ok=await copyCodeText(codeEl.textContent || '');
+          clearTimeout(copyButton._copyTimer);
+          copyButton.dataset.copied=(ok)?'1':'0';
+          copyButton.textContent=(ok)?labels.copied:labels.failed;
+          copyButton._copyTimer=setTimeout(()=>{
+            delete copyButton.dataset.copied;
+            copyButton.textContent=labels.copy;
+          },2000);
+          return;
+        }
+
         const button=event.target.closest?.('.public-doc-download');
         if (!button) return;
 
         const article=button.closest('article').cloneNode(true);
         article.querySelector('.public-doc-download').remove();
         article.querySelector('.public-top-link').remove();
+        article.querySelectorAll('.public-code-block__bar').forEach((bar)=>bar.remove());
         article.removeAttribute('data-public-lang');
         article.classList.add('public-section');
         article.querySelectorAll('a[href^="/"]').forEach((link)=>{
@@ -1504,6 +1829,17 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         setTimeout(()=>URL.revokeObjectURL(url),1000);
       });
 
+      const publicHeader=document.querySelector('.public-header');
+      // Синхронизируем отступ прокрутки с фактической высотой фиксированной шапки.
+      const syncPublicScrollOffset=()=>{
+        const headerHeight=publicHeader?.getBoundingClientRect().height || 0;
+        if (headerHeight>0) {
+          document.documentElement.style.setProperty('--public-scroll-offset',`${Math.ceil(headerHeight+12)}px`);
+        }
+      };
+      syncPublicScrollOffset();
+      window.addEventListener('resize',syncPublicScrollOffset,{passive:true});
+
       document.addEventListener('click',(event)=>{
         if (event.defaultPrevented || event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         const link=event.target.closest?.('#public-page a[href^="#"], a[href="#documentation"]');
@@ -1511,6 +1847,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         const target=document.getElementById(link.hash.slice(1));
         if (target) {
           event.preventDefault();
+          syncPublicScrollOffset();
           target.scrollIntoView({block:'start'});
         }
       });
