@@ -448,15 +448,28 @@ test.describe('Безопасность, сессии, приватность и
       const failed=await confirm({purpose:'register',email,code:'aaaaaa',userId},async ()=>({err:1}));
       expect(failed.err).toBe(1);
       // Реальная ошибка SQL внутри apply: откатить изменение счётчика и сохранить код для повторной попытки.
+      // confirm скомпилирован в vm.runInNewContext (другой экземпляр Promise), поэтому ловим исключение напрямую.
       const registration={purpose:'register',email,code:'aaaaaa',userId};
-      await expect(confirm(registration,async (conn:any)=>{
-        await conn.query(`UPDATE rep_users_email SET err_count=7
-          WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
-        await conn.query(`INSERT INTO rep_users_email(user_id,email,ip,insdate,purpose,code)
-          SELECT user_id,email,ip,insdate,purpose,code FROM rep_users_email
-          WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
-        return {err:0};
-      })).rejects.toMatchObject({code:'23505'});
+      let sqlErr:unknown;
+      try {
+        await confirm(registration,async (conn:any)=>{
+          const changed=await conn.query(`UPDATE rep_users_email SET err_count=7
+            WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
+          expect(changed.rowCount).toBe(1);
+          await conn.query(`INSERT INTO rep_users_email(user_id,email,ip,insdate,purpose,code)
+            SELECT user_id,email,ip,insdate,purpose,code FROM rep_users_email
+            WHERE user_id=$1 AND email=$2 AND purpose='register'`,[userId,email]);
+          return {err:0};
+        });
+      } catch (err) {
+        sqlErr=err;
+      }
+      expect(sqlErr).toMatchObject({code:'23505'});
+      // Проверяем состояние сразу после ROLLBACK, до успешного повторного погашения.
+      expect(await query.find0({
+        sql:`SELECT err_count,code,used_at FROM rep_users_email
+          WHERE user_id=$1 AND email=$2 AND purpose='register'`,params:[userId,email]
+      })).toEqual([{err_count:1,code:'aaaaaa',used_at:null}]);
       expect(await check('register','aaaaaa')).toEqual({err:0});
       expect(await check('change','cccccc',17)).toEqual({err:0});
       const race=await Promise.all([check('reset','dddddd'),check('reset','dddddd')]);

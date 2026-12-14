@@ -155,6 +155,20 @@ const EMOJI = '👍';
 // идентификаторы пользователей, заполняются после регистрации
 const IDS: { 1?: number; 2?: number; 3?: number } = {};
 
+test('Повторный focusPage сохраняет нативную видимость вкладки',async ({page,context})=>{
+  const getter=await page.evaluateHandle(()=>Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState')!.get);
+  const blank=await blurPage(page,context);
+  expect(await page.evaluate(()=>document.visibilityState)).toBe('hidden');
+  await focusPage(page,blank);
+  await focusPage(page,null);
+  expect(blank.isClosed()).toBe(true);
+  expect(await page.evaluate(nativeGetter=>({
+    visible:document.visibilityState,
+    own:Object.prototype.hasOwnProperty.call(document,'visibilityState'),
+    native:Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState')?.get===nativeGetter
+  }),getter)).toEqual({visible:'visible',own:false,native:true});
+});
+
 test.describe.serial('Сценарии взаимодействия пользователей', () => {
   let hasFailedReg = false;// флаг падения регистрации
   // Инициализация соединений ВНУТРИ worker-процесса, где и выполняются тесты
@@ -917,8 +931,13 @@ test.describe.serial('Сценарии взаимодействия пользо
       await expect(mapImg).toHaveAttribute('referrerpolicy', 'no-referrer');
       expect(externalMapRequests, 'После нажатия кнопки внешняя карта должна загрузиться').toBeGreaterThanOrEqual(1);
     } finally {
-      await focusPage(page2, blankPage);
-      await page2.unroute('https://static-maps.yandex.ru/**').catch(() => {});
+      try {
+        if (blankPage) {
+          await focusPage(page2,blankPage);
+        }
+      } finally {
+        await page2.unroute('https://static-maps.yandex.ru/**');
+      }
     }
   });
 
@@ -1792,24 +1811,27 @@ test.describe.serial('Сценарии взаимодействия пользо
     await test.step('Админ одобряет заявку, после чего User3 становится участником', async () => {
       await approveJoinRequestInGroupChat(page1, USERS[3].fio);
       await expectGroupActiveInContacts(page3, groupName);
-      // Проверяем, что в БД системное сообщение типа 8 содержит ID принятого участника (IDS[3]), а не админа (IDS[1])
-      const grp = await getChatGroupByName(groupName);
-      expect(grp).not.toBeNull();
-      const joinSysMsg = await getLastChatMsgByType(Number(grp!.id), 8);
-      expect(joinSysMsg, 'Системное сообщение типа 8 должно быть записано в историю').not.toBeNull();
-      expect(joinSysMsg!.txt).toBe(String(IDS[3]));
-      expect(Number(joinSysMsg!.autor_id)).toBe(IDS[1]);
-      // В чате отображается ФИО именно принятого User3
-      const sysNewMember = await expectServiceMessage(page1, /Новый пользователь/);
-      await expect(sysNewMember).toContainText(USERS[3].fio);
-      // Дополнительная проверка: обычному участнику не видно сообщение об одобрении заявки
-      await expect(
-        page2
-          .locator('.chat-message')
-          .filter({ hasText: 'на вступление одобрена' })
-          .filter({ hasText: USERS[3].fio })
-          .first()
-      ).not.toBeVisible({ timeout: 3000 });
+      const request=await getLastChatMsgByType(groupId,12);
+      const joined=await getLastChatMsgByType(groupId,8);
+      expect(request).toMatchObject({txt:String(IDS[3]),stage:3});
+      expect(joined).toMatchObject({txt:String(IDS[3]),autor_id:IDS[1]});
+      expect(joined.id).toBeGreaterThan(request.id);
+
+      // Админ видит решение по заявке. Участнику в открытый чат приходит отдельное событие типа 8.
+      const message=(page:Page,id:number)=>page.locator(`table#chatMessages .chat-message[data-msgid="${id}"]`);
+      await expect(message(page1,request.id)).toContainText('на вступление одобрена');
+      await expect(message(page2,joined.id)).toBeVisible({timeout:30_000});
+      await expect(message(page2,joined.id)).toContainText(`Новый пользователь ${USERS[3].fio}`);
+      await expect(message(page2,request.id)).toHaveCount(0);
+
+      // В истории событие доступно и автору одобрения. Сама заявка доступна только админам.
+      const history=(page:Page)=>pageApi(page,'chat','getMsgs',[{groupId}]);
+      const [admin,member]=await Promise.all([history(page1),history(page2)]);
+      const event=expect.objectContaining({id:joined.id,type:8,txt:String(IDS[3])});
+      expect(admin.rows).toContainEqual(event);
+      expect(admin.rows).toContainEqual(expect.objectContaining({id:request.id,type:12,stage:3}));
+      expect(member.rows).toContainEqual(event);
+      expect(member.rows).not.toContainEqual(expect.objectContaining({type:12}));
     });
 
     await test.step('User3 покидает группу', async () => {
@@ -2557,9 +2579,7 @@ test.describe.serial('Сценарии взаимодействия пользо
       await test.step('Скрываем окно User2', async () => {
         await page2.bringToFront();
         blankPage = await blurPage(page2, context2);
-        await page2.evaluate(() => {
-          (window as any).__receivedPushes = [];
-        });
+        await clearImitatedPushes(page2);
       });
 
       await test.step('User1 приглашает User2 в администраторы', async () => {
@@ -2567,15 +2587,8 @@ test.describe.serial('Сценарии взаимодействия пользо
       });
 
       await test.step('Проверка имитации пуш: "Подтверждение стать администратором"', async () => {
-        await page2.waitForFunction(
-          () => {
-            const pushes = (window as any).__receivedPushes || [];
-            return pushes.some((p: any) =>
-              p.title === 'Подтверждение стать администратором'
-            );
-          },
-          { timeout: 15_000 }
-        );
+        await expectImitatedPush(page2,/^Подтверждение стать администратором$/,
+          new RegExp(`^Группы "${groupName}" от пользователя "${USERS[1].fio}"$`));
       });
 
       await test.step('Проверка БД: chat_groups_admin.status=2, chat_groups_members.status=6', async () => {
@@ -2623,9 +2636,7 @@ test.describe.serial('Сценарии взаимодействия пользо
     await test.step('User2 находится в приложении (онлайн)', async () => {
       await page2.bringToFront();
       await goToContacts(page2);
-      await page2.evaluate(() => {
-        (window as any).__receivedPushes = [];
-      });
+      await clearImitatedPushes(page2);
     });
 
     await test.step('User1 исключает User2 из группы', async () => {
@@ -2872,9 +2883,7 @@ test.describe.serial('Сценарии взаимодействия пользо
     });
 
     await test.step('User1 удаляет группу', async () => {
-      await page2.evaluate(() => {
-        (window as any).__receivedPushes = [];
-      });
+      await clearImitatedPushes(page2);
       await deleteOwnGroup(page1, groupName2, 'group');
     });
 
@@ -2885,16 +2894,7 @@ test.describe.serial('Сценарии взаимодействия пользо
           `Пользователь "${USERS[1].fio}" \\(логин: "${USERS[1].login}"\\) удалил группу "${groupName2}"`
         )
       );
-      await page2.waitForFunction(
-        () => {
-          const pushes = (window as any).__receivedPushes || [];
-          return pushes.some((p: any) =>
-            p.title === 'Событие в контактах' &&
-            p.options?.body?.includes('удалил группу')
-          );
-        },
-        { timeout: 15_000 }
-      );
+      await expectImitatedPush(page2,/^Событие в контактах$/,/удалил группу/);
     });
   });
 
@@ -2907,9 +2907,7 @@ test.describe.serial('Сценарии взаимодействия пользо
         page1.locator('table#aside-contacts').getByText(USERS[3].fio).first()
       ).toBeVisible({ timeout: 15_000 });
 
-      await page3.evaluate(() => {
-        (window as any).__receivedPushes = [];
-      });
+      await clearImitatedPushes(page3);
       await cancelContactRequest(page1, USERS[3].fio);
     });
 
@@ -2929,9 +2927,7 @@ test.describe.serial('Сценарии взаимодействия пользо
 
   test('chatContactDel: удаление контакта (type=1, status=1)', async () => {    
     await test.step('User1 удаляет User2 из контактов', async () => {
-      await page2.evaluate(() => {
-        (window as any).__receivedPushes = [];
-      });
+      await clearImitatedPushes(page2);
       await deleteContact(page1, USERS[2].fio);
     });
 
@@ -2942,16 +2938,7 @@ test.describe.serial('Сценарии взаимодействия пользо
           `Пользователь "${USERS[1].fio}" \\(логин: "${USERS[1].login}"\\) удалил Вас из своих контактов`
         )
       );
-      await page2.waitForFunction(
-        () => {
-          const pushes = (window as any).__receivedPushes || [];
-          return pushes.some((p: any) =>
-            p.title === 'Событие в контактах' &&
-            p.options?.body?.includes('удалил Вас из своих контактов')
-          );
-        },
-        { timeout: 15_000 }
-      );
+      await expectImitatedPush(page2,/^Событие в контактах$/,/удалил Вас из своих контактов/);
       await expect(
         page2.locator('table#aside-contacts').getByText(USERS[1].fio).first()
       ).not.toBeVisible({ timeout: 15_000 });

@@ -16,7 +16,7 @@ import { AddressInfo } from 'net';
 
 declare global {
   interface Window {
-    __originalVisibilityDescriptor?: PropertyDescriptor;
+    __pwRestoreVisibility?: () => void;
   }
 }
 
@@ -550,7 +550,7 @@ export async function waitForCaptcha(page: Page): Promise<string> {
       attempts++;
     }
     return false;
-  }, { timeout: 10_000 });
+  }, null, { timeout: 10_000 });
 
   const captchaKey = await page.evaluate(() => {
     const input = document.querySelector('input#captcha');
@@ -947,91 +947,45 @@ export async function getSWNotifications(page: Page): Promise<any[]> {
   return await workers[0].evaluate(() => (self as any).__swNotifications || []);
 }
 
-/**
- * Делает страницу неактивной (visibilityState: 'hidden') путем создания и фокусировки фоновой вкладки.
- */
+// В некоторых браузерах фоновая вкладка остаётся видимой. Подмена действует только
+// на этот document и снимается при возврате фокуса. Нативный прототип не меняем.
 export async function blurPage(page: Page, context: BrowserContext): Promise<Page> {
-  const blankPage = await context.newPage();
-  await blankPage.goto('about:blank');
-  await blankPage.bringToFront();
-  await page.waitForTimeout(1000);
-  let isHidden = await page.evaluate(() => document.visibilityState === 'hidden');        
-  if (!isHidden) {
-    console.log('[Test] Headless mode: браузер не скрыл вкладку, форсируем visibilitychange вручную');    
-    await page.evaluate(() => {
-      // 💾 СОХРАНЯЕМ оригинальный descriptor ПЕРЕД переопределением
-      const originalDescriptor = Object.getOwnPropertyDescriptor(
-        Document.prototype, 
-        'visibilityState'
-      );    
-      if (originalDescriptor) {
-        (window as any).__originalVisibilityDescriptor = originalDescriptor;
-        console.log('💾 [blurPage] Сохранён оригинальный descriptor:', originalDescriptor);
-      }    
-      // Переопределяем моком
-      Object.defineProperty(Document.prototype, 'visibilityState', {
-        get: function() { return 'hidden'; },
-        configurable: true
-      });
-      
+  const blankPage=await context.newPage();
+  try {
+    await blankPage.bringToFront();
+    await page.evaluate(()=>{
+      if (document.visibilityState==='hidden') {
+        return;
+      }
+      const original=Object.getOwnPropertyDescriptor(document,'visibilityState');
+      Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+      window.__pwRestoreVisibility=()=>{
+        if (original) {
+          Object.defineProperty(document,'visibilityState',original);
+        } else {
+          Reflect.deleteProperty(document,'visibilityState');
+        }
+        delete window.__pwRestoreVisibility;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForFunction(
-      () => document.visibilityState === 'hidden',
-      { timeout: 3_000 }
-    );
-  }    
-  await page.waitForTimeout(500);
-  return blankPage;
+    await page.waitForFunction(()=>document.visibilityState==='hidden',null,{timeout:3_000,polling:100});
+    return blankPage;
+  } catch (err) {
+    // Вызывающий код ещё не получил blankPage и не сможет закрыть её в finally.
+    await focusPage(page,blankPage);
+    throw err;
+  }
 }
 
-/**
- * Возвращает фокус странице (visibilityState: 'visible').
- */
 export async function focusPage(page: Page, blankPage: Page | null): Promise<void> {
-  await page.bringToFront();
-  if (blankPage)
+  if (blankPage && !blankPage.isClosed()) {
     await blankPage.close();
-  const debugInfo = await page.evaluate(() => {
-    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
-    const info = {
-      descriptorExists: !!descriptor,
-      hasGetter: !!(descriptor && descriptor.get),
-      getterString: descriptor?.get ? descriptor.get.toString() : null,
-      visibilityStateBefore: document.visibilityState,
-      prototypeHasProperty: 'visibilityState' in Document.prototype,
-      ownPropertyOnDocument: Object.getOwnPropertyDescriptor(document, 'visibilityState'),
-      deleted: false,
-      visibilityStateAfter: undefined
-    };
-    console.log('🔍 [focusPage] Старт восстановления');    
-    // ✅ ВОССТАНАВЛИВАЕМ оригинальный descriptor
-    const originalDescriptor = (window as any).__originalVisibilityDescriptor;    
-    if (originalDescriptor) {
-      console.log('✅ [focusPage] Восстанавливаем оригинальный descriptor');
-      Object.defineProperty(
-        Document.prototype, 
-        'visibilityState', 
-        originalDescriptor
-      );      
-      // Очищаем хранилище
-      delete (window as any).__originalVisibilityDescriptor;
-    } else {
-      console.warn('⚠️ [focusPage] Оригинальный descriptor не найден!');
-      // Фоллбэк: просто удаляем мок (но это вернёт undefined)
-      delete (Document.prototype as any).visibilityState;
-    }    
-    info.visibilityStateAfter = document.visibilityState;
-    document.dispatchEvent(new Event('visibilitychange'));
-    return info;
-  });
-  
-  console.log('🔍 Diagnostic from browser:', debugInfo);
-  await page.waitForFunction(
-    () => document.visibilityState === 'visible',
-    { timeout: 5_000 }
-  );
-  await page.waitForTimeout(500); // Ждем срабатывания visibilitychange и IntersectionObserver
+  }
+  await page.bringToFront();
+  await page.evaluate(()=>window.__pwRestoreVisibility?.());
+  await page.waitForFunction(()=>document.visibilityState==='visible',null,{timeout:5_000,polling:100});
 }
 
 export interface TestUserData {

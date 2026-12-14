@@ -99,8 +99,8 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
 
-## E2E (playwright/, Playwright 1.60 pinned to image, mismatch warns, 1 worker)
-run_pw.sh → /output: l2 configs/services/db_apis + repo_src + env. Missing lock marker or @playwright/test → npm ci --include=dev. isolatedBackend.spec.ts: utils/isolatedModule.ts (VM), jq required in offline base.
-utils/: get2faEntry, ldap.ts(LDAP_TEST_*), openAppFreshLogin/openAppLoggedIn. Restore finally. page.evaluate string + dynamic ws import. goToContacts before badge click (opens chat), WS state 2, read -1, mark-all ids [].
-Modal expect.poll. securityStability.spec.ts: UI, PG, Redis, files.
+## E2E (Playwright 1.60, image mismatch warns, 1 worker)
+run_pw.sh → /output: l2 configs/services/db_apis + repo_src + env. No lock marker or @playwright/test → npm ci --include=dev. Offline base needs jq.
+isolatedBackend.spec.ts: utils/isolatedModule.ts (VM promises: await + catch, avoid .rejects). securityStability.spec.ts: UI/PG/Redis/files.
+utils/: get2faEntry, LDAP_TEST_*, openAppFreshLogin/openAppLoggedIn. Restore in finally. Mock visibilityState on document only. Modal expect.poll. page.evaluate string + dynamic ws import. goToContacts before badge (opens chat), WS state 2, read -1, mark-all ids [].
 

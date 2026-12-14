@@ -685,7 +685,8 @@ export async function sendMsgCheck(
           );
         },
         msgText,
-        { timeout: 15_000 }
+        // У скрытой вкладки браузер может приостановить requestAnimationFrame.
+        { timeout: 15_000, polling: 100 }
       );
     });
   }
