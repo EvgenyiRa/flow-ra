@@ -386,6 +386,36 @@
     filter: blur(0.035vw);
   }
 
+  /* Гребни вдоль существующих волн на панораме. */
+  .sign-in-crests {
+    position: absolute;
+    left: calc(500 / 1672 * 100%);
+    top: calc(730 / 941 * 100%);
+    width: calc(640 / 1672 * 100%);
+    height: calc(160 / 941 * 100%);
+    background: url('/img/wave-crests.svg') center / 100% 100% no-repeat;
+    filter: blur(0.035vw);
+  }
+
+  /* Короткие блики под солнцем и на открытой воде между островами. */
+  .sign-in-horizon::after {
+    content: "";
+    position: absolute;
+    left: 30%;
+    top: 77%;
+    width: 36%;
+    height: 16%;
+    background:
+      radial-gradient(ellipse 35% 8%, #fff4c9, transparent) 0 0 / 17% 13%,
+      radial-gradient(ellipse 36% 7%, #ffbd96cc, transparent) 0 0 / 23% 19%,
+      radial-gradient(ellipse 42% 9%, #64285488, transparent) 0 0 / 29% 17%;
+    mask-image:
+      radial-gradient(ellipse 22% 28% at 25% 29%, #000 35%, transparent),
+      radial-gradient(ellipse 43% 21% at 52% 45%, #000a, transparent),
+      radial-gradient(ellipse 30% 18% at 70% 68%, #0008, transparent);
+    animation: water-ripple 3.2s ease-in-out infinite alternate;
+  }
+
   .sign-in-field label,
   .sign-in-submit svg {
     transition: transform 180ms ease;
@@ -444,6 +474,11 @@
 
 @keyframes panel-rise {
   from { opacity: 0; transform: translateY(12px); }
+}
+
+@keyframes water-ripple {
+  from { background-position: 0 0, 4% 8%, 0 2%; opacity: 0.55; }
+  to { background-position: 3% 4%, 0 11%, 2% 6%; opacity: 0.95; }
 }
 
 @keyframes meteor-flight {

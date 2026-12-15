@@ -504,6 +504,7 @@ function Enter({setIsAuth}) {
         <i className="firefly"/><i className="firefly"/><i className="firefly"/>
         <div className="sign-in-horizon">
           <div className="sign-in-lips"/>
+          <div className="sign-in-crests"/>
         </div>
       </div>
       <div className="sign-in-layout">

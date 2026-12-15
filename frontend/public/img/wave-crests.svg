@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" preserveAspectRatio="none">
+  <style>
+    /* Гребень приподнимается справа, переламывается и оседает ближе к берегу. */
+    .wave {
+      fill: url(#slope);
+      stroke: url(#edge);
+      stroke-width: 1.6;
+      stroke-dasharray: 13 1 5 2 2 1 8 1 1 3 4 1 19 2 6 1;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      animation: roll var(--period) var(--phase) linear infinite;
+    }
+    @keyframes roll {
+      0%, 100% {
+        d: path("M0 0 Q41 -5 62 -6 T106 -5 Q128 -4 156 -7 T195 -8 Q211 -9 221 -7 T256 -5 Q280 -3 300 0");
+        translate: 0 0;
+      }
+      25% {
+        d: path("M0 0 Q38 -3 59 -4 T101 -6 Q121 -9 148 -8 T182 -10 Q197 -15 209 -11 T248 -6 Q279 -7 300 0");
+        translate: 0 1px;
+      }
+      50% {
+        d: path("M0 0 Q28 -4 58 -7 T99 -9 Q119 -7 137 -11 T167 -12 Q183 -7 201 -8 T242 -5 Q266 -1 300 0");
+        translate: 0 3px;
+      }
+      75% {
+        d: path("M0 0 Q39 -7 56 -8 T91 -9 Q110 -13 127 -9 T161 -6 Q182 -4 203 -6 T250 -7 Q274 -5 300 0");
+        translate: 0 2px;
+      }
+    }
+  </style>
+  <defs>
+    <!-- Неровная кромка пены только на векторных гребнях. -->
+    <filter id="foam" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".085 .24" numOctaves="2" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="7" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <linearGradient id="slope" x2="0" y2="1">
+      <stop stop-color="#692951" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#522b61" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#ffa678" stop-opacity="0"/>
+      <stop offset=".24" stop-color="#ffbc89"/>
+      <stop offset=".47" stop-color="#fff7c1"/>
+      <stop offset=".67" stop-color="#ffc296"/>
+      <stop offset="1" stop-color="#fa9287" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#foam)">
+    <path class="wave" style="--period:4s;--phase:-2.8s" opacity=".6" transform="translate(16 16) scale(.96 .42)"/>
+    <path class="wave" style="--period:4.4s;--phase:-1.6s" opacity=".85" transform="translate(35 44) scale(1.04 .76)"/>
+    <path class="wave" style="--period:4.8s;--phase:-.4s" transform="translate(64 78) scale(1.05 1.08)"/>
+    <path class="wave" style="--period:5s;--phase:-3s" opacity=".37" transform="translate(309 62) scale(.9 .66)"/>
+    <path class="wave" style="--period:5.2s;--phase:-4.1s" opacity=".35" transform="translate(304 105) scale(.94 1.15)"/>
+  </g>
+</svg>
