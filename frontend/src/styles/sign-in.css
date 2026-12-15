@@ -373,6 +373,19 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Координаты участка берега на исходной панораме 1672 × 941. */
+  .sign-in-horizon::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: calc(460 / 1672 * 100%);
+    height: calc(391 / 941 * 100%);
+    background: url('/img/shore-wind.svg') center / 100% 100% no-repeat;
+    /* Смягчаем контуры вектора под фактуру панорамы. */
+    filter: blur(0.035vw);
+  }
+
   .sign-in-field label,
   .sign-in-submit svg {
     transition: transform 180ms ease;

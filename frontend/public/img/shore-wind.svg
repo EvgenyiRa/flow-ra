@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 391" preserveAspectRatio="none">
+  <style>
+    /* Общий порыв приходит справа. Кончики стеблей догибаются чуть позже. */
+    .stem {
+      animation: breeze 5.8s ease-in-out infinite;
+      animation-delay: var(--delay);
+    }
+    .plume {
+      animation: bend 5.8s ease-in-out infinite;
+      animation-delay: calc(var(--delay) + .18s);
+    }
+    @keyframes breeze {
+      0%, 100% { transform: rotate(1deg); }
+      16% { transform: rotate(-3deg); }
+      29% { transform: rotate(-1deg); }
+      49% { transform: rotate(var(--tilt)); }
+      66% { transform: rotate(-2deg); }
+      78% { transform: rotate(-4deg); }
+    }
+    @keyframes bend {
+      0%, 100% { transform: rotate(2deg); }
+      18%, 80% { transform: rotate(-2deg); }
+      32%, 69% { transform: rotate(1deg); }
+      52% { transform: rotate(-5deg); }
+    }
+    /* Справа ткань закреплена у спины, слева свободный край догоняет складку. */
+    .coat { transform-origin: 435px 646px; animation: gust 5.8s ease-in-out infinite; }
+    @keyframes gust {
+      0%, 100% { transform: skewY(-3deg); }
+      20% { transform: skewY(4deg); }
+      34% { transform: skewY(0deg); }
+      51% { transform: skewY(10deg); }
+      72% { transform: skewY(-1deg); }
+      83% { transform: skewY(4deg); }
+    }
+    .hem { animation: ripple 2.6s ease-in-out infinite; }
+    .lining { animation: fold 2.6s -.28s ease-in-out infinite; }
+    .tie { animation: flutter 1.75s ease-in-out infinite; }
+    @keyframes ripple {
+      0%, 100% { d: path("M435 631 C420 651 415 650 405 650 Q388 651 387 661 Q397 654 404 664 L401 667 Q403 672 409 676 C419 664 429 679 440 649 Z"); }
+      25% { d: path("M435 631 C421 652 412 644 403 648 Q390 655 388 663 Q396 658 403 662 L400 665 Q402 670 408 675 C418 661 433 676 440 649 Z"); }
+      50% { d: path("M435 631 C424 647 413 653 401 649 Q392 646 385 654 Q397 652 400 658 L397 660 Q399 666 405 670 C419 666 427 682 440 649 Z"); }
+      75% { d: path("M435 631 C425 645 412 657 401 653 Q392 651 387 655 Q396 655 403 663 L400 665 Q400 670 405 674 C418 672 425 678 440 649 Z"); }
+    }
+    @keyframes fold {
+      0%, 100% { d: path("M438 655 Q423 667 413 667 Q421 685 437 673 Q432 665 438 655Z"); }
+      50% { d: path("M438 655 Q421 664 409 666 Q416 679 437 673 Q431 665 438 655Z"); }
+    }
+    @keyframes flutter {
+      0%, 100% { d: path("M428 640 C412 647 411 632 396 639 L400 641 C410 635 413 649 428 642 Z"); }
+      33% { d: path("M428 640 C418 646 411 635 395 642 L399 644 C412 636 415 648 428 642 Z"); }
+      67% { d: path("M428 640 C414 637 406 646 396 635 L399 640 C411 646 417 638 428 642 Z"); }
+    }
+  </style>
+
+  <defs>
+    <linearGradient id="sunset" gradientUnits="userSpaceOnUse" x2="0" y1="636" y2="680">
+      <stop stop-color="#f97d75"/>
+      <stop offset=".22" stop-color="#e77279"/>
+      <stop offset=".5" stop-color="#ef7b73"/>
+      <stop offset=".62" stop-color="#fd9576"/>
+      <stop offset=".77" stop-color="#f99172"/>
+      <stop offset="1" stop-color="#fc847b"/>
+    </linearGradient>
+    <linearGradient id="fabric" x1="0" y1=".8" x2=".95" y2=".2">
+      <stop stop-color="#492932"/>
+      <stop offset=".35" stop-color="#352338"/>
+      <stop offset=".54" stop-color="#3b2b42"/>
+      <stop offset=".75" stop-color="#2d2035"/>
+      <stop offset="1" stop-color="#302539"/>
+    </linearGradient>
+    <linearGradient id="dusk" gradientUnits="userSpaceOnUse" x2="0" y1="570" y2="660">
+      <stop stop-color="#59498d"/>
+      <stop offset=".33" stop-color="#705390"/>
+      <stop offset=".6" stop-color="#94608f"/>
+      <stop offset=".8" stop-color="#b96a8b"/>
+      <stop offset="1" stop-color="#bd778e"/>
+    </linearGradient>
+    <linearGradient id="hills" gradientUnits="userSpaceOnUse" x1="230" x2="228" y1="658" y2="720">
+      <stop stop-color="#ef7c7c"/>
+      <stop offset=".38" stop-color="#e77988"/>
+      <stop offset=".46" stop-color="#ee8285"/>
+      <stop offset=".49" stop-color="#8b5986"/>
+      <stop offset=".65" stop-color="#906094"/>
+      <stop offset="1" stop-color="#9c5a86"/>
+    </linearGradient>
+    <linearGradient id="shadow">
+      <stop stop-color="#5c3034"/>
+      <stop offset=".6" stop-color="#492529"/>
+      <stop offset="1" stop-color="#311f2d"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#542938"/>
+      <stop offset=".3" stop-color="#bd6d52"/>
+      <stop offset=".68" stop-color="#ffa271"/>
+      <stop offset="1" stop-color="#ffd090"/>
+    </linearGradient>
+    <linearGradient id="violet">
+      <stop stop-color="#281f35"/>
+      <stop offset=".6" stop-color="#7a5684"/>
+      <stop offset="1" stop-color="#c88999"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-30%" width="140%" height="160%">
+      <feGaussianBlur stdDeviation="1.9"/>
+    </filter>
+    <!-- Метёлка с отдельными тонкими остями и подсвеченными кончиками. -->
+    <g id="seed">
+      <path fill="none" stroke="currentColor" stroke-width=".6" opacity=".8"
+            d="M0 0 Q19 -26 56 -26 M2 -3 Q9 -11 20 -10 M6 -6 Q10 -13 17 -16 M10 -8 Q16 -12 24 -9 M15 -13 Q24 -20 28 -25 M16 -14 Q24 -15 32 -9 M20 -16 Q28 -19 37 -14 M27 -19 Q34 -25 37 -28 M29 -20 Q35 -22 40 -17 M35 -23 Q44 -25 50 -20 M43 -25 Q55 -28 61 -23"/>
+      <path d="M-1 1 Q5 -10 17 -15 L13 -11 Q20 -18 30 -21 L28 -19 Q44 -27 53 -26 Q32 -22 26 -17 Q12 -12 -1 1Z
+               M3 -4 Q10 -9 16 -7 Q11 -7 3 -3 M9 -8 Q14 -11 23 -9 Q17 -9 9 -7
+               M12 -11 Q15 -16 22 -18 Q18 -14 12 -11 M15 -13 Q24 -16 30 -10 Q25 -13 15 -12
+               M20 -16 Q24 -22 31 -23 Q26 -20 20 -16 M24 -17 Q31 -19 36 -14 Q31 -17 24 -16
+               M29 -21 Q35 -25 38 -28 Q36 -22 29 -21 M32 -21 Q38 -24 43 -19 Q37 -21 32 -21
+               M39 -24 Q44 -25 49 -22 Q44 -23 39 -23 M42 -25 Q48 -26 52 -28 Q50 -25 42 -25
+               M48 -26 Q54 -28 60 -24 Q55 -25 48 -26"/>
+      <path d="M16 -15l3 -3 -1 3 M24 -11l4 2 -1 -2 M30 -16l5 1 -3 -2 M35 -24l3 -2 -1 2 M46 -24l3 3 1 -1 M55 -25l4 2 -1 -2"
+            fill="#ffd290" opacity=".6"/>
+    </g>
+  </defs>
+
+  <g transform="translate(0 -550)">
+    <!-- Узкие участки неба и дальнего берега, открывающиеся при движении. -->
+    <g fill="none" stroke-linecap="round" filter="url(#soft)">
+      <path stroke="url(#dusk)" stroke-width="9" d="M-2 645 Q11 611 23 597 Q34 576 60 570 M-1 659 Q16 620 40 614 M58 663 Q79 617 113 611"/>
+      <path stroke="url(#dusk)" stroke-width="16" d="M13 635 Q36 607 69 609 M16 632 Q28 625 35 631 M88 627 Q109 602 143 607 M101 619 L123 614"/>
+      <path stroke="url(#dusk)" stroke-width="8" d="M27 594 L34 592 M36 619 L51 625 M105 622 L118 621"/>
+      <path stroke="url(#hills)" stroke-width="8" d="M214 711 Q239 655 277 661 M218 717 Q240 689 282 685"/>
+      <path stroke="url(#hills)" stroke-width="14" d="M230 708 Q248 684 278 688 M231 706 Q249 693 263 699 M235 679 Q246 667 263 665"/>
+      <path stroke="#955c91" stroke-width="6" d="M230 711 Q240 704 256 705"/>
+      <path stroke="#b26d8d" stroke-width="9" d="M312 739 Q343 711 369 711 M326 731 Q341 717 356 724"/>
+      <path stroke="#171821" stroke-width="12" d="M121 864 Q144 839 181 832 M358 921 Q382 879 424 882 M129 865 L148 858 M372 910 L408 894"/>
+    </g>
+    <g fill="url(#gold)" color="#d88968" stroke-linecap="round">
+      <g transform="translate(-7 660)">
+        <g class="stem" style="--delay:-.25s;--tilt:-6deg">
+          <path d="M0 0 Q13 -42 31 -65" fill="none" stroke="#30233b" stroke-width="1.3"/>
+          <g transform="translate(31 -65) rotate(-11) scale(.72 .68)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(-2 660)">
+        <g class="stem" style="--delay:-.52s;--tilt:-8deg">
+          <path d="M0 0 Q6 -12 13 -22" fill="none" stroke="#302238" stroke-width="1.8"/>
+          <g transform="translate(13 -22) rotate(-3) scale(1 1.06)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(51 680)">
+        <g class="stem" style="--delay:-.74s;--tilt:-7deg">
+          <path d="M0 0 Q12 -31 35 -52" fill="none" stroke="#291d2c" stroke-width="1.4"/>
+          <g transform="translate(35 -52) rotate(3) scale(.98 .94)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(212 716)">
+        <g class="stem" style="--delay:-1s;--tilt:-9deg">
+          <path d="M0 0 Q11 -22 22 -36" fill="none" stroke="#502b3b" stroke-width="1"/>
+          <g transform="translate(22 -36) rotate(-3) scale(.72 .7)" opacity=".83">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(193 763)">
+        <g class="stem" style="--delay:-1.23s;--tilt:-6deg">
+          <path d="M0 0 Q8 -30 28 -51" fill="none" stroke="#ad6945" stroke-width="1.2"/>
+          <g transform="translate(28 -51) rotate(-2) scale(1.04 1.1)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(307 750)">
+        <g class="stem" style="--delay:-1.36s;--tilt:-7deg">
+          <path d="M0 0 Q5 -10 15 -17" fill="none" stroke="#a45246" stroke-width="1.2"/>
+          <g transform="translate(15 -17) rotate(-3) scale(.84 .76)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(91 940)" opacity=".74">
+        <g class="stem" style="--delay:-.85s;--tilt:-5deg">
+          <path d="M0 0 Q11 -58 32 -79" fill="none" stroke="#503138" stroke-width="1.8"/>
+          <g transform="translate(32 -79) rotate(-8) scale(1 .7)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+      <g transform="translate(344 944)" opacity=".8" color="#895f84" fill="url(#violet)">
+        <g class="stem" style="--delay:-1.44s;--tilt:-8deg">
+          <path d="M0 0 Q8 -19 16 -31" fill="none" stroke="#3e2e4b" stroke-width="2"/>
+          <g transform="translate(16 -31) scale(1.2 1.3)">
+            <use href="#seed" class="plume"/>
+          </g>
+        </g>
+      </g>
+    </g>
+
+    <path fill="url(#sunset)" filter="url(#soft)" d="M389 633Q403 629 427 636L424 645L432 654L435 680Q426 686 398 679L393 665L382 665L385 649L397 647Z"/>
+    <g class="coat">
+      <path class="tie" fill="#6b3444" opacity=".85" d="M428 640 C412 647 411 632 396 639 L400 641 C410 635 413 649 428 642 Z"/>
+      <path class="lining" fill="url(#shadow)" d="M438 655 Q423 667 413 667 Q421 685 437 673 Q432 665 438 655Z"/>
+      <path class="hem" fill="url(#fabric)" d="M435 631 C420 651 415 650 405 650 Q388 651 387 661 Q397 654 404 664 L401 667 Q403 672 409 676 C419 664 429 679 440 649 Z"/>
+      <path fill="#241a2c" opacity=".55" d="M436 635Q423 654 402 655Q425 656 436 635 M439 641Q430 658 414 664Q432 660 439 641 M440 645Q431 663 437 673Q435 660 440 645"/>
+    </g>
+  </g>
+</svg>
