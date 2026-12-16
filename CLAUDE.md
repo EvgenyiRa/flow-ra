@@ -17,7 +17,7 @@ Node 26 (`node:26-trixie`, glibc≥2.38), mediasoup 3.32.x (npm 12 `allowScripts
 Dev: origin pull, config-only → ~/nodejs/flow-ra (REPO_URL). Ports fixed on create. PG init 01→02; PG_USER migrations (09 outside tx, 10 email codes, 11 uploads, 12 session sync, 13 DELETE triggers).
 Prod clean/no pull: Vite→docroot, host Nginx (Hestia nginx/*tpl). Net 172.20.0.0/24; l1 HTTP loopback, RTC public, PG l2-only. PG/Redis vols kept.
 Names flow-ra_<service>, flow-ra_prod-<service>, flow-ra_devcontainer-${devcontainerId} (old aliases kept; dev adopts legacy, prod replaces labeled). nw-r-chat 172.18.0.x: .9 LDAP,.10 Mailpit,.11 Playwright,.12 nginx-dev.
-Dev Container: Antigravity + agy/codex via .devcontainer/proxy-wrapper.sh (*-proxy.env). socks-http-bridge.js & chromium_proxy/run.sh verify PID+start, exit on state change. ~/.gemini → flow-ra_devcontainer-antigravity volume. No user namespaces (AGENTS.md).
+Dev Container: Antigravity + agy/codex via .devcontainer/proxy-wrapper.sh (*-proxy.env). socks-http-bridge.js & chromium_proxy/run.sh|run.ps1 verify PID+start, exit on state change. ~/.gemini → flow-ra_devcontainer-antigravity volume. No user namespaces (AGENTS.md).
 LDAP (Samba AD,SYS_ADMIN,TLS): ldap{run,forBackendL2}+LDAP_RUN=1→LDAP_*/LDAP_TEST_*. Mailpit :1025/UI8025, forBackendL2→EMAIL_*; isEmailSent=accepted.length>0.
 AGPL-3.0-only + commercial (CONTRIBUTING.md). Book/translations/original figures CC BY 4.0.
 
