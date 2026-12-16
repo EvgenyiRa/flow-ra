@@ -7,6 +7,7 @@ set -euo pipefail
 # ============================================
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LAUNCH_DIR="$(pwd)"
 
 # Опциональная подгрузка переменных (например, DEEPSEEK_API_KEY)
 ENV_FILE="${ENV_FILE:-${SCRIPT_DIR}/.env.deepseek}"
@@ -25,7 +26,7 @@ DSH_VERSION="${DSH_VERSION:-0.2.2-alpha.3}"
 CONTAINER_NAME="${CONTAINER_NAME:-deepseek-harness}"
 HOST_PORT="${HOST_PORT:-3080}"
 DATA_DIR="${DATA_DIR:-${SCRIPT_DIR}/dsh-data}"
-WORKSPACE_DIR="${WORKSPACE_DIR:-${SCRIPT_DIR}/aeroponic-server}"
+WORKSPACE_DIR="${WORKSPACE_DIR:-${LAUNCH_DIR}}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-30}"
 
 REPO_URL="https://github.com/runzhliu/deepseek-harness-docker.git"
