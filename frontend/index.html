@@ -1658,7 +1658,8 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
       if (window.location.hash==='#book') {
         window.location.replace(document.querySelector('#book a:not([hidden])').href);
       }
-
+    </script>
+    <script id="public-code-copy-script">
       const publicCodeCopyLabels={
         ru:{copy:'Копировать',copied:'Скопировано',failed:'Не удалось скопировать'},
         en:{copy:'Copy',copied:'Copied',failed:'Copy failed'},
@@ -1690,6 +1691,24 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         area.remove();
         return copied;
       };
+      document.getElementById('public-page').addEventListener('click',async(event)=>{
+        const copyButton=event.target.closest?.('.public-code-copy');
+        if (!copyButton) return;
+        const codeEl=copyButton.closest('.public-code-block')?.querySelector('pre code');
+        if (!codeEl) return;
+        const lang=copyButton.closest('article')?.lang || 'ru',
+              labels=publicCodeCopyLabels[lang] || publicCodeCopyLabels.ru,
+              ok=await copyCodeText(codeEl.textContent || '');
+        clearTimeout(copyButton._copyTimer);
+        copyButton.dataset.copied=(ok)?'1':'0';
+        copyButton.textContent=(ok)?labels.copied:labels.failed;
+        copyButton._copyTimer=setTimeout(()=>{
+          delete copyButton.dataset.copied;
+          copyButton.textContent=labels.copy;
+        },2000);
+      });
+    </script>
+    <script>
       // Оборачиваем блоки кода и конфигов (кроме схемы архитектуры) и добавляем кнопку копирования.
       document.querySelectorAll('#documentation article pre:not([aria-label])').forEach((pre)=>{
         const lang=pre.closest('article')?.lang || 'ru',
@@ -1708,31 +1727,18 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         wrap.append(bar,pre);
       });
 
-      document.getElementById('documentation').addEventListener('click',async(event)=>{
-        const copyButton=event.target.closest?.('.public-code-copy');
-        if (copyButton) {
-          const codeEl=copyButton.closest('.public-code-block')?.querySelector('pre code');
-          if (!codeEl) return;
-          const lang=copyButton.closest('article')?.lang || 'ru',
-                labels=publicCodeCopyLabels[lang] || publicCodeCopyLabels.ru,
-                ok=await copyCodeText(codeEl.textContent || '');
-          clearTimeout(copyButton._copyTimer);
-          copyButton.dataset.copied=(ok)?'1':'0';
-          copyButton.textContent=(ok)?labels.copied:labels.failed;
-          copyButton._copyTimer=setTimeout(()=>{
-            delete copyButton.dataset.copied;
-            copyButton.textContent=labels.copy;
-          },2000);
-          return;
-        }
-
+      document.getElementById('documentation').addEventListener('click',(event)=>{
         const button=event.target.closest?.('.public-doc-download');
         if (!button) return;
 
         const article=button.closest('article').cloneNode(true);
         article.querySelector('.public-doc-download').remove();
         article.querySelector('.public-top-link').remove();
-        article.querySelectorAll('.public-code-block__bar').forEach((bar)=>bar.remove());
+        // Не сохраняем временный результат последнего копирования.
+        article.querySelectorAll('.public-code-copy[data-copied]').forEach((copyButton)=>{
+          delete copyButton.dataset.copied;
+          copyButton.textContent=copyButton.getAttribute('aria-label');
+        });
         article.removeAttribute('data-public-lang');
         article.classList.add('public-section');
         article.querySelectorAll('a[href^="/"]').forEach((link)=>{
@@ -1749,7 +1755,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
         const main=file.createElement('main');
         main.className='public-main';
         main.append(article);
-        file.body.append(main);
+        file.body.append(main,document.getElementById('public-code-copy-script').cloneNode(true));
 
         const blob=new Blob(['<!doctype html>\n',file.documentElement.outerHTML],{type:'text/html;charset=utf-8'});
         const url=URL.createObjectURL(blob);

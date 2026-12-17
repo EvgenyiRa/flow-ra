@@ -1,7 +1,7 @@
 FROM ghcr.io/fosawa/claudecode-devcontainer:latest
 
 # Версия Codex CLI: https://github.com/openai/codex/releases
-ARG CODEX_VERSION=0.177.4
+ARG CODEX_VERSION=0.178.0
 # Версия Antigravity CLI (agy): https://antigravity.google/cli/install.sh
 ARG AGY_VERSION=1.5.30
 # Версия Kimi Code CLI: https://code.kimi.com/kimi-code/latest
