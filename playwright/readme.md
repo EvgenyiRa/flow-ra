@@ -16,10 +16,14 @@
 
 ### Рекомендуем запускать и отлаживать тесты через Dev Containers
 
-1. Установите в VS Code расширение **Dev Containers** (`ms-vscode-remote.remote-containers`, ранее *Remote - Containers*).
-2. Нажмите `F1`, выберите **Dev Containers: Attach to Running Container...** и подключитесь к `flow-ra_playwright`.
-3. Откройте папку `/output`. На панели **Testing** можно запустить один тест или весь набор. Для пошаговой отладки поставьте точку останова и выберите **Debug Test**.
-4. Чтобы видеть окно Chromium, включите **Show Browser** на панели Playwright и откройте на машине с Docker ссылку noVNC из вывода `run_pw.sh`.
+Установите в VS Code расширение **Dev Containers** (`ms-vscode-remote.remote-containers`, ранее *Remote - Containers*). Для подключения через боковую панель рекомендуем также установить набор расширений **Docker** (`ms-azuretools.vscode-docker`), в который входит **Container Tools**.
+
+- **Через меню контейнера.** На боковой панели VS Code откройте **Container Explorer**. В разделе **Containers** щёлкните правой кнопкой мыши по `flow-ra_playwright` и выберите **Attach Visual Studio Code**.
+- **Через палитру команд.** Нажмите `F1`, выберите **Dev Containers: Attach to Running Container...**, затем `flow-ra_playwright`.
+
+1. После подключения откройте в VS Code папку `/output` (на хосте она соответствует `playwright/src`).
+2. На панели **Testing** можно запустить один тест или весь набор. Для пошаговой отладки поставьте точку останова и выберите **Debug Test**.
+3. Чтобы видеть окно Chromium, включите **Show Browser** на панели Playwright и откройте на машине с Docker ссылку noVNC из вывода `run_pw.sh`.
 
 По умолчанию noVNC доступен по адресу `http://127.0.0.1:7900/vnc.html`. Если порт `7900` занят, скрипт повторяет запуск со свободным портом на `127.0.0.1` и выводит актуальную ссылку. Узнать адрес и порт запущенного контейнера можно командой `docker port flow-ra_playwright 7900/tcp`.
 

@@ -839,9 +839,13 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <pre><code>./run_pw.sh</code></pre>
           <p>Скрипт использует локальный образ <code>playwright-novnc-base:v1.0</code>. Если образа нет, скрипт загружает его из локального архива или собирает из <code>playwright/Dockerfile.playwright-novnc-base</code>. Он также передаёт тестам настройки стенда и при первом запуске устанавливает зависимости.</p>
           <p><strong>Для запуска и отладки рекомендуем VS Code с Dev Containers.</strong></p>
+          <p>Установите в VS Code расширение <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, ранее <em>Remote - Containers</em>). Для подключения через боковую панель рекомендуем также установить набор расширений <strong>Docker</strong> (<code>ms-azuretools.vscode-docker</code>), в который входит <strong>Container Tools</strong>.</p>
+          <ul>
+            <li><strong>Через меню контейнера.</strong> На боковой панели VS Code откройте <strong>Container Explorer</strong>. В разделе <strong>Containers</strong> щёлкните правой кнопкой мыши по <code>flow-ra_playwright</code> и выберите <strong>Attach Visual Studio Code</strong>.</li>
+            <li><strong>Через палитру команд.</strong> Нажмите <code>F1</code>, выберите <strong>Dev Containers: Attach to Running Container...</strong>, затем <code>flow-ra_playwright</code>.</li>
+          </ul>
           <ol>
-            <li>Установите в VS Code расширение <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, ранее <em>Remote - Containers</em>).</li>
-            <li>Нажмите <code>F1</code>, выберите <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code> и откройте папку <code>/output</code> (<code>playwright/src</code> на хосте).</li>
+            <li>После подключения откройте в VS Code папку <code>/output</code> (на хосте она соответствует <code>playwright/src</code>).</li>
             <li>На панели <strong>Testing</strong> запустите отдельный тест или весь набор. Для отладки с точками останова выберите <strong>Debug Test</strong>. Чтобы видеть окно Chromium, включите <strong>Show Browser</strong> и откройте ссылку noVNC из вывода <code>run_pw.sh</code>. Если порт <code>7900</code> занят, Docker выберет другой локальный порт.</li>
           </ol>
           <p>При старте контейнера скрипт в фоне проверяет и при необходимости устанавливает <strong>Playwright Test for VSCode</strong> (<code>ms-playwright.playwright</code>). На чистом томе он дожидается первого подключения через Dev Containers, когда появляется VS Code Server. Расширение сохраняется в томе <code>vscode-server-cache</code>.</p>
@@ -1224,9 +1228,13 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <pre><code>./run_pw.sh</code></pre>
           <p>The script uses the local <code>playwright-novnc-base:v1.0</code> image. If it is missing, the script loads it from a local archive or builds it from <code>playwright/Dockerfile.playwright-novnc-base</code>. It also passes the development settings to the tests and installs dependencies on the first run.</p>
           <p><strong>We recommend VS Code with Dev Containers for running and debugging tests.</strong></p>
+          <p>Install <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, formerly <em>Remote - Containers</em>) in VS Code. To connect from the sidebar, we also recommend the <strong>Docker</strong> extension pack (<code>ms-azuretools.vscode-docker</code>), which includes <strong>Container Tools</strong>.</p>
+          <ul>
+            <li><strong>From the container menu.</strong> Open <strong>Container Explorer</strong> in the VS Code sidebar. Under <strong>Containers</strong>, right-click <code>flow-ra_playwright</code> and select <strong>Attach Visual Studio Code</strong>.</li>
+            <li><strong>From the Command Palette.</strong> Press <code>F1</code>, choose <strong>Dev Containers: Attach to Running Container...</strong>, then select <code>flow-ra_playwright</code>.</li>
+          </ul>
           <ol>
-            <li>Install <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, formerly <em>Remote - Containers</em>) in VS Code.</li>
-            <li>Press <code>F1</code>, choose <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code>, and open <code>/output</code> (<code>playwright/src</code> on the host).</li>
+            <li>Once connected, open the <code>/output</code> folder in VS Code. It maps to <code>playwright/src</code> on the host.</li>
             <li>Run a single test or the entire suite from the <strong>Testing</strong> view. Choose <strong>Debug Test</strong> to use breakpoints. To watch Chromium, enable <strong>Show Browser</strong> and open the noVNC link printed by <code>run_pw.sh</code>. If port <code>7900</code> is in use, Docker selects another local port.</li>
           </ol>
           <p>When the container starts, a background script checks for <strong>Playwright Test for VSCode</strong> (<code>ms-playwright.playwright</code>) and installs it if needed. With an empty volume, the script waits for Dev Containers to set up VS Code Server on the first connection. The extension persists in the <code>vscode-server-cache</code> volume.</p>
@@ -1607,9 +1615,13 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <pre><code>./run_pw.sh</code></pre>
           <p>脚本优先使用本地的 <code>playwright-novnc-base:v1.0</code> 基础镜像。如果镜像不存在，脚本会从本地归档文件加载，或根据 <code>playwright/Dockerfile.playwright-novnc-base</code> 自动构建。脚本还会将开发环境配置传给测试，并在首次运行时安装依赖。</p>
           <p><strong>推荐使用 VS Code 和 Dev Containers 运行和调试测试。</strong></p>
+          <p>在 VS Code 中安装 <strong>Dev Containers</strong> 扩展（<code>ms-vscode-remote.remote-containers</code>，原名 <em>Remote - Containers</em>）。如果希望从侧边栏连接容器，建议同时安装 <strong>Docker</strong> 扩展包（<code>ms-azuretools.vscode-docker</code>），其中包含 <strong>Container Tools</strong>。</p>
+          <ul>
+            <li><strong>通过容器菜单连接。</strong> 在 VS Code 侧边栏打开 <strong>Container Explorer</strong>，在 <strong>Containers</strong> 列表中右键单击 <code>flow-ra_playwright</code>，选择 <strong>Attach Visual Studio Code</strong>。</li>
+            <li><strong>通过命令面板连接。</strong> 按 <code>F1</code>，选择 <strong>Dev Containers: Attach to Running Container...</strong>，再选择 <code>flow-ra_playwright</code>。</li>
+          </ul>
           <ol>
-            <li>在 VS Code 中安装 <strong>Dev Containers</strong> 扩展（<code>ms-vscode-remote.remote-containers</code>，原名 <em>Remote - Containers</em>）。</li>
-            <li>按 <code>F1</code>，选择 <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code>，然后打开 <code>/output</code> 文件夹（对应宿主机上的 <code>playwright/src</code>）。</li>
+            <li>连接后，在 VS Code 中打开 <code>/output</code> 文件夹。该文件夹对应宿主机上的 <code>playwright/src</code>。</li>
             <li>在 <strong>Testing</strong> 面板中运行单个测试或全部测试。要使用断点调试，请选择 <strong>Debug Test</strong>。要查看 Chromium 窗口，请启用 <strong>Show Browser</strong>，然后打开 <code>run_pw.sh</code> 输出的 noVNC 链接。如果端口 <code>7900</code> 已被占用，Docker 会选择其他可用的本地端口。</li>
           </ol>
           <p>容器启动后，脚本会在后台检查是否已安装 <strong>Playwright Test for VSCode</strong>（<code>ms-playwright.playwright</code>），若未安装则自动安装。如果数据卷为空，脚本会等待 Dev Containers 在首次连接时安装 VS Code Server。扩展保存在 <code>vscode-server-cache</code> 数据卷中。</p>
