@@ -557,6 +557,7 @@
             <li><a href="#docs-development">Быстрый старт</a></li>
             <li><a href="#docs-production">Запуск на сервере</a></li>
             <li><a href="#docs-ldap">LDAP / Active Directory</a></li>
+            <li><a href="#docs-tests">Автотесты</a></li>
             <li><a href="#docs-legal">Юридическое замечание</a></li>
             <li><a href="#docs-license">Лицензия</a></li>
             <li><a href="#docs-windows-wsl">Windows 11 и WSL 2</a></li>
@@ -705,7 +706,6 @@ install -m 600 configs_example.json configs.json
           <p><strong>Первый вход администратора.</strong> В новой базе есть пользователь <code>admin</code> без email, а вход всегда подтверждается кодом на почту. Задайте ему email и установите пароль через «Забыли пароль?» на странице входа:</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
-          <p>E2E-тесты: <code>./run_pw.sh</code> (Playwright в контейнере, см. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="docs-production">Запуск на сервере</h2>
           <p><code>run_docker_prod.sh</code> запускает пять сервисов в Docker: <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL и Redis. Скрипт собирает фронтенд и публикует статические файлы в <code>frontend.docroot</code>. Установленный на сервере Nginx отдаёт эти файлы, принимает HTTPS и проксирует запросы к приложению.</p>
@@ -833,7 +833,30 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
             <li><code>privileged: 1</code> — если домен не создаётся с <code>--cap-add SYS_ADMIN</code> (Samba хранит права в xattr <code>security.*</code>).</li>
           </ul>
           <p>Домен и пользователи хранятся в volume <code>ldap-data</code>; создать заново: <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>, затем <code>./run_docker_ldap_dev.sh</code>. Контейнер только для разработки: простой вход по <code>ldap://</code> без шифрования разрешён, пароли лежат в <code>configs.json</code>.</p>
-          <p>E2E-тесты сами понимают, что вход идёт через домен: <code>run_pw.sh</code> передаёт им те же <code>LDAP_*</code>, что и <code>backend_l2</code>. В этом режиме пользователи тестов создаются в каталоге (через <code>ldaps://</code>, под <code>Administrator</code>), а не регистрируются в приложении. Вход выполняется без кода на email, тест кода 2FA пропускается. Вместо него выполняются тесты LDAP: отключённые регистрация, восстановление и смена пароля, неверный пароль, отключённая в домене учетная запись, вход в существующую учетную запись, обновление ФИО из домена, блокировка в приложении. Для тестов нужна библиотека <code>ldapts</code>: выполните <code>npm ci</code> в контейнере <code>flow-ra_playwright</code>.</p>
+
+          <h2 id="docs-tests">Автотесты</h2>
+          <p>Playwright запускает сквозные и изолированные модульные тесты в контейнере <code>flow-ra_playwright</code>. После запуска стенда разработки (<code>./run_docker_dev.sh</code>) выполните эту команду из корня проекта.</p>
+          <pre><code>./run_pw.sh</code></pre>
+          <p>Скрипт использует локальный образ <code>playwright-novnc-base:v1.0</code>. Если образа нет, скрипт загружает его из локального архива или собирает из <code>playwright/Dockerfile.playwright-novnc-base</code>. Он также передаёт тестам настройки стенда и при первом запуске устанавливает зависимости.</p>
+          <p><strong>Для запуска и отладки рекомендуем VS Code с Dev Containers.</strong></p>
+          <ol>
+            <li>Установите в VS Code расширение <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, ранее <em>Remote - Containers</em>).</li>
+            <li>Нажмите <code>F1</code>, выберите <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code> и откройте папку <code>/output</code> (<code>playwright/src</code> на хосте).</li>
+            <li>На панели <strong>Testing</strong> запустите отдельный тест или весь набор. Для отладки с точками останова выберите <strong>Debug Test</strong>. Чтобы видеть окно Chromium, включите <strong>Show Browser</strong> и откройте ссылку noVNC из вывода <code>run_pw.sh</code>. Если порт <code>7900</code> занят, Docker выберет другой локальный порт.</li>
+          </ol>
+          <p>При старте контейнера скрипт в фоне проверяет и при необходимости устанавливает <strong>Playwright Test for VSCode</strong> (<code>ms-playwright.playwright</code>). На чистом томе он дожидается первого подключения через Dev Containers, когда появляется VS Code Server. Расширение сохраняется в томе <code>vscode-server-cache</code>.</p>
+          <p><strong>Из терминала</strong> можно запустить весь набор без VS Code.</p>
+          <pre><code>docker exec -w /output flow-ra_playwright npm test</code></pre>
+          <p>Чтобы запустить отдельный набор, замените <code>npm test</code> одной из следующих команд.</p>
+          <ul>
+            <li><code>npm run test:auth</code> — вход, регистрация, 2FA, чаты и администрирование</li>
+            <li><code>npm run test:videocall</code> — звонки, демонстрация экрана и личные комнаты</li>
+            <li><code>npm run test:regoff</code> — запрет регистрации при <code>REGISTRATION_OFF=1</code></li>
+            <li><code>npm run test:security</code> — изоляция сессий, права доступа и целостность данных</li>
+            <li><code>npm run test:unit</code> — изолированные проверки серверных модулей и скриптов конфигурации</li>
+          </ul>
+          <p>При <code>LDAP_RUN=1</code> тесты используют настройки <code>backend_l2</code>, создают пользователей в каталоге по <code>ldaps://</code> и проверяют доменный вход без кода из письма, блокировку учётных записей и обновление ФИО. Для тестового домена <code>flow-ra_d-ldap</code> скрипт передаёт <code>LDAP_TEST_*</code> автоматически.</p>
+          <p>Подробнее о запуске и пересоздании контейнеров после изменения <code>configs.json</code> см. в <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>.</p>
 
           <h2 id="docs-legal">Юридическое замечание</h2>
           <p>Автор распространяет программу и не управляет чужими серверами. Тот, кто запускает публичный сервер, сам отвечает за соблюдение законов своей страны: о персональных данных, о связи, об организаторах распространения информации и т. п. В России это, в частности, 149-ФЗ и 152-ФЗ.</p>
@@ -919,6 +942,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             <li><a href="#en-docs-development">Quick start</a></li>
             <li><a href="#en-docs-production">Server deployment</a></li>
             <li><a href="#en-docs-ldap">LDAP / Active Directory</a></li>
+            <li><a href="#en-docs-tests">Automated tests</a></li>
             <li><a href="#en-docs-legal">Legal notice</a></li>
             <li><a href="#en-docs-license">License</a></li>
             <li><a href="#en-docs-windows-wsl">Windows 11 and WSL 2</a></li>
@@ -1067,7 +1091,6 @@ install -m 600 configs_example.json configs.json
           <p><strong>First administrator sign-in.</strong> A new database contains an <code>admin</code> user without an email address, while every sign-in requires an email confirmation code. Set the user's email address and then set a password using “Forgot password?” on the sign-in page:</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
-          <p>End-to-end tests: <code>./run_pw.sh</code> (Playwright in a container; see <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>).</p>
 
           <h2 id="en-docs-production">Server deployment</h2>
           <p><code>run_docker_prod.sh</code> runs five services in Docker: <code>backend_l1</code>, <code>backend_l2</code>, <code>files</code>, PostgreSQL, and Redis. The script builds the frontend and publishes static files to <code>frontend.docroot</code>. The Nginx installation on the host serves these files, handles HTTPS, and proxies requests to the application.</p>
@@ -1195,7 +1218,30 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
             <li><code>privileged: 1</code> — use this if the domain cannot be created without <code>--cap-add SYS_ADMIN</code> (Samba stores permissions in the <code>security.*</code> xattr).</li>
           </ul>
           <p>The domain and users are stored in the <code>ldap-data</code> volume. To recreate them, run <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>, then <code>./run_docker_ldap_dev.sh</code>. The container is for development only: unencrypted <code>ldap://</code> sign-in is allowed, and passwords are stored in <code>configs.json</code>.</p>
-          <p>The end-to-end tests detect domain sign-in automatically: <code>run_pw.sh</code> passes them the same <code>LDAP_*</code> values as <code>backend_l2</code>. In this mode, test users are created in the directory (through <code>ldaps://</code> as <code>Administrator</code>) instead of registering in the application. Sign-in requires no email code, and the 2FA test is skipped. Instead, LDAP tests cover disabled registration, recovery and password changes, an incorrect password, an account disabled in the domain, signing in to an existing account, full-name updates from the domain, and blocking in the application. Tests require the <code>ldapts</code> library: run <code>npm ci</code> in the <code>flow-ra_playwright</code> container.</p>
+
+          <h2 id="en-docs-tests">Automated tests</h2>
+          <p>Playwright runs end-to-end and isolated unit tests in the <code>flow-ra_playwright</code> container. After starting the development stack with <code>./run_docker_dev.sh</code>, run this command from the repository root.</p>
+          <pre><code>./run_pw.sh</code></pre>
+          <p>The script uses the local <code>playwright-novnc-base:v1.0</code> image. If it is missing, the script loads it from a local archive or builds it from <code>playwright/Dockerfile.playwright-novnc-base</code>. It also passes the development settings to the tests and installs dependencies on the first run.</p>
+          <p><strong>We recommend VS Code with Dev Containers for running and debugging tests.</strong></p>
+          <ol>
+            <li>Install <strong>Dev Containers</strong> (<code>ms-vscode-remote.remote-containers</code>, formerly <em>Remote - Containers</em>) in VS Code.</li>
+            <li>Press <code>F1</code>, choose <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code>, and open <code>/output</code> (<code>playwright/src</code> on the host).</li>
+            <li>Run a single test or the entire suite from the <strong>Testing</strong> view. Choose <strong>Debug Test</strong> to use breakpoints. To watch Chromium, enable <strong>Show Browser</strong> and open the noVNC link printed by <code>run_pw.sh</code>. If port <code>7900</code> is in use, Docker selects another local port.</li>
+          </ol>
+          <p>When the container starts, a background script checks for <strong>Playwright Test for VSCode</strong> (<code>ms-playwright.playwright</code>) and installs it if needed. With an empty volume, the script waits for Dev Containers to set up VS Code Server on the first connection. The extension persists in the <code>vscode-server-cache</code> volume.</p>
+          <p><strong>From a terminal</strong>, you can run the full suite without VS Code.</p>
+          <pre><code>docker exec -w /output flow-ra_playwright npm test</code></pre>
+          <p>To run a specific suite, replace <code>npm test</code> with one of these commands.</p>
+          <ul>
+            <li><code>npm run test:auth</code> — sign-in, registration, 2FA, chats, and administration</li>
+            <li><code>npm run test:videocall</code> — calls, screen sharing, and personal rooms</li>
+            <li><code>npm run test:regoff</code> — registration restrictions when <code>REGISTRATION_OFF=1</code></li>
+            <li><code>npm run test:security</code> — session isolation, access control, and data integrity</li>
+            <li><code>npm run test:unit</code> — isolated tests for server modules and configuration scripts</li>
+          </ul>
+          <p>With <code>LDAP_RUN=1</code>, tests use the <code>backend_l2</code> settings to create directory users over <code>ldaps://</code>. They check domain sign-in without an email code, account blocking, and full name updates. For the <code>flow-ra_d-ldap</code> test domain, the script supplies <code>LDAP_TEST_*</code> automatically.</p>
+          <p>See <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a> for more commands and guidance on when to recreate containers after editing <code>configs.json</code>.</p>
 
           <h2 id="en-docs-legal">Legal notice</h2>
           <p>The author distributes the software and does not operate other people's servers. Anyone who runs a public server is responsible for complying with their country's laws on personal data, communications, and organizers of information distribution. In Russia, this includes Federal Laws 149-FZ and 152-FZ in particular.</p>
@@ -1279,6 +1325,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             <li><a href="#zh-docs-development">快速开始</a></li>
             <li><a href="#zh-docs-production">服务器部署</a></li>
             <li><a href="#zh-docs-ldap">LDAP / Active Directory</a></li>
+            <li><a href="#zh-docs-tests">自动化测试</a></li>
             <li><a href="#zh-docs-legal">法律声明</a></li>
             <li><a href="#zh-docs-license">许可证</a></li>
             <li><a href="#zh-docs-windows-wsl">Windows 11 和 WSL 2</a></li>
@@ -1427,7 +1474,6 @@ install -m 600 configs_example.json configs.json
           <p><strong>管理员首次登录。</strong>新数据库中有一个没有邮箱地址的 <code>admin</code> 用户，但每次登录都需要邮箱验证码。请设置该用户的邮箱地址，然后通过登录页面的“忘记密码？”设置密码：</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
-          <p>端到端测试：<code>./run_pw.sh</code>（在容器中运行 Playwright，参见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>）。</p>
 
           <h2 id="zh-docs-production">服务器部署</h2>
           <p><code>run_docker_prod.sh</code> 在 Docker 中启动五个服务：<code>backend_l1</code>、<code>backend_l2</code>、<code>files</code>、PostgreSQL 和 Redis。脚本会构建前端并将静态文件发布到 <code>frontend.docroot</code>。服务器上已安装的 Nginx 提供这些静态文件、处理 HTTPS，并将请求转发给应用。</p>
@@ -1555,7 +1601,30 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
             <li><code>privileged: 1</code>——如果创建域时需要 <code>--cap-add SYS_ADMIN</code>，请使用此选项（Samba 将权限存储在 <code>security.*</code> xattr 中）。</li>
           </ul>
           <p>域和用户保存在 <code>ldap-data</code> 卷中。重新创建：先运行 <code>docker rm -f flow-ra_d-ldap &amp;&amp; docker volume rm ldap-data</code>，然后运行 <code>./run_docker_ldap_dev.sh</code>。该容器仅用于开发：允许通过未加密的 <code>ldap://</code> 登录，密码保存在 <code>configs.json</code> 中。</p>
-          <p>端到端测试会自动识别域登录：<code>run_pw.sh</code> 向测试传递与 <code>backend_l2</code> 相同的 <code>LDAP_*</code> 值。在此模式下，测试用户在目录中创建（通过 <code>ldaps://</code>，以 <code>Administrator</code> 身份），而不是在应用程序中注册。登录无需邮箱验证码，并跳过 2FA 测试。取而代之的是 LDAP 测试：禁用注册、恢复和修改密码、错误密码、域中已禁用的账户、登录现有账户、从域更新姓名以及在应用程序中屏蔽。测试需要 <code>ldapts</code> 库：请在 <code>flow-ra_playwright</code> 容器中运行 <code>npm ci</code>。</p>
+
+          <h2 id="zh-docs-tests">自动化测试</h2>
+          <p>Playwright 在 <code>flow-ra_playwright</code> 容器中运行端到端测试和隔离单元测试。使用 <code>./run_docker_dev.sh</code> 启动开发环境后，在项目根目录运行以下命令。</p>
+          <pre><code>./run_pw.sh</code></pre>
+          <p>脚本优先使用本地的 <code>playwright-novnc-base:v1.0</code> 基础镜像。如果镜像不存在，脚本会从本地归档文件加载，或根据 <code>playwright/Dockerfile.playwright-novnc-base</code> 自动构建。脚本还会将开发环境配置传给测试，并在首次运行时安装依赖。</p>
+          <p><strong>推荐使用 VS Code 和 Dev Containers 运行和调试测试。</strong></p>
+          <ol>
+            <li>在 VS Code 中安装 <strong>Dev Containers</strong> 扩展（<code>ms-vscode-remote.remote-containers</code>，原名 <em>Remote - Containers</em>）。</li>
+            <li>按 <code>F1</code>，选择 <strong>Dev Containers: Attach to Running Container...</strong> → <code>flow-ra_playwright</code>，然后打开 <code>/output</code> 文件夹（对应宿主机上的 <code>playwright/src</code>）。</li>
+            <li>在 <strong>Testing</strong> 面板中运行单个测试或全部测试。要使用断点调试，请选择 <strong>Debug Test</strong>。要查看 Chromium 窗口，请启用 <strong>Show Browser</strong>，然后打开 <code>run_pw.sh</code> 输出的 noVNC 链接。如果端口 <code>7900</code> 已被占用，Docker 会选择其他可用的本地端口。</li>
+          </ol>
+          <p>容器启动后，脚本会在后台检查是否已安装 <strong>Playwright Test for VSCode</strong>（<code>ms-playwright.playwright</code>），若未安装则自动安装。如果数据卷为空，脚本会等待 Dev Containers 在首次连接时安装 VS Code Server。扩展保存在 <code>vscode-server-cache</code> 数据卷中。</p>
+          <p><strong>通过终端运行</strong>时，无需 VS Code 即可执行全部测试。</p>
+          <pre><code>docker exec -w /output flow-ra_playwright npm test</code></pre>
+          <p>要运行特定测试集，请将 <code>npm test</code> 替换为以下命令之一。</p>
+          <ul>
+            <li><code>npm run test:auth</code> — 登录、注册、双重验证、聊天和管理功能</li>
+            <li><code>npm run test:videocall</code> — 通话、屏幕共享和个人房间</li>
+            <li><code>npm run test:regoff</code> — <code>REGISTRATION_OFF=1</code> 时的注册限制</li>
+            <li><code>npm run test:security</code> — 会话隔离、访问控制和数据完整性</li>
+            <li><code>npm run test:unit</code> — 服务端模块和配置脚本的隔离单元测试</li>
+          </ul>
+          <p>当 <code>LDAP_RUN=1</code> 时，测试会使用 <code>backend_l2</code> 的配置，通过 <code>ldaps://</code> 在目录中创建用户，并检查无需邮箱验证码的域登录、账户停用和姓名更新。使用测试域 <code>flow-ra_d-ldap</code> 时，脚本会自动传入 <code>LDAP_TEST_*</code> 环境变量。</p>
+          <p>更多运行命令以及修改 <code>configs.json</code> 后何时需要重建容器的说明，请参见 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/playwright/readme.md" target="_blank" rel="noopener noreferrer">playwright/readme.md</a>。</p>
 
           <h2 id="zh-docs-legal">法律声明</h2>
           <p>作者分发软件，但不管理他人的服务器。运行公共服务器的人应自行负责遵守其所在国家/地区有关个人数据、通信和信息传播组织者的法律。在俄罗斯，尤其包括联邦法律 149-FZ 和 152-FZ。</p>

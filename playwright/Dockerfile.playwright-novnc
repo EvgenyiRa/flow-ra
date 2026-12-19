@@ -16,3 +16,6 @@ COPY cert.pem /usr/local/share/ca-certificates/my-selfsigned.crt
 RUN update-ca-certificates
 # Для запросов из Node (фикстура request Playwright и т.п.)
 ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/my-selfsigned.crt
+
+# При подключении к уже запущенному контейнеру VS Code Server может появиться позже.
+COPY ensure-playwright-extension.sh /usr/local/bin/

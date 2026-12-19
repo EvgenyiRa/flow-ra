@@ -1,29 +1,37 @@
 # Playwright E2E в Docker
 
-## Базовый образ
-
-Создание образа:
-
-```bash
-docker build -f ./Dockerfile.playwright-novnc-base -t playwright-novnc-base:v1.0 .
-docker build -f ./Dockerfile.playwright-novnc-base -t playwright-novnc-base:v1.0 --no-cache .
-```
-
-Сохранение образа в архив:
-
-```bash
-docker save playwright-novnc-base:v1.0 | gzip > playwright-novnc-base-v1.0.tar.gz
-```
-
 ## Запуск контейнера и тестов
 
-Из корня проекта (после запуска стенда `bash ./run_docker_dev.sh`):
+После запуска стенда разработки (`./run_docker_dev.sh`) выполните эту команду из корня проекта.
 
 ```bash
-bash ./run_pw.sh
+./run_pw.sh
 ```
 
-Запуск тестов внутри контейнера `flow-ra_playwright` (каталог `/output` соответствует `playwright/src` на хосте):
+Скрипт подготавливает и запускает контейнер `flow-ra_playwright`. Файлы из `playwright/src` доступны в нём по пути `/output`. Если отсутствует `node_modules/.package-lock.json` или пакет `@playwright/test`, скрипт выполняет `npm ci --include=dev` в этом каталоге.
+
+### Базовый образ
+
+`run_pw.sh` использует локальный образ `playwright-novnc-base:v1.0`. Если образа нет, скрипт пробует загрузить его из `playwright/playwright-novnc-base-v1.0.tar.gz`. Если архив отсутствует, повреждён или не содержит нужного тега, скрипт собирает образ из `playwright/Dockerfile.playwright-novnc-base`. Для первой сборки нужен доступ в интернет. При следующих запусках Docker использует готовый образ.
+
+### Рекомендуем запускать и отлаживать тесты через Dev Containers
+
+1. Установите в VS Code расширение **Dev Containers** (`ms-vscode-remote.remote-containers`, ранее *Remote - Containers*).
+2. Нажмите `F1`, выберите **Dev Containers: Attach to Running Container...** и подключитесь к `flow-ra_playwright`.
+3. Откройте папку `/output`. На панели **Testing** можно запустить один тест или весь набор. Для пошаговой отладки поставьте точку останова и выберите **Debug Test**.
+4. Чтобы видеть окно Chromium, включите **Show Browser** на панели Playwright и откройте на машине с Docker ссылку noVNC из вывода `run_pw.sh`.
+
+По умолчанию noVNC доступен по адресу `http://127.0.0.1:7900/vnc.html`. Если порт `7900` занят, скрипт повторяет запуск со свободным портом на `127.0.0.1` и выводит актуальную ссылку. Узнать адрес и порт запущенного контейнера можно командой `docker port flow-ra_playwright 7900/tcp`.
+
+В папке `/output` автоматическое перенаправление порта `7900` в VS Code отключено. Если VS Code восстановил старое перенаправление, его можно остановить на вкладке **Порты**. При следующем запуске `run_pw.sh` снова попробует занять `7900`.
+
+При старте контейнера фоновый скрипт проверяет через VS Code Server, установлено ли расширение **Playwright Test for VSCode** (`ms-playwright.playwright`). Если расширения нет, скрипт устанавливает его из Marketplace и повторно проверяет список расширений. При первом подключении Dev Containers устанавливает сам VS Code Server. Скрипт дожидается его в фоне, поэтому повторно запускать `run_pw.sh` не нужно. Расширение сохраняется в томе `vscode-server-cache`.
+
+Если тесты не появились, проверьте журнал `docker logs flow-ra_playwright`. После установки может понадобиться команда **Developer: Reload Window**. Если Marketplace недоступен из контейнера, расширение можно установить вручную в подключённом окне VS Code. В `/output/.vscode/extensions.json` оно указано в рекомендациях. Запуск из терминала доступен и без VS Code.
+
+### Запуск из терминала
+
+Первая команда запускает все тесты. Остальные запускают отдельные наборы.
 
 ```bash
 docker exec -w /output flow-ra_playwright npm test
@@ -51,7 +59,7 @@ docker exec -w /output flow-ra_playwright npm run test:unit
 | **Изменения в `backend_l2/{services,configs,db_apis,forApi,api}`, `backend_l1/{services,controllers,configs}`, `files/controllers`, `scripts/{database-env.sh,docker-service-resources.jq}`** | По необходимости (`backend_l2` / `backend_l1` / `files`) | **Да (для изолированных и DB/Redis проверок)** | Эти каталоги не примонтированы в `playwright`, а копируются в `playwright/src/{services,configs,db_apis,repo_src}` во время работы `run_pw.sh`. |
 | **Перевыпуск корневого dev-CA** (`nginx-dev/certs/ca/rootCA.crt`) | **Да** (`nginx-dev`) | **Да (обязательно)** | `run_pw.sh` копирует `rootCA.crt` в `playwright/cert.pem`, а при старте контейнера запускается `/usr/local/bin/import-cert.sh` для добавления CA в доверенные сертификаты Chromium. |
 | **Изменения `frontend.env`** (например, `VITE_PERSONAL_USE_NOTICE`, контакты `contactTelegram`/`contactVk`/`contactEmail`) | **Да** (`frontend`: целиком или `"restartOneProject": "frontend"`) | **Только при полном `run_docker_dev.sh`** | Переменные передаются в контейнер `frontend` при его создании. |
-| **Обновление зависимостей `playwright/src/package.json`** | Нет | Зависит от изменения | При изменении обычных npm-пакетов достаточно выполнить `docker exec -w /output flow-ra_playwright npm ci --include=dev` (или удалить `playwright/src/node_modules` и запустить `run_pw.sh`). При смене версии `@playwright/test` (сейчас `1.60.0`) нужно пересобрать базовый образ `Dockerfile.playwright-novnc-base` и перезапустить `run_pw.sh`. |
+| **Обновление зависимостей `playwright/src/package.json`** | Нет | При смене версии Playwright | Чтобы обновить уже установленные пакеты, выполните `docker exec -w /output flow-ra_playwright npm ci --include=dev`. Версия `@playwright/test` должна совпадать с версией Playwright в образе. Если локальный образ с заданным тегом уже есть, `run_pw.sh` использует его даже после изменения Dockerfile. |
 
 ### Детали по частым сценариям
 

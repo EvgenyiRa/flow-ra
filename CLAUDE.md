@@ -92,15 +92,15 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - 02_createtable.sql one DO block: any error rolls back all; `--` inside EXECUTE '...' comments out rest of line.
 - /files GET auth = cookie `fkey` (session key; Path=/files, SameSite=Strict): set on each authRes (setFilesKeyCookie), removed in clearLocalStorageKeepMedia; l1 common.getFilesKey. No keys in URLs. Uploads: `token` header. nginx photo cache key $cookie_fkey.
 - PWA injectManifest: public/sw.js keeps `self.__precacheManifest=self.__WB_MANIFEST` (else tree-shaken → build fails).
-- Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh; leaf cert/key mounted read-only, certs/ excluded from image. run_pw.sh → local CA to playwright/cert.pem.
+- Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh (leaf cert/key mounted ro, certs/ excluded). run_pw.sh: CA → playwright/cert.pem.
 - One keyAuth in several tabs: keysSockets[key]=newest socket, all in socketsByKey; sendFrontToUser → all OPEN sockets; chat broadcasts (keysSockets[el.key_socket]) only newest tab.
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
 
-## E2E (Playwright 1.60, image mismatch warns, 1 worker)
-run_pw.sh → /output: l2 configs/services/db_apis + repo_src + env. No lock marker or @playwright/test → npm ci --include=dev. Offline base needs jq.
-isolatedBackend.spec.ts: utils/isolatedModule.ts (VM promises: await + catch, avoid .rejects). securityStability.spec.ts: UI/PG/Redis/files.
-utils/: get2faEntry, LDAP_TEST_*, openAppFreshLogin/openAppLoggedIn. Restore in finally. Mock visibilityState on document only. Modal expect.poll. page.evaluate string + dynamic ws import. goToContacts before badge (opens chat), WS state 2, read -1, mark-all ids [].
+## E2E (Playwright 1.60, 1 worker, mismatch warns)
+run_pw.sh: base local/archive/build (jq), noVNC 7900→auto. /output: l2 configs/services/db_apis+repo_src, env. No lock/test → npm ci --include=dev. VS Code Server → ms-playwright.playwright.
+isolatedBackend.spec.ts: utils/isolatedModule.ts (VM: await/catch, no .rejects). securityStability.spec.ts: UI/PG/Redis/files.
+utils/: get2faEntry, LDAP_TEST_*, openAppFreshLogin/openAppLoggedIn. Restore in finally. Mock document.visibilityState only. Modal expect.poll. page.evaluate string + dynamic ws import. goToContacts before badge (opens chat), WS state 2, read -1, mark-all ids [].
 

@@ -137,8 +137,6 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"
 ```
 
-E2E-тесты: `./run_pw.sh` (Playwright в контейнере, см. [playwright/readme.md](playwright/readme.md)).
-
 ## Запуск на сервере
 
 `run_docker_prod.sh` запускает пять сервисов в Docker: `backend_l1`, `backend_l2`, `files`, PostgreSQL и Redis. Скрипт собирает фронтенд и публикует статические файлы в `frontend.docroot`. Установленный на сервере Nginx отдаёт эти файлы, принимает HTTPS и проксирует запросы к приложению.
@@ -277,7 +275,41 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
 
 Домен и пользователи хранятся в volume `ldap-data`; создать заново: `docker rm -f flow-ra_d-ldap && docker volume rm ldap-data`, затем `./run_docker_ldap_dev.sh`. Контейнер только для разработки: простой вход по `ldap://` без шифрования разрешён, пароли лежат в `configs.json`.
 
-E2E-тесты сами понимают, что вход идёт через домен: `run_pw.sh` передаёт им те же `LDAP_*`, что и `backend_l2`. В этом режиме пользователи тестов создаются в каталоге (через `ldaps://`, под `Administrator`), а не регистрируются в приложении. Вход выполняется без кода на email, тест кода 2FA пропускается. Вместо него выполняются тесты LDAP: отключённые регистрация, восстановление и смена пароля, неверный пароль, отключённая в домене учетная запись, вход в существующую учетную запись, обновление ФИО из домена, блокировка в приложении. Для тестов нужна библиотека `ldapts`: выполните `npm ci` в контейнере `flow-ra_playwright`.
+## Автотесты
+
+Playwright запускает сквозные и изолированные модульные тесты в контейнере `flow-ra_playwright`. После запуска стенда разработки (`./run_docker_dev.sh`) выполните эту команду из корня проекта.
+
+```bash
+./run_pw.sh
+```
+
+Скрипт использует локальный образ `playwright-novnc-base:v1.0`. Если образа нет, скрипт загружает его из локального архива или собирает из `playwright/Dockerfile.playwright-novnc-base`. Он также передаёт тестам настройки стенда и при первом запуске устанавливает зависимости.
+
+**Для запуска и отладки рекомендуем VS Code с Dev Containers.**
+
+1. Установите в VS Code расширение **Dev Containers** (`ms-vscode-remote.remote-containers`, ранее *Remote - Containers*).
+2. Нажмите `F1`, выберите **Dev Containers: Attach to Running Container...** → `flow-ra_playwright` и откройте папку `/output` (`playwright/src` на хосте).
+3. На панели **Testing** запустите отдельный тест или весь набор. Для отладки с точками останова выберите **Debug Test**. Чтобы видеть окно Chromium, включите **Show Browser** и откройте ссылку noVNC из вывода `run_pw.sh`. Если порт `7900` занят, Docker выберет другой локальный порт.
+
+При старте контейнера скрипт в фоне проверяет и при необходимости устанавливает **Playwright Test for VSCode** (`ms-playwright.playwright`). На чистом томе он дожидается первого подключения через Dev Containers, когда появляется VS Code Server. Расширение сохраняется в томе `vscode-server-cache`.
+
+**Из терминала** можно запустить весь набор без VS Code.
+
+```bash
+docker exec -w /output flow-ra_playwright npm test
+```
+
+Чтобы запустить отдельный набор, замените `npm test` одной из следующих команд.
+
+- `npm run test:auth` — вход, регистрация, 2FA, чаты и администрирование
+- `npm run test:videocall` — звонки, демонстрация экрана и личные комнаты
+- `npm run test:regoff` — запрет регистрации при `REGISTRATION_OFF=1`
+- `npm run test:security` — изоляция сессий, права доступа и целостность данных
+- `npm run test:unit` — изолированные проверки серверных модулей и скриптов конфигурации
+
+При `LDAP_RUN=1` тесты используют настройки `backend_l2`, создают пользователей в каталоге по `ldaps://` и проверяют доменный вход без кода из письма, блокировку учётных записей и обновление ФИО. Для тестового домена `flow-ra_d-ldap` скрипт передаёт `LDAP_TEST_*` автоматически.
+
+Подробнее о запуске и пересоздании контейнеров после изменения `configs.json` см. в [playwright/readme.md](playwright/readme.md).
 
 ## Юридическое замечание
 

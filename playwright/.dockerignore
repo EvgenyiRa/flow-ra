@@ -1,0 +1,3 @@
+# Тесты монтируются в /output. Архив читает docker image load на хосте.
+src/
+*.tar.gz

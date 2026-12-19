@@ -11,15 +11,6 @@
   ],
   "remoteUser": "vscode",
   "containerUser": "vscode",
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "anthropic.claude-code",
-        "openai.chatgpt",
-        "google.google-antigravity"
-      ]
-    }
-  },
   "mounts": [
     "source=devcontainer-vscode-extensions,target=/home/vscode/.vscode-server/extensions,type=volume",
     "source=devcontainer-codex-auth,target=/home/vscode/.codex,type=volume",
