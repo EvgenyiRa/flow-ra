@@ -284,9 +284,7 @@ RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
 COPY index.js ./
 COPY config ./config
 COPY controllers ./controllers
-COPY files_for_node_modules ./files_for_node_modules
 COPY services ./services
-RUN node -e "require('./services/patchModules.js').applyPatches()"
 CMD ["node", "index.js"]
 EOF
 

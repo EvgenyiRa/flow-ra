@@ -2,10 +2,6 @@ const webServerConfig = require('../config/web-server.js');
 const path = require('path');
 const fs = require('fs');
 
-//подмена файла exceljs (исправление ошибок) выполняется один раз в главном процессе до запуска воркеров
-//(services/patchModules.js, вызов в index.js): при одновременной записи из нескольких воркеров
-//другой воркер мог загрузить наполовину записанный модуль
-
 let https;
 if (webServerConfig.https) {
     https = require('https');
@@ -15,9 +11,7 @@ else {
 }
 const express = require('express');
 const routerFiles = require('./routerFiles.js'),
-      routerDOCX = require('./routerDOCX.js'),
-      routerDir = require('./routerDir.js'),
-      routerXLSX = require('./routerXLSX.js');
+      routerDir = require('./routerDir.js');
 
 const bodyParser = require('body-parser');
 
@@ -43,8 +37,6 @@ function initialize() {
     app.use(bodyParser.json({limit: '100mb', extended: true}));
     app.use(bodyParser.urlencoded({limit: "100mb", extended: true, parameterLimit:100000}));
     app.use('/files', routerFiles);
-    app.use('/docx', routerDOCX);
-    app.use('/xlsx', routerXLSX);
     app.use('/dir', routerDir);
 
     httpsServer.listen(webServerConfig.port,webServerConfig.host)

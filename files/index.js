@@ -6,13 +6,6 @@ const numWorkers=Math.max(1,parseInt(process.env.CLUSTER_COUNT,10) || 2);
 const shutdownTimeout=+process.env.CLUSTER_SHUTDOWN_TIMEOUT || 5000;
 
 if (cluster.isPrimary) {
-  //подмена файлов в node_modules - один раз и до запуска воркеров (они загружают exceljs при старте)
-  try {
-    require('./services/patchModules.js').applyPatches();
-  } catch (err) {
-    console.error('Patching node_modules failed',err);
-  }
-
   console.log(`Master ${process.pid} is running, workers: ${numWorkers}`);
 
   //у каждого воркера свой слот 0..numWorkers-1: при перезапуске воркер получает тот же слот,

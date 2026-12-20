@@ -11,10 +11,10 @@ backend_l1 gateway: ws (browsers+l2), redis, web push. index.js slots: 0 main (w
 - services/apiRelay.js: abstract Unix socket `\0${L1_RELAY_NAME}-<role>`, [u32 len][msgpack]; serve(role,trees[],{onPeerClose}), connect(role)→{api,call,notify,onClose}; call→false if peer down/120s. main serves webSocket.relayApi+api (files → l2); media serves mediaApi.
 backend_l2: ws client of l1 (services/webSocketClient.js), api/**/*.js, PG16 (d-pg, host :5435), shared Redis.
 configs.json postgres.{adminPassword,appUser,appPassword,database,cpus=4,memoryMb=6000,workMemMb=32,poolMax=40,poolIdleTimeoutMs=300000}, prod redis.password. scripts/database-env.sh → postgres/client/redis env (legacy env.list fallback). PG pwd rotation via SQL.
-files: Express :3778, PATH_FILES_SERVER. Patches exceljs + hourly cleanupUserFiles.js (USER_FILES_TTL_DAYS=30, 0 off; msgs stay → 404).
+files: Express :3778 (/files, /dir), PATH_FILES_SERVER. Hourly cleanupUserFiles.js (USER_FILES_TTL_DAYS=30, 0 off; msgs stay → 404).
 Dev/prod: scripts/docker-service-resources.jq → worker env + --cpus. l1 FILES_CLUSTER_COUNT(2)+RTC_WORKERS(2)+1, l2 EXPORT_WORKERS(2)+1 (max 8 threads), files CLUSTER_COUNT(2).
 Node 26 (`node:26-trixie`, glibc≥2.38), mediasoup 3.32.x (npm 12 `allowScripts` for postinstall).
-Dev: origin pull, config-only → ~/nodejs/flow-ra (REPO_URL). Ports fixed on create. PG init 01→02; PG_USER migrations (09 outside tx, 10 email codes, 11 uploads, 12 session sync, 13 DELETE triggers).
+Dev: origin pull, config-only → ~/nodejs/flow-ra (REPO_URL). nmpCiRun=1 forces npm ci. Ports fixed on create. PG init 01→02; PG_USER migrations (09 outside tx, 10 email codes, 11 uploads, 12 session sync, 13 DELETE triggers).
 Prod clean/no pull: Vite→docroot, host Nginx (Hestia nginx/*tpl). Net 172.20.0.0/24; l1 HTTP loopback, RTC public, PG l2-only. PG/Redis vols kept.
 Names flow-ra_<service>, flow-ra_prod-<service>, flow-ra_devcontainer-${devcontainerId} (old aliases kept; dev adopts legacy, prod replaces labeled). nw-r-chat 172.18.0.x: .9 LDAP,.10 Mailpit,.11 Playwright,.12 nginx-dev.
 Dev Container: Antigravity + agy/codex via .devcontainer/proxy-wrapper.sh (*-proxy.env). socks-http-bridge.js & chromium_proxy/run.sh|run.ps1 verify PID+start, exit on state change. ~/.gemini → flow-ra_devcontainer-antigravity volume. No user namespaces (AGENTS.md).
@@ -87,7 +87,7 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - `videoCall*` handlers single-slot (setCallbackWs overwrites) → only in VideoCallWindow.
 - ANNOUNCED_IP + RTC_PORT..+RTC_WORKERS-1 UDP/TCP + firewall. Worker died → media exits (mediaError). Sequential init: failed worker closes itself, catch close() others.
 - mediasoup v3 Producer/Consumer 'close' only on `.observer`.
-- Uploads `/files/` 140M. multipart.js waits for MIME and storage ACK. Keep forbiddenExt and application/x-cfb. L1-only chat.registerUpload → chat_pending_uploads (40s, wire redisKey). setMsgTxt consumes with INSERT. pendingUploads retries cleanup via POST /files/del. Keep resolveInStorage/zip isInsideDir.
+- Uploads `/files/` 140M. multipart.js waits for MIME and storage ACK. Keep forbiddenExt and application/x-cfb. L1-only chat.registerUpload → chat_pending_uploads (40s, wire redisKey). setMsgTxt consumes with INSERT. pendingUploads retries cleanup via POST /files/del. Keep resolveInStorage. ZIP creation only. Keep isInsideDir for any future extraction.
 - bcrypt + compareSync. confirmEmailCode locks by purpose/recipient and session on change (emailChangeAllowed_<authId>), used codes count for limits. Push IP/DNS guards (dev mock pinned 172.18.0.11). Captcha 3 tries. OLAP whitelist + escape before hidden inputs. No pwd/keys in logs. Dev/PG/noVNC bind loopback.
 - 02_createtable.sql one DO block: any error rolls back all; `--` inside EXECUTE '...' comments out rest of line.
 - /files GET auth = cookie `fkey` (session key; Path=/files, SameSite=Strict): set on each authRes (setFilesKeyCookie), removed in clearLocalStorageKeepMedia; l1 common.getFilesKey. No keys in URLs. Uploads: `token` header. nginx photo cache key $cookie_fkey.
