@@ -703,7 +703,7 @@ install -m 600 configs_example.json configs.json
             и откройте <a href="https://localhost">https://localhost</a>.
           </p>
           <p>Имена Docker-контейнеров начинаются с <code>flow-ra_</code>, например <code>flow-ra_backend_l1</code> и <code>flow-ra_nginx-dev</code>. В сети Docker сервисы доступны по привычным адресам, поэтому существующие <code>configs.json</code> и сертификаты подходят и после обновления.</p>
-          <p><strong>Первый вход администратора.</strong> В новой базе есть пользователь <code>admin</code> без email, а вход всегда подтверждается кодом на почту. Задайте ему email и установите пароль через «Забыли пароль?» на странице входа:</p>
+          <p><strong>Первый вход администратора мессенджера.</strong> В новой базе создан пользователь мессенджера по умолчанию <code>admin</code> с паролем <code>111111</code> и без email (это учётная запись самого Flow-ra, а не пользователь PostgreSQL). Поскольку вход в приложение всегда подтверждается кодом на почту, сначала задайте этому пользователю email в таблице <code>rep_users</code>, затем войдите в Flow-ra с паролем <code>111111</code> и сразу смените его в настройках (либо задайте новый пароль через «Забыли пароль?» на странице входа):</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
 
@@ -793,7 +793,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>При повторном запуске production-контейнеры пересоздаются с сохранением томов. Новый пароль Redis применяется при запуске. Для существующей базы смена паролей PostgreSQL выполняется отдельно в SQL. Миграции к существующей базе сценарий тоже не применяет. Имена production-контейнеров начинаются с <code>flow-ra_prod-</code>. При обновлении скрипт заменяет прежние контейнеры <code>flow-ra-prod-*</code> с меткой <code>flow-ra.environment=production</code>.</p>
           <p>Если ранее уже запускались ресурсы <code>aeroponic-prod-*</code>, сценарий остановится до сборки. Их нельзя смешивать с новой сетью и пустыми volumes <code>flow-ra-prod-*</code>: сначала нужно вручную перенести данные старых volumes или удалить старое развёртывание после резервного копирования.</p>
           <ul>
-            <li><strong>Администратор:</strong> сразу задайте <code>admin</code> свой email и смените пароль (см. выше; в production имя контейнера PostgreSQL — <code>flow-ra_prod-pg</code>).</li>
+            <li><strong>Администратор мессенджера:</strong> сразу задайте учётной записи <code>admin</code> в Flow-ra свой email (в SQL-команде из блока «Первый вход администратора мессенджера» выше для production замените имя контейнера на <code>flow-ra_prod-pg</code>) и смените пароль по умолчанию <code>111111</code> в настройках мессенджера или через «Забыли пароль?».</li>
             <li><strong>Регистрация:</strong> <code>REGISTRATION_OFF: 1</code> в <code>env</code> <code>backend_l1</code> выключает самостоятельную регистрацию на странице входа (ссылка скрыта, запрос отклоняется сервером). Администратор по-прежнему добавляет пользователей в разделе администрирования, «Забыли пароль?» работает. После изменения пересоздайте контейнер <code>backend_l1</code> повторным запуском production-сценария.</li>
             <li><code>RTC_H264_OFF</code> управляет использованием H.264 в звонках и при записи видеосообщений. См. раздел <a href="#docs-video-codecs">Видеокодеки звонков и сообщений</a>.</li>
           </ul>
@@ -1099,7 +1099,7 @@ install -m 600 configs_example.json configs.json
             and open <a href="https://localhost">https://localhost</a>.
           </p>
           <p>Docker container names start with <code>flow-ra_</code>, for example <code>flow-ra_backend_l1</code> and <code>flow-ra_nginx-dev</code>. Services remain reachable under their usual addresses inside the Docker network, so existing <code>configs.json</code> files and certificates continue to work after updating.</p>
-          <p><strong>First administrator sign-in.</strong> A new database contains an <code>admin</code> user without an email address, while every sign-in requires an email confirmation code. Set the user's email address and then set a password using “Forgot password?” on the sign-in page:</p>
+          <p><strong>First messenger administrator sign-in.</strong> A new database includes a default Flow-ra messenger user <code>admin</code> with the password <code>111111</code> and no email address (this is an application account, not a PostgreSQL user). Because every sign-in to the application requires an email confirmation code, first set this user's email address in the <code>rep_users</code> table, then sign in to Flow-ra with the password <code>111111</code> and immediately change it in Settings (or set a new password using “Forgot password?” on the sign-in page):</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
 
@@ -1189,7 +1189,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>Re-running the script recreates the production containers while keeping their volumes. A new Redis password takes effect on startup. For an existing database, PostgreSQL password rotation is performed separately in SQL. The script does not apply migrations to an existing database either. Production container names start with <code>flow-ra_prod-</code>. When updating, the script replaces legacy <code>flow-ra-prod-*</code> containers labeled <code>flow-ra.environment=production</code>.</p>
           <p>If <code>aeroponic-prod-*</code> resources were run previously, the script stops before building. They must not be mixed with the new network and empty <code>flow-ra-prod-*</code> volumes: first migrate data from the old volumes manually or remove the old deployment after backing it up.</p>
           <ul>
-            <li><strong>Administrator:</strong> immediately set your own email address for <code>admin</code> and change the password (see above; in production, the PostgreSQL container is named <code>flow-ra_prod-pg</code>).</li>
+            <li><strong>Messenger administrator:</strong> immediately set your own email address for the <code>admin</code> account in Flow-ra (in the SQL command from “First messenger administrator sign-in” above, replace the container name with <code>flow-ra_prod-pg</code> for production) and change the default password <code>111111</code> in the messenger’s Settings or via “Forgot password?”.</li>
             <li><strong>Registration:</strong> <code>REGISTRATION_OFF: 1</code> in <code>backend_l1</code>’s <code>env</code> disables self-registration on the sign-in page (the link is hidden and the server rejects the request). An administrator can still add users in the administration section, and “Forgot password?” continues to work. After changing this setting, recreate the <code>backend_l1</code> container by re-running the production script.</li>
             <li><code>RTC_H264_OFF</code> controls H.264 use in calls and video message recording. See <a href="#en-docs-video-codecs">Video codecs for calls and messages</a>.</li>
           </ul>
@@ -1493,7 +1493,7 @@ install -m 600 configs_example.json configs.json
             然后打开 <a href="https://localhost">https://localhost</a>。
           </p>
           <p>Docker 容器名称以 <code>flow-ra_</code> 开头，例如 <code>flow-ra_backend_l1</code> 和 <code>flow-ra_nginx-dev</code>。在 Docker 网络内，各服务仍可通过原有地址访问，因此更新后现有的 <code>configs.json</code> 和证书仍可继续使用。</p>
-          <p><strong>管理员首次登录。</strong>新数据库中有一个没有邮箱地址的 <code>admin</code> 用户，但每次登录都需要邮箱验证码。请设置该用户的邮箱地址，然后通过登录页面的“忘记密码？”设置密码：</p>
+          <p><strong>通讯应用管理员首次登录。</strong>新数据库中预置了 Flow-ra 默认用户 <code>admin</code>，默认密码为 <code>111111</code> 且未设置邮箱地址（这是 Flow-ra 应用自身的账户，而非 PostgreSQL 数据库用户）。由于登录应用始终需要邮箱验证码，请先在 <code>rep_users</code> 表中为该用户设置邮箱地址，然后使用密码 <code>111111</code> 登录 Flow-ra 并立即在“设置”中修改密码（或通过登录页面的“忘记密码？”设置新密码）：</p>
           <pre><code>docker exec -it flow-ra_d-pg psql -U &lt;PG_USER&gt; &lt;PG_DB&gt; \
   -c "UPDATE rep_users SET email='admin@example.com' WHERE login='admin';"</code></pre>
 
@@ -1583,7 +1583,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>重新运行脚本会重建生产容器并保留数据卷。新的 Redis 密码会在启动时生效。对于已有数据库，PostgreSQL 密码轮换需单独通过 SQL 执行；脚本也不会对已有数据库自动应用迁移。生产容器名称以 <code>flow-ra_prod-</code> 开头。更新时，脚本会替换带有标签 <code>flow-ra.environment=production</code> 的旧版 <code>flow-ra-prod-*</code> 容器。</p>
           <p>如果此前运行过 <code>aeroponic-prod-*</code> 资源，脚本会在构建前停止。不能将它们与新网络及空的 <code>flow-ra-prod-*</code> 数据卷混用：请先手动迁移旧数据卷中的数据，或在备份后删除旧部署。</p>
           <ul>
-            <li><strong>管理员：</strong>请立即为 <code>admin</code> 设置您的邮箱地址并修改密码（见上文；生产环境中 PostgreSQL 容器名为 <code>flow-ra_prod-pg</code>）。</li>
+            <li><strong>通讯应用管理员：</strong>请立即为 Flow-ra 中的 <code>admin</code> 账户设置您的邮箱地址（在上方“通讯应用管理员首次登录”的 SQL 命令中，生产环境请将容器名替换为 <code>flow-ra_prod-pg</code>），并在应用“设置”中或通过“忘记密码？”修改默认密码 <code>111111</code>。</li>
             <li><strong>注册：</strong>在 <code>backend_l1</code> 的 <code>env</code> 中设置 <code>REGISTRATION_OFF: 1</code> 可禁用登录页面的自助注册（链接会隐藏，服务器也会拒绝请求）。管理员仍可在管理区添加用户，“忘记密码？”依然可用。修改后请重新运行生产脚本以重建 <code>backend_l1</code> 容器。</li>
             <li><code>RTC_H264_OFF</code> 控制通话和视频消息录制是否使用 H.264。详见<a href="#zh-docs-video-codecs">通话和视频消息的编解码器</a>。</li>
           </ul>
