@@ -167,43 +167,79 @@ export async function getRtcCodecs(page: Page): Promise<RtcCodecs> {
   }).catch(() => ({ videoOut: [], videoIn: [], audioOut: [], audioIn: [] }));
 }
 
+// Используем тот же экземпляр ws.js, что и открытая страница, включая версию Vite HMR.
+export async function isRtcH264Off(page: Page): Promise<boolean> {
+  return await page.evaluate(`(async () => {
+    const code = await (await fetch('/src/system.js', { cache: 'no-store' })).text();
+    const m = code.match(/["']([^"']*\\/src\\/ws\\.js(?:\\?[^"']*)?)["']/);
+    const ws = await import((m) ? m[1] : '/src/ws.js');
+    if (typeof ws.api.webRtc !== 'function') throw new Error('Нет активной сессии ws.js');
+    return ws.isRtcH264Off();
+  })()`);
+}
+
+// Проверяем профили для обоих направлений независимо от выбора приложения.
+export async function getExpectedDefaultVideoCodec(page: Page): Promise<string> {
+  return await page.evaluate((h264Off) => {
+    const caps = [RTCRtpSender.getCapabilities('video'), RTCRtpReceiver.getCapabilities('video')];
+    for (const mime of (h264Off ? ['video/vp9', 'video/vp8'] : ['video/h264', 'video/vp9', 'video/vp8'])) {
+      if (caps.every((list) => list?.codecs.some((codec) => {
+        if (codec.mimeType.toLowerCase() !== mime) return false;
+        const fmtp = codec.sdpFmtpLine || '';
+        if (mime === 'video/h264') {
+          return /packetization-mode=1/i.test(fmtp)
+            && (!/profile-level-id=/i.test(fmtp) || /profile-level-id=(?:42[4-7c-f]|4d[8-9a-f]|58[c-f])0[0-9a-f]{2}/i.test(fmtp));
+        }
+        return (mime !== 'video/vp9') || !/profile-id=[1-9]/i.test(fmtp);
+      }))) return mime;
+    }
+    throw new Error('Нет доступного видеокодека для проверки звонка');
+  }, await isRtcH264Off(page));
+}
+
 /**
- * Все видеопотоки (исходящие и входящие) идут кодеком videoMime (основной VP9, запасной VP8), звук - Opus.
+ * Все видеопотоки (исходящие и входящие) идут кодеком videoMime (по умолчанию - основной кодек окружения:
+ * H.264 с резервом VP9/VP8 либо VP9/VP8 при RTC_H264_OFF=1), звук - Opus.
  * direction: какие видеопотоки должны быть (исходящие и/или входящие).
  */
 export async function expectUnifiedCodecs(
   page: Page,
   direction: { videoOut?: boolean; videoIn?: boolean },
-  videoMime = 'video/vp9'
+  videoMime?: string
 ): Promise<void> {
+  const expectedVideo = (videoMime || (await getExpectedDefaultVideoCodec(page))).toLowerCase();
   const ok = (list: string[], mime: string) => (list.length > 0) && (list.every((m) => m.toLowerCase() === mime));
   const check = async () => {
     const c = await getRtcCodecs(page);
-    return ((!direction.videoOut) || (ok(c.videoOut, videoMime)))
-      && ((!direction.videoIn) || (ok(c.videoIn, videoMime)))
-      && (c.videoOut.concat(c.videoIn).every((m) => m.toLowerCase() === videoMime))
+    return ((!direction.videoOut) || (ok(c.videoOut, expectedVideo)))
+      && ((!direction.videoIn) || (ok(c.videoIn, expectedVideo)))
+      && (c.videoOut.concat(c.videoIn).every((m) => m.toLowerCase() === expectedVideo))
       && (c.audioOut.concat(c.audioIn).every((m) => m.toLowerCase() === 'audio/opus'));
   };
   try {
     await expect.poll(check, { timeout: 20_000 }).toBe(true);
   } catch (err) {
     // в сообщении - фактические кодеки на момент ошибки
-    throw new Error(`Видео должно идти в ${videoMime}, звук - в Opus. Фактические кодеки: ${JSON.stringify(await getRtcCodecs(page))}`);
+    throw new Error(`Видео должно идти в ${expectedVideo}, звук - в Opus. Фактические кодеки: ${JSON.stringify(await getRtcCodecs(page))}`);
   }
 }
 
 /**
- * Имитация браузера без VP9 (как старые Safari): VP9 вырезается из SDP (createOffer/createAnswer -
- * по ним mediasoup-client определяет возможности браузера) и из RTCRtpSender/Receiver.getCapabilities.
+ * Имитация браузера без указанных видеокодеков (например ['H264'] или ['H264','VP9']):
+ * кодеки вырезаются из SDP (createOffer/createAnswer - по ним mediasoup-client определяет
+ * возможности браузера) и из RTCRtpSender/Receiver.getCapabilities.
  * Вызывать до первой навигации страниц контекста.
  */
-export async function disableVp9(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
+export async function disableVideoCodecs(context: BrowserContext, codecNames: string[]): Promise<void> {
+  const names = codecNames.map((n) => n.toUpperCase());
+  await context.addInitScript((blocked: string[]) => {
     const w = window as any;
-    if (w.__noVp9Installed) {
+    if (w.__disabledVideoCodecsInstalled) {
       return;
     }
-    w.__noVp9Installed = true;
+    w.__disabledVideoCodecsInstalled = true;
+    const rtpmapRe = new RegExp(`^a=rtpmap:(\\d+) (?:${blocked.join('|')})\\/`, 'i');
+    const mimeRe = new RegExp(`^video\\/(?:${blocked.join('|')})$`, 'i');
     const strip = (sdp: string): string => {
       if (typeof sdp !== 'string') {
         return sdp;
@@ -211,7 +247,7 @@ export async function disableVp9(context: BrowserContext): Promise<void> {
       const lines = sdp.split('\r\n');
       const pts = new Set<string>();
       for (const l of lines) {
-        const m = l.match(/^a=rtpmap:(\d+) VP9\//i);
+        const m = l.match(rtpmapRe);
         if (m) {
           pts.add(m[1]);
         }
@@ -219,7 +255,7 @@ export async function disableVp9(context: BrowserContext): Promise<void> {
       if (pts.size === 0) {
         return sdp;
       }
-      // RTX-потоки VP9 (apt=<pt VP9>)
+      // RTX-потоки вырезаемых кодеков (apt=<pt>)
       for (const l of lines) {
         const m = l.match(/^a=fmtp:(\d+) apt=(\d+)/);
         if ((m) && (pts.has(m[2]))) {
@@ -256,13 +292,13 @@ export async function disableVp9(context: BrowserContext): Promise<void> {
         C.getCapabilities = (kind: string) => {
           const caps = orig(kind);
           if ((caps) && (kind === 'video')) {
-            caps.codecs = caps.codecs.filter((c: any) => !/vp9/i.test(c.mimeType));
+            caps.codecs = caps.codecs.filter((c: any) => !mimeRe.test(c.mimeType));
           }
           return caps;
         };
       }
     }
-  });
+  }, names);
 }
 
 export async function getCallNotices(page: Page): Promise<string[]> {
@@ -827,14 +863,15 @@ export async function openSecondDevice(
   browser: Browser,
   userNum: number,
   user: TestUserData,
-  opts: { noVp9?: boolean } = {}
+  opts: { disableCodecs?: string[] } = {}
 ): Promise<Page> {
   const context = await createUserContext(browser, userNum);
   await installCallNoticeRecorder(context);
   await installPeerConnectionTracker(context);
-  if (opts.noVp9) {
-    // браузер без VP9 - для проверки запасного кодека VP8
-    await disableVp9(context);
+  const blocked = opts.disableCodecs || [];
+  if (blocked.length > 0) {
+    // имитация браузера без указанных видеокодеков - для проверки перехода комнаты на запасной кодек
+    await disableVideoCodecs(context, blocked);
   }
   const page = await context.newPage();
   attachDialogRecorder(page);

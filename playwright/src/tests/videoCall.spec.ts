@@ -52,6 +52,7 @@ import {
   callChatMessage,
   installCallNoticeRecorder,
   installPeerConnectionTracker,
+  getExpectedDefaultVideoCodec,
   expectUnifiedCodecs,
   clearCallNotices,
   expectCallNotice,
@@ -399,25 +400,62 @@ test.describe('Форма аудио/видео звонка', () => {
       expect(local?.mirrored, 'Своё видео с камеры показывается зеркально').toBe(true);
       expect(local?.videoTracks, 'В своей плитке живая видеодорожка камеры').toBeGreaterThan(0);
     }
-    await test.step('Единые кодеки: видео VP9 в обе стороны, звук Opus', async () => {
+    await test.step('Единые кодеки: видео основным кодеком комнаты (H.264, VP9 или VP8), звук Opus', async () => {
       await expectUnifiedCodecs(page1, { videoOut: true, videoIn: true });
       await expectUnifiedCodecs(page2, { videoOut: true, videoIn: true });
     });
   });
 
-  test('Браузер без VP9: звонок переходит на запасной VP8, видео идёт в обе стороны', async () => {
-    // второе устройство User3 - браузер без VP9 (как старые Safari)
-    const page3b = await openSecondDevice(env.browser, 3, USERS[3], { noVp9: true });
+  test('Браузер без H.264: звонок переходит на запасной VP9, видео идёт в обе стороны', async () => {
+    const defCodec = await getExpectedDefaultVideoCodec(page1);
+    test.skip(defCodec !== 'video/h264', `Стенд/браузер использует ${defCodec} вместо H.264 (RTC_H264_OFF=1 или браузер без H.264)`);
+    const page3b = await openSecondDevice(env.browser, 3, USERS[3], { disableCodecs: ['H264'] });
     try {
-      await test.step('На втором устройстве VP9 недоступен', async () => {
-        const hasVp9 = await page3b.evaluate(() =>
-          (RTCRtpSender.getCapabilities('video')?.codecs || []).some((c) => /vp9/i.test(c.mimeType)));
-        expect(hasVp9, 'Имитация браузера без VP9').toBe(false);
+      test.skip((await getExpectedDefaultVideoCodec(page3b)) !== 'video/vp9', 'Для проверки перехода на VP9 требуется поддержка VP9');
+      await test.step('На втором устройстве H.264 недоступен', async () => {
+        const hasH264 = await page3b.evaluate(() =>
+          (RTCRtpSender.getCapabilities('video')?.codecs || []).some((c) => /h264/i.test(c.mimeType)));
+        expect(hasH264, 'Имитация браузера без H.264').toBe(false);
       });
 
-      await test.step('User1 начинает видеозвонок (комната в VP9), отвечает устройство без VP9', async () => {
+      await test.step('User1 начинает видеозвонок (комната в H.264), отвечает устройство без H.264', async () => {
         await startCallFromContacts(page1, F3, 'video');
         await waitMediaReady(page1);
+        await expectUnifiedCodecs(page1, { videoOut: true });
+        await expectIncomingCall(page3b, { from: F1, kind: 'video' });
+        await acceptCall(page3b, true);
+        await expectCallActive(page1);
+        await expectCallActive(page3b);
+        await waitMediaReady(page3b);
+      });
+
+      await test.step('Комната перешла на VP9: оба видят видео друг друга', async () => {
+        await expectRemoteVideo(page1, F3);
+        await expectRemoteVideo(page3b, F1);
+        await expectRemoteAudio(page1, F3);
+        await expectRemoteAudio(page3b, F1);
+        await expectUnifiedCodecs(page1, { videoOut: true, videoIn: true }, 'video/vp9');
+        await expectUnifiedCodecs(page3b, { videoOut: true, videoIn: true }, 'video/vp9');
+      });
+    } finally {
+      await page3b.context().close().catch(() => {});
+    }
+  });
+
+  test('Браузер без H.264 и VP9: звонок переходит на запасной VP8, видео идёт в обе стороны', async () => {
+    // второе устройство User3 - браузер без H.264 и VP9
+    const page3b = await openSecondDevice(env.browser, 3, USERS[3], { disableCodecs: ['H264', 'VP9'] });
+    try {
+      await test.step('На втором устройстве H.264 и VP9 недоступны', async () => {
+        const hasHigh = await page3b.evaluate(() =>
+          (RTCRtpSender.getCapabilities('video')?.codecs || []).some((c) => /h264|vp9/i.test(c.mimeType)));
+        expect(hasHigh, 'Имитация браузера без H.264 и VP9').toBe(false);
+      });
+
+      await test.step('User1 начинает видеозвонок, отвечает устройство без H.264 и VP9', async () => {
+        await startCallFromContacts(page1, F3, 'video');
+        await waitMediaReady(page1);
+        await expectUnifiedCodecs(page1, { videoOut: true });
         await expectIncomingCall(page3b, { from: F1, kind: 'video' });
         await acceptCall(page3b, true);
         await expectCallActive(page1);
@@ -430,7 +468,7 @@ test.describe('Форма аудио/видео звонка', () => {
         await expectRemoteVideo(page3b, F1);
         await expectRemoteAudio(page1, F3);
         await expectRemoteAudio(page3b, F1);
-        // звонивший пересоздал видеопоток в VP8 - иначе браузер без VP9 его не принял бы
+        // звонивший пересоздал видеопоток в VP8 - иначе браузер без H.264 и VP9 его не принял бы
         await expectUnifiedCodecs(page1, { videoOut: true, videoIn: true }, 'video/vp8');
         await expectUnifiedCodecs(page3b, { videoOut: true, videoIn: true }, 'video/vp8');
       });
@@ -578,7 +616,7 @@ test.describe('Форма аудио/видео звонка', () => {
         .poll(async () => (await getRemoteTileMedia(page2, F1))?.videoTrackId ?? '', { timeout: 20_000 })
         .not.toBe(cameraTrackId);
       await expectRemoteVideo(page2, F1);
-      // экран - тем же кодеком VP9, что и камера
+      // экран - тем же кодеком комнаты, что и камера
       await expectUnifiedCodecs(page1, { videoOut: true });
       await expectUnifiedCodecs(page2, { videoIn: true });
     });

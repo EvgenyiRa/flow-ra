@@ -80,6 +80,7 @@ interface GatewayHarnessOptions {
   blockOnError?:boolean;
   ipBlocked?:boolean;
   expired?:boolean;
+  h264Off?:boolean;
 }
 
 function createGatewayHarness(opts:GatewayHarnessOptions={}) {
@@ -94,7 +95,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     crypto,
     perf_hooks:{performance},
     'node:stream':stream,
-    '../configs/configs.js':{redis:{ex:900},auth:{countSecondBlock:10}},
+    '../configs/configs.js':{redis:{ex:900},auth:{countSecondBlock:10},rtc:{h264Off:opts.h264Off}},
     './common.js':{
       getIP:()=>'10.0.0.5',
       isGatewayPeer:(req:any)=>req?.isPeer===true,
@@ -245,9 +246,16 @@ test.describe('Изолированные модульные тесты безо
     const harness=createGatewayHarness();
     const client=await harness.openClient('temp1');
     await client.loginRestore('sess1');
-    await client.send('method,getIdForCamsRoom,1,[]');
+    await client.send('method,webRtc,1,'+JSON.stringify([{type:'leave'}]));
     expect(client.replies[0]?.data?.auth).toBe(true);
-    expect(client.replies.map(r=>r.header)).toEqual(['authRes','methodRes,1']);
+    expect(client.replies[0]?.data?.rtcH264Off).toBe(false);
+    expect(client.replies[0]?.data?.methods).not.toContain('getCamOut');
+    expect(client.replies[0]?.data?.methods).not.toContain('getIdForCamsRoom');
+    await expect.poll(()=>client.replies.map(r=>r.header)).toEqual(['authRes','methodRes,1']);
+
+    const restricted=await createGatewayHarness({h264Off:true}).openClient();
+    await restricted.loginRestore();
+    expect(restricted.replies[0]?.data?.rtcH264Off).toBe(true);
   });
 
   test('L1 webSocket: в authRes попадают только браузерные методы дерева backend_l2/api',async ()=>{
@@ -432,7 +440,7 @@ test.describe('Изолированные модульные тесты безо
     expect(harness.getCheckErrCalls()).toBe(1);
   });
 
-  test('L1 webSocket: браузерный вход с login="esp32" не переключает соединение в режим камеры',async ()=>{
+  test('L1 webSocket: браузерный вход с login="esp32" не переключает соединение в режим esp32',async ()=>{
     let setClientCalled=false;
     const harness=createGatewayHarness({
       set:async ()=>encodeMock({data:{res:false}}),
@@ -1578,7 +1586,6 @@ test.describe('Изолированные модульные тесты безо
     runIsolated('backend_l1/services/media.js',{
       mediasoup:{createWorker:async ()=>fakeWorker},
       '../configs/configs.js':{rtc:{workers:1,port:0,listenIp:'127.0.0.1'}},
-      child_process:{spawn:noop},
       perf_hooks:{performance},
       './apiRelay.js':{
         connect:()=>({call:async ()=>true,notify:noop}),
@@ -1590,6 +1597,11 @@ test.describe('Изолированные модульные тесты безо
     });
 
     expect(servedApi).not.toBeNull();
+    // Методы ESP32-камер и перекодирования ffmpeg удалены
+    expect(servedApi.camStart).toBeUndefined();
+    expect(servedApi.camFrame).toBeUndefined();
+    expect(servedApi.camStop).toBeUndefined();
+    expect(servedApi.camList).toBeUndefined();
     // Комната A (участники 1 и 2) и комната B (участник 3) на одном и том же fakeRouter
     await servedApi.join({rid:'roomA',kind:'call',roomId:'roomA',uid:1,sid:101,user:{id:1,fio:'U1'}});
     await servedApi.join({rid:'roomA',kind:'call',roomId:'roomA',uid:2,sid:102,user:{id:2,fio:'U2'}});
@@ -1645,7 +1657,6 @@ test.describe('Изолированные модульные тесты безо
     runIsolated('backend_l1/services/media.js',{
       mediasoup:{createWorker:async ()=>fakeWorker},
       '../configs/configs.js':{rtc:{workers:1,port:0,listenIp:'127.0.0.1'}},
-      child_process:{spawn:noop},
       perf_hooks:{performance},
       './apiRelay.js':{
         connect:()=>({call:async ()=>true,notify:immediateTimers}),
@@ -1657,6 +1668,159 @@ test.describe('Изолированные модульные тесты безо
     await servedFastJoin.join({rid:'roomDup',kind:'call',roomId:'roomDup',uid:10,sid:201,user:{id:10,fio:'U10'}});
     const dupJoin=await servedFastJoin.join({rid:'roomDup',kind:'call',roomId:'roomDup',uid:10,sid:202,user:{id:10,fio:'U10'}});
     expect(dupJoin).toEqual({type:'error',data:'Already in room'});
+  });
+
+  test('L1 media и configs: H.264 по умолчанию, понижение H.264 -> VP9 -> VP8 и отключение через RTC_H264_OFF=1',async ()=>{
+    // 1. Парсинг RTC_H264_OFF в backend_l1/configs/configs.js
+    const loadConfigs=(env:Record<string,string|undefined>)=>runIsolated('backend_l1/configs/configs.js',{},{
+      process:{env}
+    });
+    expect(loadConfigs({}).rtc.h264Off).toBe(false);
+    expect(loadConfigs({RTC_H264_OFF:'0'}).rtc.h264Off).toBe(false);
+    expect(loadConfigs({RTC_H264_OFF:'1'}).rtc.h264Off).toBe(true);
+    expect(loadConfigs({RTC_H264_OFF:' 1 '}).rtc.h264Off).toBe(true);
+
+    // Хелпер запуска media.js с управляемым флагом h264Off и сбором уведомлений main
+    const startMedia=(h264Off:boolean)=>{
+      let servedApi:any=null;
+      let routerMediaCodecs:any[]=[];
+      const notifications:Array<{method:string;args:any[]}>=[];
+      const fakeRouter={
+        rtpCapabilities:{codecs:[]},
+        canConsume:()=>false,
+        createWebRtcTransport:async ()=>({
+          id:'tr1',closed:false,close:noop,iceParameters:{},iceCandidates:[],dtlsParameters:{},
+          observer:new EventEmitter(),on:noop
+        })
+      };
+      const fakeWorker:any=new EventEmitter();
+      fakeWorker.createRouter=async (opts:any)=>{
+        routerMediaCodecs=opts.mediaCodecs;
+        return fakeRouter;
+      };
+      fakeWorker.close=noop;
+      runIsolated('backend_l1/services/media.js',{
+        mediasoup:{createWorker:async ()=>fakeWorker},
+        '../configs/configs.js':{rtc:{workers:1,port:0,listenIp:'127.0.0.1',h264Off}},
+        perf_hooks:{performance},
+        './apiRelay.js':{
+          connect:()=>({
+            call:async ()=>true,
+            notify:(method:string,args:any[])=>{notifications.push({method,args});}
+          }),
+          serve:(_role:string,apiObj:any)=>{servedApi=apiObj;}
+        }
+      });
+      return {servedApi,getCodecs:()=>routerMediaCodecs,notifications};
+    };
+
+    const caps=(...mimes:string[])=>({codecs:mimes.map((mimeType)=>({mimeType}))});
+
+    // 2. По умолчанию (h264Off=false): роутер содержит H.264 (Constrained Baseline 42e01f), VP9, VP8, Opus
+    const mDefault=startMedia(false);
+    await mDefault.servedApi.join({rid:'c1',kind:'call',roomId:'c1',uid:1,sid:11,user:{id:1,fio:'U1'}});
+    expect(mDefault.getCodecs().map((c:any)=>c.mimeType)).toEqual(['video/H264','video/VP9','video/VP8','audio/opus']);
+    expect(mDefault.getCodecs()[0].parameters).toEqual({
+      'packetization-mode':1,
+      'profile-level-id':'42e01f',
+      'level-asymmetry-allowed':1
+    });
+
+    // Участник 1 с H.264/VP9/VP8 -> комната в H.264
+    const r1=await mDefault.servedApi.webRtc(
+      {rid:'c1',uid:1,sid:11},
+      {type:'consume',rtpCapabilities:caps('video/H264','video/VP9','video/VP8'),sendRtpCapabilities:caps('video/H264','video/VP9','video/VP8')}
+    );
+    expect(r1.videoCodec).toBe('video/H264');
+
+    // Участник 2 без H.264 (VP9/VP8) -> комната переходит на VP9, участнику 1 уходит webRtcVideoCodec
+    await mDefault.servedApi.join({rid:'c1',kind:'call',roomId:'c1',uid:2,sid:12,user:{id:2,fio:'U2'}});
+    const r2=await mDefault.servedApi.webRtc(
+      {rid:'c1',uid:2,sid:12},
+      {type:'consume',rtpCapabilities:caps('video/VP9','video/VP8'),sendRtpCapabilities:caps('video/VP9','video/VP8')}
+    );
+    expect(r2.videoCodec).toBe('video/VP9');
+    expect(mDefault.notifications.at(-1)).toEqual({
+      method:'l1.frontSend',
+      args:[[11],'webRtcVideoCodec',{mimeType:'video/VP9'}]
+    });
+
+    // Участник 3 с H.264/VP9/VP8 -> комната остаётся на VP9 (обратно вверх не переключается)
+    await mDefault.servedApi.join({rid:'c1',kind:'call',roomId:'c1',uid:3,sid:13,user:{id:3,fio:'U3'}});
+    const r3=await mDefault.servedApi.webRtc(
+      {rid:'c1',uid:3,sid:13},
+      {type:'consume',rtpCapabilities:caps('video/H264','video/VP9','video/VP8'),sendRtpCapabilities:caps('video/H264','video/VP9','video/VP8')}
+    );
+    expect(r3.videoCodec).toBe('video/VP9');
+
+    // Участник 4 только с VP8 -> комната переходит на VP8, уведомляются все остальные (11, 12, 13)
+    await mDefault.servedApi.join({rid:'c1',kind:'call',roomId:'c1',uid:4,sid:14,user:{id:4,fio:'U4'}});
+    const r4=await mDefault.servedApi.webRtc(
+      {rid:'c1',uid:4,sid:14},
+      {type:'consume',rtpCapabilities:caps('video/VP8'),sendRtpCapabilities:caps('video/VP8')}
+    );
+    expect(r4.videoCodec).toBe('video/VP8');
+    expect(mDefault.notifications.at(-1)).toEqual({
+      method:'l1.frontSend',
+      args:[[11,12,13],'webRtcVideoCodec',{mimeType:'video/VP8'}]
+    });
+
+    // 3. Пересечение возможностей участников: U1 [H.264, VP8] + U2 [VP9, VP8] -> сразу VP8 (без несовместимого VP9)
+    await mDefault.servedApi.join({rid:'c2',kind:'call',roomId:'c2',uid:1,sid:21,user:{id:1}});
+    await mDefault.servedApi.webRtc(
+      {rid:'c2',uid:1,sid:21},
+      {type:'consume',rtpCapabilities:caps('video/H264','video/VP8'),sendRtpCapabilities:caps('video/H264','video/VP8')}
+    );
+    await mDefault.servedApi.join({rid:'c2',kind:'call',roomId:'c2',uid:2,sid:22,user:{id:2}});
+    const rCross=await mDefault.servedApi.webRtc(
+      {rid:'c2',uid:2,sid:22},
+      {type:'consume',rtpCapabilities:caps('video/VP9','video/VP8'),sendRtpCapabilities:caps('video/VP9','video/VP8')}
+    );
+    expect(rCross.videoCodec).toBe('video/VP8');
+
+    // 4. Асимметричный браузер (приём H.264 есть, отправки H.264 нет) -> сразу выбирает VP9
+    await mDefault.servedApi.join({rid:'c3',kind:'call',roomId:'c3',uid:1,sid:31,user:{id:1}});
+    const rAsym=await mDefault.servedApi.webRtc(
+      {rid:'c3',uid:1,sid:31},
+      {type:'consume',rtpCapabilities:caps('video/H264','video/VP9','video/VP8'),sendRtpCapabilities:caps('video/VP9','video/VP8')}
+    );
+    expect(rAsym.videoCodec).toBe('video/VP9');
+
+    // 5. RTC_H264_OFF=1 (h264Off=true): H.264 отсутствует в роутере, основной кодек VP9, запасной VP8
+    const mNoH264=startMedia(true);
+    await mNoH264.servedApi.join({rid:'c4',kind:'call',roomId:'c4',uid:1,sid:41,user:{id:1}});
+    expect(mNoH264.getCodecs().map((c:any)=>c.mimeType)).toEqual(['video/VP9','video/VP8','audio/opus']);
+    const rOff1=await mNoH264.servedApi.webRtc(
+      {rid:'c4',uid:1,sid:41},
+      {type:'consume',rtpCapabilities:caps('video/H264','video/VP9','video/VP8'),sendRtpCapabilities:caps('video/H264','video/VP9','video/VP8')}
+    );
+    expect(rOff1.videoCodec).toBe('video/VP9');
+    await mNoH264.servedApi.join({rid:'c4',kind:'call',roomId:'c4',uid:2,sid:42,user:{id:2}});
+    const rOff2=await mNoH264.servedApi.webRtc(
+      {rid:'c4',uid:2,sid:42},
+      {type:'consume',rtpCapabilities:caps('video/VP8'),sendRtpCapabilities:caps('video/VP8')}
+    );
+    expect(rOff2.videoCodec).toBe('video/VP8');
+
+    // Несовместимый участник не меняет кодек остальных. После выхода участника
+    // без H.264 новый участник может потребовать переход с VP9 обратно на H.264.
+    const joinWith=async (uid:number,...codecs:string[])=>{
+      const ctx={rid:'c5',uid,sid:50+uid};
+      await mDefault.servedApi.join({...ctx,kind:'vc',roomId:ctx.rid,user:{id:uid}});
+      return (await mDefault.servedApi.webRtc(ctx,{
+        type:'consume',rtpCapabilities:caps(...codecs),sendRtpCapabilities:caps(...codecs)
+      })).videoCodec;
+    };
+    expect(await joinWith(1,'video/H264','video/VP9')).toBe('video/H264');
+    expect(await joinWith(2,'video/VP9')).toBe('video/VP9');
+    const n=mDefault.notifications.length;
+    expect(await joinWith(3,'video/VP8')).toBe('video/VP9');
+    expect(await joinWith(4)).toBe('video/VP9');
+    expect(mDefault.notifications).toHaveLength(n);
+    await mDefault.servedApi.leave('c5',2,52);
+    await mDefault.servedApi.leave('c5',3,53);
+    expect(await joinWith(5,'video/H264')).toBe('video/H264');
+    expect(mDefault.notifications.at(-1)?.args[2]).toEqual({mimeType:'video/H264'});
   });
 
   test('L1 pwaPush и L2 setPwaSubscriptionUser: блокировка SSRF (приватные IPv4/IPv6, порты, DNS Rebinding)',async ()=>{

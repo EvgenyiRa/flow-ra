@@ -1,17 +1,45 @@
 'use strict';
-//процесс media (см. index.js): mediasoup - транспорты, продюсеры и консумеры видео/аудио комнат (звонки, видеочат,
-//ip-камеры) и приём кадров камер ESP32 (ffmpeg -> RTP -> mediasoup). Один экземпляр процесса, внутри него
-//configs.rtc.workers воркеров mediasoup, у каждого свой RTC-порт (WebRtcServer); комнаты распределяются по воркерам.
-//Браузеры шлют сигналы в вебсокет процесса main, main передаёт их сюда по apiRelay (методы mediaApi ниже);
-//уведомления браузерам уходят обратно через main (l1.frontSend/l1.frontAsk в webSocket.js) по номеру сокета sid.
+//процесс media (см. index.js): mediasoup - транспорты, продюсеры и консумеры видео/аудио комнат (звонки, видеочат).
+//Один экземпляр процесса, внутри него configs.rtc.workers воркеров mediasoup, у каждого свой RTC-порт (WebRtcServer);
+//комнаты распределяются по воркерам. Браузеры шлют сигналы в вебсокет процесса main, main передаёт их сюда по apiRelay
+//(методы mediaApi ниже); уведомления браузерам уходят обратно через main (l1.frontSend/l1.frontAsk в webSocket.js) по номеру сокета sid.
 //Логика звонков (приглашения, организатор, блокировки, чат) - в main, здесь только медиа комнат
 const mediasoup=require('mediasoup'),
       configs=require('../configs/configs.js'),
-      { spawn }=require('child_process'),
       { performance }=require('perf_hooks'),
       relay=require('./apiRelay.js');
 
 const mainPeer=relay.connect('main');
+
+//Порядок кодеков роутера задаёт приоритет и для выбора кодека комнаты.
+//RTC_H264_OFF=1 исключает H.264 на сервере, в том числе для ранее загруженных клиентов.
+const h264Off=(configs.rtc?.h264Off===true),
+      videoMediaCodecs=[
+        ...((h264Off)?[]:[{
+          kind: 'video',
+          mimeType: 'video/H264',
+          clockRate: 90000,
+          parameters: {
+            'packetization-mode': 1,
+            'profile-level-id': '42e01f',//Constrained Baseline Profile (обязательный профиль H.264 для WebRTC, RFC 7742)
+            'level-asymmetry-allowed': 1
+          }
+        }]),
+        {
+          kind: 'video',
+          mimeType: 'video/VP9',
+          clockRate: 90000,
+          parameters: {
+            'profile-id': 0//8 бит 4:2:0 - поддерживается всеми браузерами с VP9
+          }
+        },
+        {
+          kind: 'video',
+          mimeType: 'video/VP8',
+          clockRate: 90000
+        }
+      ],
+      videoCodecPriority=videoMediaCodecs.map((codec)=>codec.mimeType);
 
 // mediasoup параметры
 const mediasoupOptions={
@@ -35,23 +63,8 @@ const mediasoupOptions={
     ],
   },
   router: {
-    //кодеки во всех местах: видео - VP9 (свободный, без лицензионных отчислений; камера, экран, камеры ESP32,
-    //видеосообщения чата), запасной - VP8 для браузеров без VP9 (вся комната звонка тогда переходит на VP8,
-    //см. updateRoomVideoCodec); звук - Opus. H264 не поддерживается
     mediaCodecs: [
-      {
-        kind: 'video',
-        mimeType: 'video/VP9',
-        clockRate: 90000,
-        parameters: {
-          'profile-id': 0//8 бит 4:2:0 - поддерживается всеми браузерами с VP9
-        }
-      },
-      {
-        kind: 'video',
-        mimeType: 'video/VP8',
-        clockRate: 90000
-      },
+      ...videoMediaCodecs,
       {
         kind: 'audio',
         mimeType: 'audio/opus',
@@ -110,8 +123,8 @@ const createMediaWorker=async (index)=>{
 }
 
 // Инициализация воркеров mediasoup (вызовы main до её окончания ждут ready).
-// Порты WebRtcServer заняты до создания любых транспортов: случайные порты транспортов (камеры ESP32,
-// старый режим RTC_PORT=0) из диапазона rtcMinPort-rtcMaxPort их уже не займут
+// Порты WebRtcServer заняты до создания любых транспортов: случайные порты транспортов (старый режим RTC_PORT=0)
+// из диапазона rtcMinPort-rtcMaxPort их уже не займут
 const ready=(async ()=>{
   try {
     if (!configs.rtc.announcedIp) {
@@ -121,7 +134,7 @@ const ready=(async ()=>{
     for (let index=0; index<configs.rtc.workers; index++) {
       workers.push(await createMediaWorker(index));
     }
-    console.log(`mediasoup: воркеров ${workers.length}, announced: ${configs.rtc.announcedIp}`);
+    console.log(`mediasoup: воркеров ${workers.length}, announced: ${configs.rtc.announcedIp}, видеокодеки: ${videoCodecPriority.join(' -> ')}`);
   } catch (error) {
     console.error('Error init mediasoup:',error);
     close();
@@ -129,17 +142,14 @@ const ready=(async ()=>{
   }
 })();
 
-//медиакомнаты: rid -> {rid,kind:'call'|'vc'|'cams',mw (воркер из workers),members:{uid:member},videoCodec}.
+//медиакомнаты: rid -> {rid,kind:'call'|'vc',mw (воркер из workers),members:{uid:member},videoCodec}.
 //rid звонка - room.mediaKey из main (своё значение у каждого звонка: ключ комнаты пользователя переиспользуется)
-//member: {uid,sid,user,timeConnect,sendTransport,recvTransport,producer:{audio,video},consumers:{id:consumer},dropped}
-//  + у камеры ESP32: {camSid,name,ffmpeg} (sid нет - браузерных уведомлений камера не получает)
+//member: {uid,sid,user,timeConnect,sendTransport,recvTransport,producer:{audio,video},consumers:{id:consumer},videoCodecs,dropped}
 const rooms={},
       //сокеты main, закрытые недавно (sid -> время): участник с таким сокетом - остаток прежнего соединения
       closedSids=new Map(),
       //комнаты звонков, закрытые main (rid -> время): запоздалый вход не создаёт такую комнату заново
-      closedRooms=new Map(),
-      //камеры ESP32: camId -> {room,member}
-      cams=new Map();
+      closedRooms=new Map();
 
 const closedKeep=600000,//сколько помнить закрытые сокеты и комнаты, мс
       memberClearTimeout=20000,//после закрытия сокета (не звонок) участник ждёт переподключения, мс
@@ -160,13 +170,9 @@ setInterval(()=>{
 
 const sleep=(ms)=>new Promise((resolve)=>setTimeout(resolve,ms));
 
-//видеокодек комнаты: основной VP9; если участник не умеет VP9 - вся комната переходит на запасной VP8
-//(mediasoup не перекодирует: иначе этот участник не принял бы видео остальных)
-const videoCodecMain='video/VP9',
-      videoCodecFallback='video/VP8';
-
-const supportsCodec=(rtpCapabilities,mimeType)=>(rtpCapabilities?.codecs || [])
-  .some(c=>((c?.mimeType || '').toLowerCase()===mimeType.toLowerCase()));
+//mediasoup-client уже сопоставил профили и packetization-mode с роутером при device.load().
+const supportsCodec=(caps,mimeType)=>Array.isArray(caps?.codecs) &&
+  caps.codecs.some((c)=>((typeof c?.mimeType==='string') && (c.mimeType.toLowerCase()===mimeType.toLowerCase())));
 
 //воркер для новой комнаты - наименее загруженный. Нагрузка: комнаты, участники и их консумеры
 //(каждый консумер - пересылаемый воркером поток; в звонке на N участников их до 2*N*(N-1))
@@ -199,10 +205,14 @@ const getRoom=(rid,kind)=>{
   return room;
 }
 
-//sid участников комнаты, кроме uid (закрытым сокетам и камерам не отправляем)
-const otherSids=(room,uid)=>{
+//sid участников комнаты, кроме uid (закрытым сокетам не отправляем)
+const otherSids=(room,uid,onlyReady=false)=>{
   const res=[];
   for (const key in room.members) {
+    //До первого consume участник получит текущее состояние в его ответе.
+    if ((onlyReady) && (!room.members[key].videoCodecs)) {
+      continue;
+    }
     const sid=room.members[key].sid;
     if ((+key!==+uid) && (sid!==undefined) && (!closedSids.has(sid))) {
       res.push(sid);
@@ -218,21 +228,29 @@ const frontSend=(sids,name,params)=>{
   }
 }
 
-//учесть возможности участника uid (rtpCapabilities из consume) и вернуть видеокодек комнаты;
-//при переходе на VP8 остальным участникам - webRtcVideoCodec (они пересоздают видеопродюсер на том же треке).
-//Камеры ESP32 (ffmpeg, всегда VP9) не перенастраиваются - их комната не переключается.
-//Обратно на VP9 комната не возвращается до своего завершения (новый звонок - новая комната)
-const updateRoomVideoCodec=(room,uid,rtpCapabilities)=>{
+//Сохраняем текущий кодек, пока он подходит. Если нужен другой, выбираем
+//его по возможностям всей комнаты. У старых клиентов есть только возможности приёма.
+const updateRoomVideoCodec=(room,uid,rtpCapabilities,sendRtpCapabilities)=>{
+  const member=room.members[uid];
+  member.videoCodecs=new Set(videoCodecPriority.filter((mime)=>
+    (supportsCodec(rtpCapabilities,mime)) && ((!sendRtpCapabilities) || (supportsCodec(sendRtpCapabilities,mime)))
+  ));
+  if (member.videoCodecs.has(room.videoCodec)) {
+    return;
+  }
+  //Участник без совместимого видео не должен лишать остальных изображения.
+  //Если ограничивавший выбор участник ушёл, при необходимости можно вернуться и на H.264.
+  const others=Object.values(room.members).filter((m)=>((m!==member) && (!closedSids.has(m.sid)) &&
+          (m.videoCodecs?.has(room.videoCodec)))),
+        nextCodec=videoCodecPriority.find((mime)=>(member.videoCodecs.has(mime) && others.every((m)=>m.videoCodecs.has(mime))));
   if (!room.videoCodec) {
-    room.videoCodec=videoCodecMain;
+    room.videoCodec=nextCodec || videoCodecPriority[0];
   }
-  if ((room.kind!=='cams') && (room.videoCodec===videoCodecMain)
-      && (!supportsCodec(rtpCapabilities,videoCodecMain)) && (supportsCodec(rtpCapabilities,videoCodecFallback))) {
-    room.videoCodec=videoCodecFallback;
-    console.log(`Комната ${room.rid}: участник ${uid} не поддерживает VP9 - видео комнаты переводится на VP8`);
-    frontSend(otherSids(room,uid),'webRtcVideoCodec',{mimeType:room.videoCodec});
+  else if (nextCodec) {
+    console.log(`Комната ${room.rid}: переход с ${room.videoCodec} на ${nextCodec}`);
+    room.videoCodec=nextCodec;
+    frontSend(otherSids(room,uid,true),'webRtcVideoCodec',{mimeType:nextCodec});
   }
-  return room.videoCodec;
 }
 
 //сообщить остальным участникам о закрытии потока; wait - дождаться ответов (ограниченно: вкладка могла закрыться)
@@ -298,16 +316,9 @@ const dropMember=async (room,uid,member,mode)=>{
   member.dropped=true;
   if (room.members[uid]===member) {
     delete room.members[uid];
-  }
-  if (cams.get(+uid)?.member===member) {
-    cams.delete(+uid);
-  }
-  if (member.ffmpeg) {
-    try {
-      member.ffmpeg.stdin.end();
-      member.ffmpeg.kill();
-    } catch (err) {
-      console.log('media: остановка ffmpeg',err);
+    if (Object.keys(room.members).length===0) {
+      //комната опустела (например, общий видеочат) - следующая сессия снова начнёт с основного видеокодека
+      room.videoCodec=null;
     }
   }
   const producers=Object.values(member.producer || {}).filter((p)=>((p) && (!p.closed)));
@@ -487,7 +498,7 @@ const webRtc=async (ctx,data)=>{
           produceDel(room,uid,old,false);
         }
         // Оповещение других клиентов о новом участнике конференции
-        frontSend(otherSids(room,uid),'webRtcNewProduce',{ producerId: producer.id, kind, user:member.user });
+        frontSend(otherSids(room,uid,true),'webRtcNewProduce',{ producerId: producer.id, kind, user:member.user });
         return { type: 'produced', id: producer.id };
       }
       case 'producerClosed': {
@@ -525,10 +536,9 @@ const webRtc=async (ctx,data)=>{
       }
       case 'consume': {
         const rtpCapabilities=data.rtpCapabilities,
-              camIds=(Array.isArray(data.camIds))?data.camIds:null,
-              //видеокодек комнаты с учётом возможностей браузера участника (им он отправляет своё видео)
-              videoCodec=updateRoomVideoCodec(room,uid,rtpCapabilities),
+              sendRtpCapabilities=data.sendRtpCapabilities || null,
               producers={};
+        updateRoomVideoCodec(room,uid,rtpCapabilities,sendRtpCapabilities);
         for (const key in room.members) {
           if (+key===uid) {
             continue;
@@ -542,13 +552,8 @@ const webRtc=async (ctx,data)=>{
             if ((!producerOne) || (producerOne.closed)) {
               continue;
             }
-            if (camIds) {
-              if ((camIds.indexOf(kind)>-1) && (room.mw.router.canConsume({ producerId:producerOne.id, rtpCapabilities }))) {
-                producerR[kind]=producerOne.id;
-              }
-            }
-            else if (room.mw.router.canConsume({ producerId:producerOne.id, rtpCapabilities })) {
-              producerR[kind]=producerOne.id;
+            if (room.mw.router.canConsume({ producerId:producerOne.id, rtpCapabilities })) {
+              producerR[kind]=producerOne;
             }
             else {
               console.warn(`webRtc consume: пользователь ${uid} не может принять ${kind} от ${other.user?.id} - браузер не поддерживает кодек ${producerOne.rtpParameters?.codecs?.[0]?.mimeType}`);
@@ -560,13 +565,24 @@ const webRtc=async (ctx,data)=>{
           };
         }
         if (Object.keys(producers).length===0) {
-          return { type: 'error', data: 'No producer available', videoCodec };
+          return { type: 'error', data: 'No producer available', videoCodec:room.videoCodec };
         }
         const consumersRes={};
         for (const userId in producers) {
           const consumerForRes={};
           for (const kind in producers[userId].producers) {
-            consumerForRes[kind]=await setOneConsume(member,producers[userId].producers[kind],rtpCapabilities);
+            const producer=producers[userId].producers[kind];
+            if (!producer.closed) {
+              try {
+                consumerForRes[kind]=await setOneConsume(member,producer.id,rtpCapabilities);
+              } catch (err) {
+                //При смене кодека старый поток мог закрыться во время consume.
+                //Новый придёт через webRtcNewProduce. Сохраняем звук и потоки остальных участников.
+                if (!producer.closed) {
+                  throw err;
+                }
+              }
+            }
           }
           consumersRes[userId]={
             kinds:consumerForRes,
@@ -576,7 +592,7 @@ const webRtc=async (ctx,data)=>{
         return {
           type: 'consumerCreated',
           consumersRes,
-          videoCodec
+          videoCodec:room.videoCodec
         };
       }
       case 'consumeNew': {
@@ -750,142 +766,6 @@ const roomClose=(rid)=>{
   return true;
 }
 
-//---------- камеры ESP32: кадры MJPEG из вебсокета main -> ffmpeg (VP9) -> RTP -> PlainTransport ----------
-//camSid - сокет камеры в main: кадры и остановка от прежнего соединения камеры не трогают новое
-const camStart=async (rid,camId,camSid,name)=>{
-  await ready;
-  camId=+camId;
-  const old=cams.get(camId);
-  if (old) {
-    await dropMember(old.room,camId,old.member,'nowait');
-  }
-  const room=getRoom(rid,'cams'),
-        transport=await room.mw.router.createPlainTransport({
-          listenIp: { ip: '127.0.0.1', announcedIp: null },
-          rtcpMux: true,
-          comedia: true
-        });
-  console.log(`Esp32 - Plain RTP Transport created: ${transport.id}`);
-  const frameRate=30;
-  let producer;
-  try {
-    producer=await transport.produce({
-      kind: 'video', // Указывает тип медиа-потока. В данном случае это видео.
-      rtpParameters: {
-        codecs: [
-          {
-            mimeType: 'video/VP9',  // единый видеокодек (см. mediasoupOptions.router.mediaCodecs)
-            payloadType: 96,        // Номер полезной нагрузки (Payload Type). Для динамических кодеков обычно используются значения от 96 до 127.
-            clockRate: 90000,       // Частота тактирования (Clock Rate) в Герцах. Для видео обычно используется 90000 Hz.
-            channels: undefined,    // Количество каналов. Для видео этот параметр не применяется и может быть undefined.
-            parameters: {
-              'profile-id': 0                     // VP9 profile 0 (8 бит 4:2:0) - как у роутера
-            },
-            rtcpFeedback: [
-              { type: 'nack' },                    // Negative Acknowledgment (NACK). Позволяет получателю запрашивать повторную отправку потерянных пакетов.
-              { type: 'nack', parameter: 'pli' },  // Picture Loss Indication (PLI). Сигнализирует о необходимости полного ключевого кадра для восстановления видео.
-              { type: 'ccm', parameter: 'fir' }    // Full Intra Request (FIR). Запрашивает полный ключевой кадр для восстановления потока после потери значимых данных.
-            ]
-          }
-        ],
-        encodings: [
-          {
-            ssrc: camId, // Synchronization Source identifier (SSRC). Уникальный идентификатор источника синхронизации в RTP-сессии.
-                        // Важно, чтобы каждый поток имел уникальный SSRC для корректной обработки и синхронизации.
-            maxFramerate: frameRate
-          }
-        ]
-      }
-    });
-  } catch (err) {
-    transport.close();
-    throw err;
-  }
-  console.log(`Esp32 - Producer для ESP32 created: ${producer.id}, port: ${transport.tuple.localPort}`);
-  const ffmpegProcess=spawn('ffmpeg', [
-    '-f', 'image2pipe',           // Устанавливает формат входного файла как конвейер изображений
-    '-vcodec', 'mjpeg',           // Указывает, что входные данные закодированы в формате MJPEG
-    '-i', '-',                     // Чтение входных данных из стандартного ввода (stdin)
-    '-c:v', 'libvpx-vp9',         // Кодирование в VP9 (единый видеокодек, ffmpeg должен быть собран с libvpx)
-    '-pix_fmt', 'yuv420p',        // 8 бит 4:2:0 = VP9 profile 0
-    '-deadline', 'realtime',      // Режим реального времени (минимальная задержка)
-    '-cpu-used', '8',             // Самый быстрый пресет realtime
-    '-row-mt', '1',               // Многопоточное кодирование строк
-    '-lag-in-frames', '0',        // Без буферизации кадров
-    '-error-resilient', '1',      // Устойчивость к потерям пакетов
-    '-b:v', '1M',                 // Целевой битрейт
-    '-g', String(frameRate*2),    // Ключевой кадр раз в 2 с: ffmpeg не отвечает на запросы ключевого кадра (PLI/FIR),
-                                  // новый зритель увидит изображение не позже чем через 2 с
-    '-r', String(frameRate),                    // Установка частоты кадров на 30 fps
-    '-an',                         // Отключение аудио (No Audio)
-    '-strict', 'experimental',     // RTP-пакетизация VP9 в ffmpeg помечена как экспериментальная
-    '-f', 'rtp',                   // Установка формата выходного файла как RTP
-    '-payload_type', '96',         // Установка типа полезной нагрузки RTP (должен совпадать с payloadType в rtpParameters)
-    '-ssrc', String(camId),              // Установка уникального SSRC для RTP-потока
-    `rtp://127.0.0.1:${transport.tuple.localPort}?pkt_size=1200` // Целевой адрес и порт для RTP-потока с указанием размера пакета
-  ]);
-  const member={
-    uid:camId,
-    camSid,
-    user:{id:camId,name},
-    name,
-    timeConnect:performance.now(),
-    ffmpeg:ffmpegProcess,
-    sendTransport:transport,
-    producer:{[producer.kind]:producer},
-    consumers:{}
-  };
-  ffmpegProcess.stderr.on('data',(data)=>{
-    console.error(`ffmpeg stderr: ${data}`);
-  });
-  //запись в stdin завершившегося ffmpeg (EPIPE) без обработчика уронила бы процесс
-  ffmpegProcess.stdin.on('error',(err)=>{
-    console.log(`ffmpeg stdin камеры ${camId}: ${err.code || err.message}`);
-  });
-  ffmpegProcess.on('error',(err)=>{
-    console.error(`ffmpeg камеры ${camId} не запущен`,err);
-  });
-  ffmpegProcess.on('close',(code)=>{
-    console.log(`ffmpeg завершился с кодом ${code}`);
-    dropMember(room,camId,member,'nowait').catch((err)=>console.log('media: ffmpeg close',err));
-  });
-  room.members[camId]=member;
-  cams.set(camId,{room,member});
-  return true;
-}
-
-//кадр MJPEG камеры (уведомление без ответа)
-const camFrame=(camId,camSid,data)=>{
-  const member=cams.get(+camId)?.member,
-        stdin=member?.ffmpeg?.stdin;
-  if ((member) && (member.camSid===camSid) && (stdin) && (stdin.writable)) {
-    stdin.write(data);
-  }
-}
-
-//камера отключилась
-const camStop=(camId,camSid)=>{
-  const cam=cams.get(+camId);
-  if ((!cam) || (cam.member.camSid!==camSid)) {
-    return false;
-  }
-  dropMember(cam.room,+camId,cam.member,'nowait').catch((err)=>console.log('media: camStop',err));
-  return true;
-}
-
-//подключённые камеры комнаты: [{value:id,label:место}]
-const camList=(rid)=>{
-  const res=[],
-        room=rooms[rid];
-  for (const key in (room?.members || {})) {
-    const cam=room.members[key];
-    if (cam.ffmpeg) {
-      res.push({value:+key,label:cam.name});
-    }
-  }
-  return {res};
-}
-
 //main перезапущен: его сокетов больше нет, всё медиа - без уведомлений (sid нового main уже другие соединения)
 const resetAll=()=>{
   for (const rid in rooms) {
@@ -897,7 +777,6 @@ const resetAll=()=>{
   }
   closedSids.clear();
   closedRooms.clear();
-  cams.clear();
 }
 
 const mediaApi={
@@ -907,11 +786,7 @@ const mediaApi={
   socketClosed,
   removeMember,
   pauseProducer,
-  roomClose,
-  camStart,
-  camFrame,
-  camStop,
-  camList
+  roomClose
 };
 
 relay.serve('media',mediaApi,{
@@ -923,7 +798,7 @@ relay.serve('media',mediaApi,{
   }
 });
 
-//остановка процесса: ffmpeg камер и процессы mediasoup-worker завершаются
+//остановка процесса: процессы mediasoup-worker завершаются
 const close=()=>{
   resetAll();
   for (const mw of workers) {

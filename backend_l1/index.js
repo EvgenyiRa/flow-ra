@@ -6,7 +6,7 @@ const cluster=require('cluster'),
 //роли процессов кластера (связь между ними - прямые Unix-сокеты, services/apiRelay.js):
 //main - один процесс на порту configs.webServerPort: вебсокеты браузеров и микросервисов l2, логика звонков, /auth.
 //  Сокеты, звонки и соединения с l2 хранятся в его памяти, поэтому он не размножается;
-//media - один процесс: mediasoup (транспорты, продюсеры, консумеры видео/аудио, камеры ESP32), внутри configs.rtc.workers
+//media - один процесс: mediasoup (транспорты, продюсеры, консумеры видео/аудио), внутри configs.rtc.workers
 //  воркеров mediasoup на портах configs.rtc.port+0..workers-1 (udp/tcp, медиапотоки браузеров идут прямо туда). Http-порта нет: сигналы браузеров приходят
 //  в вебсокет main, main передаёт их в media, уведомления браузерам media шлёт через main (services/media.js);
 //files - configs.filesClusterCount процессов на общем порту configs.webServerFilesPort: загрузка/скачивание файлов (/files).

@@ -54,6 +54,7 @@
                     "ANNOUNCED_IP":"192.168.1.10",
                     "RTC_PORT":44444,
                     "RTC_WORKERS":2,
+                    "RTC_H264_OFF":0,
                     "VAPID_PUBLIC_KEY":"your_public_key",
                     "VAPID_PRIVATE_KEY":"your_private_key",
                     "VAPID_SUBJECT":"mailto:your-email@example.com",

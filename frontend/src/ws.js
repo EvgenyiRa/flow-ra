@@ -10,16 +10,16 @@ import {getLang,tx,txs} from './i18n.js';
 
 const api={},
       apiStr={};
-let wsClient;
-
-const camObj={
-  canvas:false
-}
+let wsClient,
+    rtcH264Off=false;
 
 let componentThis;
-//компонент с медиапотоками (видеочат/звонок/ip-камеры), хранится отдельно от componentThis,
+//компонент с медиапотоками (видеочат/звонок), хранится отдельно от componentThis,
 //чтобы во время звонка продолжали обновляться сообщения чата (там componentThis - TableAPI)
 let vcThis;
+
+//признак отключения H.264 на сервере (backend_l1 RTC_H264_OFF=1, приходит в authRes)
+const isRtcH264Off=()=>rtcH264Off;
 
 const callbacksWs={};
 
@@ -136,6 +136,30 @@ const dropDeadConsumer=(vc,userId,kind,consumer)=>{
   }
 }
 
+//При смене кодека уведомление о новом видео может прийти раньше ответа consume.
+//Храним потоки звука и видео раздельно и не заменяем новый поток запоздалым ответом.
+const addRemoteTrack=async (vc,user,data)=>{
+  const {kind,producerId}=data,
+        key=user.id+'/'+kind,
+        isStale=()=>((vc._closed) || ((vc._newProducers.has(key)) && (vc._newProducers.get(key)!==producerId)));
+  if (isStale()) {
+    return;
+  }
+  const consumer=await vc.state.recvTransport.consume({
+    id:data.id,producerId,kind,rtpParameters:data.rtpParameters,type:data.type
+  });
+  if (isStale()) {
+    consumer.close();
+    return;
+  }
+  const tracks=vc.state.consumers[user.id] ??= {};
+  tracks[kind]?.close();
+  tracks[kind]=consumer;
+  if (kind==='audio') {
+    setRemoteMuted(vc,user.id,data.producerPaused===true,producerId);
+  }
+}
+
 const reCreateStream=(user)=>{
   // Пересоздаем медиапоток и присваиваем его элементу video
   return new Promise(async (resolve)=>{
@@ -149,8 +173,7 @@ const reCreateStream=(user)=>{
         }
         const res51=await api.webRtc({
           type: 'resume',
-          consumerId: consumer.id,
-          //camIds:[],
+          consumerId: consumer.id
         });
         console.log('res resume',res51);
         if (res51?.err) {
@@ -285,15 +308,14 @@ const leaveCam=async (thisIn)=>{
 
 const setCam=async (thisIn)=>{
   vcThis=thisIn;
-  const isVC=thisIn.hasOwnProperty('refLocalVС'),
-        //параметры звонка из чата {callId, video}, если нет - общая комната видеочата/ip-камер
-        callParams=thisIn.callParams || null;
+  //Без параметров звонка подключаемся к общей комнате видеочата.
+  const callParams=thisIn.callParams || null;
   const abort=async ()=>{
     await closeMedia(thisIn,true);
     return false;
   }
   try {
-    if ((isVC) && (navigator.mediaDevices) && (navigator.mediaDevices.getUserMedia)) {
+    if (navigator.mediaDevices?.getUserMedia) {
       if (callParams?.screenStream) {
         //звонок с демонстрацией экрана: камеру не запрашиваем, микрофон уже получен до выбора экрана.
         //повторно во время захвата экрана не запрашиваем (в Linux/PipeWire это роняло Chrome);
@@ -315,11 +337,11 @@ const setCam=async (thisIn)=>{
         hasAudio:(thisIn.state.stream)?thisIn.state.stream.getAudioTracks().length>0:false
       });
     }
-    else if (isVC) {
+    else {
       alert('No navigator.mediaDevices.getUserMedia');
     }
 
-    const reqCaps={type:'getRouterRtpCapabilities',isVC};
+    const reqCaps={type:'getRouterRtpCapabilities'};
     if (callParams) {
       reqCaps.callId=callParams.callId;
     }
@@ -350,90 +372,24 @@ const setCam=async (thisIn)=>{
     watchTransport(thisIn,thisIn.state.recvTransport,'recv',res2.data);
     // Начинаем потребление медиапотока
     thisIn.state.consumers={};
+    thisIn._newProducers=new Map();
     try {
-      // Запрашиваем у сервера данные для потребления
-      const res5 = await api.webRtc({
-        type: 'consume',
-        rtpCapabilities: thisIn.state.device.rtpCapabilities,
-        //camIds:[],
+      const res5=await api.webRtc({
+        type:'consume',
+        rtpCapabilities:thisIn.state.device.recvRtpCapabilities,
+        sendRtpCapabilities:thisIn.state.device.sendRtpCapabilities
       });
-      //видеокодек комнаты (VP9 или запасной VP8, если кто-то из участников не умеет VP9) - им отправляем своё видео
-      if (typeof res5?.videoCodec==='string') {
+      //Пока декодировался ответ, другой участник мог уже сменить кодек комнаты.
+      if ((!thisIn._roomVideoCodec) && (typeof res5?.videoCodec==='string')) {
         thisIn._roomVideoCodec=res5.videoCodec;
       }
-
-      if (res5?.type === 'consumerCreated') {
-        for (const userId in res5.consumersRes) {
-          const oneC=res5.consumersRes[userId];
-          console.log('[webrtc] потоки участника',userId,oneC.user?.fio,Object.keys(oneC.kinds));
-          if (Object.keys(oneC.kinds).length===0) {
-            //участник в комнате, но ещё ничего не транслирует - его потоки придут через webRtcNewProduce
-            continue;
-          }
-          thisIn.state.consumers[userId]={};
-          for (const kind in oneC.kinds) {
-            // Создаем Consumer на клиенте
-            const consumer = await thisIn.state.recvTransport.consume({
-              id: oneC.kinds[kind].id,
-              producerId: oneC.kinds[kind].producerId,
-              kind: kind,
-              rtpParameters: oneC.kinds[kind].rtpParameters,
-              type: oneC.kinds[kind].type,
-            });
-            consumer.on('producerclose',async () => {
-              consumer.close();
-              delete thisIn.state.consumers[userId][kind];
-              if (kind==='audio') {
-                setRemoteMuted(thisIn,userId);
-              }
-              if (Object.keys(thisIn.state.consumers[userId]).length>0) {
-                await reCreateStream(oneC.user);
-              }
-              else {
-                // Удаляем поток из отображения
-                thisIn.setState((prevState)=>{
-                  const newRemoteStreams={...prevState.remoteStreams};
-                  delete newRemoteStreams[userId];
-                  return {remoteStreams:newRemoteStreams}
-                });
-              }
-            });
-            thisIn.state.consumers[userId][kind]=consumer;
-            if (kind==='audio') {
-              //участник уже выключил микрофон до нашего входа в звонок
-              setRemoteMuted(thisIn,userId,oneC.kinds[kind].producerPaused===true,consumer.producerId);
-            }
-            const res51=await api.webRtc({
-              type: 'resume',
-              consumerId: consumer.id,
-              //camIds:[],
-            });
-            console.log('res resume',res51);
-            if (res51?.err) {
-              dropDeadConsumer(thisIn,userId,kind,consumer);
-              continue;
-            }
-            // **Важно:** Возобновляем потребление медиапотока
-            if (!consumer.closed) {
-              consumer.resume();
-            }
-          }
-          //медиапоток для элемента video - из consumer, оставшихся открытыми после ожиданий
-          const stream=(isClosed(thisIn))?null:liveConsumersStream(thisIn,userId);
-          if (!stream) {
-            continue;
-          }
-          thisIn.setState((prevState)=>{
-            const newRemoteStreams={...prevState.remoteStreams};
-            newRemoteStreams[userId]={
-              stream,
-              user:oneC.user
-            }
-            return {remoteStreams:newRemoteStreams}
-          });
+      for (const oneC of Object.values(res5?.consumersRes || {})) {
+        for (const data of Object.values(oneC.kinds)) {
+          await addRemoteTrack(thisIn,oneC.user,data);
         }
-      } else {
-        console.log('Нет потоков для потребления:', res5);
+        if ((!isClosed(thisIn)) && (thisIn.state.consumers[oneC.user.id])) {
+          await reCreateStream(oneC.user);
+        }
       }
     } catch (error) {
       console.error('Ошибка при потреблении медиа:', error);
@@ -441,83 +397,86 @@ const setCam=async (thisIn)=>{
     if (isClosed(thisIn)) {
       return await abort();
     }
-    if (isVC) {
-      //только для видеочата есть исходящий поток, для компонента ip-камер исходящего потока нет, только входящие
-      //создаем транспорт, продюсер для исходящего потока видео
-      thisIn.state.producers={};
-      const res6=await api.webRtc({type:'createSendTransport'});
-      if (isClosed(thisIn)) {
-        return await abort();
-      }
-      if (res6?.type==='sendTransportCreated') {
-        thisIn.state.sendTransport = thisIn.state.device.createSendTransport(res6.data);
-        watchTransport(thisIn,thisIn.state.sendTransport,'send',res6.data);
-        thisIn.state.sendTransport.on('connect',async ({ dtlsParameters }, callback, errback) => {
-          const res7=await api.webRtc({type:'connectSendTransport',dtlsParameters});
-          if (res7?.type==='sendTransportConnected') {
-            callback();
+    //создаем транспорт, продюсер для исходящего потока видео
+    thisIn.state.producers={};
+    const res6=await api.webRtc({type:'createSendTransport'});
+    if (isClosed(thisIn)) {
+      return await abort();
+    }
+    if (res6?.type==='sendTransportCreated') {
+      thisIn.state.sendTransport = thisIn.state.device.createSendTransport(res6.data);
+      watchTransport(thisIn,thisIn.state.sendTransport,'send',res6.data);
+      thisIn.state.sendTransport.on('connect',async ({ dtlsParameters }, callback, errback) => {
+        const res7=await api.webRtc({type:'connectSendTransport',dtlsParameters});
+        if (res7?.type==='sendTransportConnected') {
+          callback();
+        }
+        else {
+          errback(new Error('connectSendTransport error'));
+        }
+      });
+      thisIn.state.sendTransport.on('produce',async (parameters, callback, errback) => {
+        const res8=await api.webRtc({
+          type:'produce',
+          kind: parameters.kind,
+          rtpParameters: parameters.rtpParameters
+        });
+        console.log('produce',res8);
+        if (res8?.type==='produced') {
+          callback({id:res8.id});
+        }
+        else {
+          errback(new Error('produce error'));
+        }
+      });
+      if (thisIn.state.stream) {
+        const videoTrack = thisIn.state.stream.getVideoTracks()[0];
+        const audioTrack = thisIn.state.stream.getAudioTracks()[0];
+        if (videoTrack) {
+          if (getVideoCodec(thisIn)) {
+            const producer = await thisIn.state.sendTransport.produce(videoProduceOptions(thisIn,videoTrack,'camera'));
+            thisIn.state.producers.video=producer;
+            //кодек комнаты мог смениться, пока создавался продюсер
+            ensureVideoCodec(thisIn);
           }
           else {
-            errback(new Error('connectSendTransport error'));
-          }
-        });
-        thisIn.state.sendTransport.on('produce',async (parameters, callback, errback) => {
-          const res8=await api.webRtc({
-            type:'produce',
-            kind: parameters.kind,
-            rtpParameters: parameters.rtpParameters
-          });
-          console.log('produce',res8);
-          if (res8?.type==='produced') {
-            callback({id:res8.id});
-          }
-          else {
-            errback(new Error('produce error'));
-          }
-        });
-        if (thisIn.state.stream) {
-          const videoTrack = thisIn.state.stream.getVideoTracks()[0];
-          const audioTrack = thisIn.state.stream.getAudioTracks()[0];
-          if (videoTrack) {
-            if (getVideoCodec(thisIn)) {
-              const producer = await thisIn.state.sendTransport.produce(videoProduceOptions(thisIn,videoTrack,'camera'));
-              thisIn.state.producers.video=producer;
-              //кодек комнаты мог смениться, пока создавался продюсер
-              ensureVideoCodec(thisIn);
-            }
-            else {
-              //браузер не умеет ни VP9, ни VP8 - звонок без исходящего видео, звук работает
-              videoTrack.stop();
-              thisIn.state.stream.removeTrack(videoTrack);
-              if (typeof thisIn.notice==='function') {
-                thisIn.notice(noVideoCodecText());
-              }
+            //Для этой комнаты нет совместимого кодека. Оставляем звук.
+            videoTrack.stop();
+            thisIn.state.stream.removeTrack(videoTrack);
+            if (typeof thisIn.notice==='function') {
+              thisIn.notice(noVideoCodecText());
             }
           }
-          if (audioTrack) {
-            const producer = await thisIn.state.sendTransport.produce({ track: audioTrack, codec: getAudioCodec(thisIn) });
-            thisIn.state.producers.audio=producer;
-            //микрофон выключили ещё до подключения - сообщаем участникам
-            syncMicProducer(thisIn);
-          }
         }
-        //начальный источник видео: камера (видеозвонок) или нет видео (аудиозвонок / камера недоступна)
-        setVideoSourceState(thisIn,(thisIn.state.producers.video)?'camera':'none');
-        if (callParams?.screenStream) {
-          //экран, выбранный до начала звонка, - единственный видеопоток
-          const screenStream=callParams.screenStream;
-          callParams.screenStream=null;
-          if (screenStream.getVideoTracks().some(t=>t.readyState==='live')) {
-            await applyScreenStream(thisIn,screenStream);
+        if (audioTrack) {
+          const producer = await thisIn.state.sendTransport.produce({ track: audioTrack, codec: getAudioCodec(thisIn) });
+          thisIn.state.producers.audio=producer;
+          //микрофон выключили ещё до подключения - сообщаем участникам
+          syncMicProducer(thisIn);
+        }
+      }
+      //начальный источник видео: камера (видеозвонок) или нет видео (аудиозвонок / камера недоступна)
+      setVideoSourceState(thisIn,(thisIn.state.producers.video)?'camera':'none');
+      if (callParams?.screenStream) {
+        //экран, выбранный до начала звонка, - единственный видеопоток
+        const screenStream=callParams.screenStream;
+        callParams.screenStream=null;
+        if (screenStream.getVideoTracks().some(t=>t.readyState==='live')) {
+          if (getVideoCodec(thisIn)) {
+            await runVideoSwitch(thisIn,()=>applyScreenStream(thisIn,screenStream));
           }
           else {
-            screenStream.getTracks().forEach(t=>t.stop());
+            screenStream.getTracks().forEach((track)=>track.stop());
+            thisIn.notice(noVideoCodecText());
           }
         }
+        else {
+          screenStream.getTracks().forEach(t=>t.stop());
+        }
       }
-      else {
-        throw new Error(tx('vc.sendTransportFailed'));
-      }
+    }
+    else {
+      throw new Error(tx('vc.sendTransportFailed'));
     }
     if (isClosed(thisIn)) {
       return await abort();
@@ -600,28 +559,25 @@ const stopScreenTracks=(thisIn)=>{
   }
 }
 
-//кодеки звонков (как у роутера backend_l1 и в записи видеосообщений): видео - VP9, запасной VP8; звук - Opus.
-//Кодек видео выбирает сервер для всей комнаты (thisIn._roomVideoCodec): VP9, а если кто-то из участников не умеет VP9 -
-//VP8 у всех (mediasoup не перекодирует - иначе такой участник не увидел бы остальных). Указывается явно при produce
-const VIDEO_CODEC_MAIN='video/vp9',
-      VIDEO_CODEC_FALLBACK='video/vp8',
-      AUDIO_CODEC='audio/opus',
+//device.load уже отфильтровал кодеки по настройкам роутера и совместимости профилей.
+//Не подменяем кодек комнаты локальным предпочтением: у SFU нет перекодирования.
+const AUDIO_CODEC='audio/opus',
       noVideoCodecText=()=>tx('vc.noVideoCodec');
 
-const findDeviceCodec=(thisIn,mimeType)=>{
-  const codecs=thisIn.state.device?.rtpCapabilities?.codecs || [];
-  return codecs.find(c=>(c.mimeType.toLowerCase()===mimeType));
-}
-//видеокодек для отправки: кодек комнаты (если браузер его умеет), иначе VP9, иначе запасной VP8
+const findDeviceCodec=(thisIn,mimeType)=>thisIn.state.device?.sendRtpCapabilities.codecs
+  .find((c)=>(c.mimeType.toLowerCase()===mimeType));
+
 const getVideoCodec=(thisIn)=>{
-  const roomCodec=(typeof thisIn._roomVideoCodec==='string')?thisIn._roomVideoCodec.toLowerCase():null;
-  return ((roomCodec)?findDeviceCodec(thisIn,roomCodec):undefined)
-    || findDeviceCodec(thisIn,VIDEO_CODEC_MAIN)
-    || findDeviceCodec(thisIn,VIDEO_CODEC_FALLBACK);
+  const mime=thisIn._roomVideoCodec?.toLowerCase(),
+        recv=thisIn.state.device?.recvRtpCapabilities.codecs;
+  if ((!mime) || ((mime==='video/h264') && (rtcH264Off)) || (!recv?.some((c)=>c.mimeType.toLowerCase()===mime))) {
+    return undefined;
+  }
+  return findDeviceCodec(thisIn,mime);
 }
 const getAudioCodec=(thisIn)=>findDeviceCodec(thisIn,AUDIO_CODEC);
 
-//сервер сменил видеокодек комнаты (вошёл участник без VP9) - пересоздать свой видеопродюсер этим кодеком
+//сервер сменил видеокодек комнаты (вошёл участник без текущего кодека) - пересоздать свой видеопродюсер этим кодеком
 const setRoomVideoCodec=(thisIn,mimeType)=>{
   if ((typeof mimeType!=='string') || (isClosed(thisIn))) {
     return;
@@ -643,23 +599,31 @@ const ensureVideoCodec=(thisIn)=>runVideoSwitch(thisIn,async ()=>{
     return false;
   }
   console.log(`[webrtc] видеокодек комнаты ${codec.mimeType}: пересоздаём видеопродюсер (был ${current})`);
-  const opts=videoProduceOptions(thisIn,track,producer.appData?.source || 'camera');
+  const source=producer.appData?.source || 'camera';
   //трек при закрытии продюсера не останавливается (stopTracks:false)
   await closeVideoProducer(thisIn);
   if (isClosed(thisIn)) {
     return false;
   }
-  thisIn.state.producers.video=await thisIn.state.sendTransport.produce(opts);
+  thisIn.state.producers.video=await thisIn.state.sendTransport.produce(videoProduceOptions(thisIn,track,source));
   return true;
 }).catch((err)=>{
   console.error('[webrtc] не удалось сменить видеокодек',err);
+  if (isClosed(thisIn)) {
+    return false;
+  }
+  if (!thisIn.state.producers?.video) {
+    stopCameraTrack(thisIn);
+    stopScreenTracks(thisIn);
+    setVideoSourceState(thisIn,'none');
+  }
   if (typeof thisIn.notice==='function') {
     thisIn.notice(tx('vc.codecSwitchFailed',{err:String(err?.message || err)}));
   }
   return false;
 });
 
-//параметры видеопродюсера (камера и экран - кодек комнаты); браузер без VP9 и VP8 - исключение с понятным текстом
+//параметры видеопродюсера (камера и экран - кодек комнаты); браузер без поддерживаемых видеокодеков - исключение с понятным текстом
 //stopTracks:false - треки камеры/экрана останавливаются явно (stopCameraTrack/stopScreenTracks/closeMedia),
 //а при смене кодека продюсер пересоздаётся на том же треке
 const videoProduceOptions=(thisIn,track,source)=>{
@@ -692,7 +656,7 @@ const sendVideoTrack=async (thisIn,track,source)=>{
     }
     return;
   }
-  //параметры (и проверка поддержки VP9) - до закрытия текущего продюсера, чтобы при ошибке видео не пропало
+  //параметры (и проверка поддержки видеокодека) - до закрытия текущего продюсера, чтобы при ошибке видео не пропало
   const opts=videoProduceOptions(thisIn,track,source);
   //на сервере у участника один видеопродюсер - старый закрываем до создания нового
   //(у собеседника на мгновение вместо видео будет аватар)
@@ -1131,14 +1095,6 @@ const toggleLocalTrack=(thisIn,kind)=>{
     t.enabled=enabled;
   });
   return enabled;
-}
-
-const delCam=async (camId)=>{
-  camObj.canvas=false;
-  delete camObj.ctx;
-  await api.delCamClient(camId);
-  delete camObj.camId;
-  return true;
 }
 
 //ожидающие ответа вызовы api: id -> {resolve, ws - сокет, в который ушёл запрос}.
@@ -1623,34 +1579,14 @@ const init=(login,pwd,extra)=> {
 
     wsClient.onmessage =async (event) => {
       try {
-        if ((camObj.canvas!==false) && (event.data instanceof Blob)) {
-          // Это бинарные данные (Blob)
-          const blob = new Blob([event.data], { type: 'image/jpeg' });
-          const img = new Image(),
-                imgUrl = URL.createObjectURL(blob);
-          //ссылку на кадр освобождаем сразу после отрисовки (иначе каждый кадр оставался бы в памяти)
-          img.onload = function() {
-            URL.revokeObjectURL(imgUrl);
-            if (camObj.canvas!==false) {
-              camObj.canvas.width = img.width;
-              camObj.canvas.height = img.height;
-              camObj.ctx.drawImage(img, 0, 0);
-            }
-          };
-          img.onerror = function() {
-            URL.revokeObjectURL(imgUrl);
-          };
-          img.src = imgUrl;
-        } 
+        var eventData,resDecode;
+        if (event.data instanceof Blob) {
+          resDecode=await unpack(event.data);
+          eventData=resDecode.header;
+        }
         else {
-          var eventData,resDecode;
-          if (event.data instanceof Blob) {
-            resDecode=await unpack(event.data);
-            eventData=resDecode.header;
-          }
-          else {
-            eventData=event.data;
-          }
+          eventData=event.data;
+        }
           var tekIndexZ=eventData.indexOf(',');
           let type;
           if (tekIndexZ>-1) {
@@ -1729,6 +1665,7 @@ const init=(login,pwd,extra)=> {
               //чем после входа/восстановления сессии отрисуются картинки и видео
               setFilesKeyCookie(dataP.data.key);
               wsStat.user=dataP.data.user;
+              rtcH264Off=(dataP.data.rtcH264Off===true);
               loadMethods(dataP);
               //console.log('apiStr',apiStr);
               resolveInit(wsStat);
@@ -1780,70 +1717,28 @@ const init=(login,pwd,extra)=> {
             }
             else if (methodName==='webRtcNewProduce') {
               const vc=vcThis;
-              if ((typeof vc==='object') && (vc.hasOwnProperty('className')) && (vc.className==='VideoChat') && (!vc._closed) && (vc.state.device) && (vc.state.recvTransport)) {
+              if ((vc?.className==='VideoChat') && (!vc._closed) && (vc._newProducers)) {
+                const {user,kind,producerId}=params;
+                vc._newProducers.set(user.id+'/'+kind,producerId);
                 try {
-                  // Запрашиваем у сервера данные для потребления
-                  const newProducer=params;
-                  console.log('[webrtc] новый поток участника',newProducer.user?.id,newProducer.user?.fio,newProducer.kind);
-                  api.webRtc({
-                    type: 'consumeNew',
-                    rtpCapabilities: vc.state.device.rtpCapabilities,
-                    producerId:newProducer.producerId
-                    //camIds:[],
-                  }).then(async (res5)=>{
-                    if (vc._closed) {
-                      return;
+                  const reply=await api.webRtc({
+                    type:'consumeNew',
+                    rtpCapabilities:vc.state.device.recvRtpCapabilities,
+                    producerId
+                  });
+                  if (reply?.type==='consumerNewCreated') {
+                    await addRemoteTrack(vc,user,reply.consumerRes);
+                    if (!vc._closed) {
+                      await reCreateStream(user);
                     }
-                    if (res5?.type === 'consumerNewCreated') {                                        
-                      // Создаем Consumer на клиенте
-                      const consumer = await vc.state.recvTransport.consume({
-                        id: res5.consumerRes.id,
-                        producerId: res5.consumerRes.producerId,
-                        kind: res5.consumerRes.kind,
-                        rtpParameters: res5.consumerRes.rtpParameters,
-                        type: res5.consumerRes.type,
-                      });
-                      consumer.on('producerclose',async () => {
-                        consumer.close();
-                        delete vc.state.consumers[newProducer.user.id][res5.consumerRes.kind];
-                        if (res5.consumerRes.kind==='audio') {
-                          setRemoteMuted(vc,newProducer.user.id);
-                        }
-                        if (Object.keys(vc.state.consumers[newProducer.user.id]).length>0) {
-                          await reCreateStream(newProducer.user);
-                        }
-                        else {
-                          // Удаляем поток из отображения                  
-                          vc.setState((prevState)=>{
-                            const newRemoteStreams={...prevState.remoteStreams};
-                            delete newRemoteStreams[newProducer.user.id];
-                            return {remoteStreams:newRemoteStreams}
-                          });
-                        }
-                      });
-                      console.log('consumer',consumer);
-                      if (!vc.state.consumers.hasOwnProperty(newProducer.user.id)) {
-                        vc.state.consumers[newProducer.user.id]={};
-                      }
-                      vc.state.consumers[newProducer.user.id][newProducer.kind]=consumer;
-                      if (newProducer.kind==='audio') {
-                        //микрофон участника мог быть выключен сразу (например, при смене микрофона в выключенном состоянии)
-                        setRemoteMuted(vc,newProducer.user.id,res5.consumerRes.producerPaused===true,newProducer.producerId);
-                      }
-                      await reCreateStream(newProducer.user);
-                    } else {
-                      console.error('Ошибка при создании Consumer:', res5);
-                    }
-                  }).catch((error)=>{
-                    console.error('Ошибка при потреблении медиа:', error);
-                  });                            
+                  }
                 } catch (error) {
-                  console.error('Ошибка при потреблении медиа:', error);
-                }  
+                  console.error('Ошибка при потреблении медиа:',error);
+                }
               }
             }
             else if (methodName==='webRtcVideoCodec') {
-              //в комнату вошёл участник без VP9 - вся комната переходит на запасной VP8
+              //Сервер подобрал новый общий кодек для комнаты.
               const vc=vcThis;
               if ((typeof vc==='object') && (vc!==null) && (vc.className==='VideoChat') && (!vc._closed)) {
                 setRoomVideoCodec(vc,params.mimeType);
@@ -1971,7 +1866,6 @@ const init=(login,pwd,extra)=> {
               wsSend(`methodFrontRes,${id},${JSON.stringify(res)}`)
             }
           }          
-        }
       } catch (err) {
         console.log('try wsServer err msg: ', err);
       }
@@ -2059,7 +1953,7 @@ export {
   api,
   apiStr,
   setCam,
-  delCam,
+  isRtcH264Off,
   setComponentThis,
   clearComponentThis,
   isActiveChatTable,

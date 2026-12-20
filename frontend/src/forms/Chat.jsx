@@ -39,7 +39,7 @@ import imgPhoto from '../img/camera.webp';
 
 import {getAuth,secondstotime} from '../system.js';
 import {getContactBlock,getGroupBlock,getTableContactsRef,blockPhotoUser,ContactsView} from '../Aside'
-import {api,setComponentThis,clearComponentThis,isActiveChatTable,mergeChatRows,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
+import {api,isRtcH264Off,setComponentThis,clearComponentThis,isActiveChatTable,mergeChatRows,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
 
 import useStoreChat from '../store/chat';
 import useStoreVideoCall from '../store/videoCall';
@@ -191,6 +191,40 @@ const mediaRecorderDefState={
   time:undefined,
   chunk:[]
 };
+//Видеосообщения записываются локально, вне WebRTC. Для видео всегда задаём кодек явно:
+//при пустом mimeType браузер мог выбрать H.264 даже с RTC_H264_OFF=1.
+const startMessageRecorder=(stream,video)=>{
+  const types=(video)?[
+    ...((isRtcH264Off())?[]:[
+      'video/mp4;codecs=avc1.42E01F,mp4a.40.2',
+      'video/mp4;codecs=avc1.42E01F,opus'
+    ]),
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus'
+  ]:['audio/webm;codecs=opus',''];
+  if (typeof MediaRecorder==='undefined') {
+    return null;
+  }
+  for (const mimeType of types) {
+    if ((mimeType) && (!MediaRecorder.isTypeSupported(mimeType))) {
+      continue;
+    }
+    try {
+      const options={mimeType,audioBitsPerSecond:32000};
+      if (video) {
+        options.videoBitsPerSecond=700000;
+      }
+      const recorder=new MediaRecorder(stream,options);
+      recorder.start(1000);
+      return recorder;
+    } catch (err) {
+      //Поддержку формата браузер мог объявить, но не суметь запустить кодер для этого потока.
+      console.warn('Не удалось начать запись',mimeType,err);
+    }
+  }
+  return null;
+}
+
 const mediaTypeMap={
   t:1,
   v:2,
@@ -2583,10 +2617,11 @@ function Chat(props) {
     const stopType=typeof mediaRecorder.current['stop'];
     try {
       if ((mediaRecorder.current.chunk.length>0) && (stopType==='undefined')) {
-        const blob = new Blob(mediaRecorder.current.chunk, { type: (typeIn==='v')?'video/webm':'audio/webm' });
-        //mediaRecorder.current.chunk = [];
-        const formData = new FormData();
-        formData.append('file', blob, 'f.webm');
+        const {chunk,mimeType}=mediaRecorder.current,
+              type=(chunk[0].type || mimeType).split(';')[0].trim().toLowerCase(),
+              ext=({'video/mp4':'mp4','audio/mp4':'m4a','audio/ogg':'ogg'})[type] || 'webm',
+              formData=new FormData();
+        formData.append('file',new Blob(chunk,{type}),'f.'+ext);
         const token=localStorage.getItem('keyAuth');
         if (!token) {
           throw new Error('Нет сессии');
@@ -2697,38 +2732,23 @@ function Chat(props) {
         rbVideo.style.display='block';
         rbVideo.srcObject = stream;
       }
-      let options;
-      const audioBitsPerSecond= 32000; // 32 кбит/с для аудио
-      if (typeIn==='a') {
-        options = { 
-          mimeType: 'audio/webm; codecs=opus',
-          audioBitsPerSecond           
-        };
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-          console.warn(`${options.mimeType} не поддерживается, используем default`);
-          options.mimeType = '';
+      const recorder=startMessageRecorder(stream,typeIn==='v');
+      if (!recorder) {
+        resetRecord();
+        refAlertPlus.current.handleShow(tx((typeIn==='v')?'chat.noVideoRecorder':'chat.mediaSaveFailed'));
+        return;
+      }
+      mediaRecorder.current.val=recorder;
+      mediaRecorder.current.mimeType=recorder.mimeType;
+      recorder.onerror=()=>{
+        //После ошибки браузер ещё может прислать dataavailable и stop с неполной записью.
+        recorder.ondataavailable=null;
+        recorder.onstop=null;
+        resetRecord();
+        if (refMounted.current) {
+          refAlertPlus.current.handleShow(tx('chat.mediaSaveFailed'));
         }
-      }  
-      else if (typeIn==='v') {
-        options = {
-          mimeType: 'video/webm; codecs=vp9,opus',
-          audioBitsPerSecond,
-          videoBitsPerSecond: 700000, // 700 Кбит/с для видео
-        };
-        // Проверяем, поддерживается ли указанный MIME-тип
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-          console.warn(`${options.mimeType} не поддерживается, пытаемся использовать альтернативный кодек.`);
-          options.mimeType = 'video/webm; codecs=vp8,opus';  
-          if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-            console.warn(`${options.mimeType} также не поддерживается, используем тип по умолчанию.`);
-            options.mimeType = '';
-          }
-        }
-      }        
-      const recorder = new MediaRecorder(
-        stream,
-        options
-      );        
+      };
       recorder.ondataavailable = event => {
         if ((!refMounted.current) || (!refRecBlock.current)) {
           //чат закрыт - запись отменена при размонтировании
@@ -2778,8 +2798,6 @@ function Chat(props) {
         }
         mediaRecorder.current={...mediaRecorderDefState};
       };        
-      recorder.start(1000);//каждую секунду добавляям фрагмент, а не все сразу
-      mediaRecorder.current.val=recorder;
     } catch (error) {
       console.error('Ошибка доступа к медиапотоку:', error);
       resetRecord();

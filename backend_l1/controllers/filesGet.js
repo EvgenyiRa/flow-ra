@@ -69,28 +69,47 @@ module.exports.get=async (req,res)=>{
             }
             if (isOk) {
               const groupIdBlock=String(msgInfo.chat_groups_id).substring(0,2);
-              const targetUrl=`${configs.filesServer}/files/getlong`;
-              const reqFS = http.request(targetUrl, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  //'Path':`${groupIdBlock}/${msgInfo.chat_groups_id}/${typeAccess[msgInfo.type]}/${msgInfo.txt}`
-                },
+              const targetUrl=`${configs.filesServer}/files/getlong`,
+                    headers={'Content-Type':'application/json'},
+                    video=(msgInfo.type===2);
+              if ((video) && (/^bytes=\d*-\d*$/.test(req.headers.range))) {
+                headers.Range=req.headers.range;
+              }
+              const reqFS=http.request(targetUrl,{
+                method:'POST',
+                headers
               }, (resFS) => {
-                //файла нет (удалён по сроку хранения - files/services/cleanupUserFiles.js) - 404, а не пустой файл
-                if (resFS.statusCode!==200) {
+                //Только для видеосообщений с распознанным контейнером. У остальных
+                //вложений сохраняем принудительное скачивание без определения типа браузером.
+                const mime=resFS.headers['content-type'],
+                      playable=(video && ((mime==='video/mp4') || (mime==='video/webm'))),
+                      status=resFS.statusCode;
+                if ((video) && (status===416)) {
+                  resFS.resume();
+                  const range=resFS.headers['content-range'];
+                  res.writeHead(416,(range)?{'Content-Range':range}:{}).end();
+                  return;
+                }
+                if ((status!==200) && ((!playable) || (status!==206))) {
                   resFS.resume();
                   if (!res.headersSent) {
                     res.writeHead(404).end();
                   }
                   return;
                 }
-                res.writeHead(200, {
-                  'Content-Type': 'application/octet-stream',
-                  "Content-disposition": 'attachment;',
-                  //загруженный пользователем файл (svg/html под видом картинки) браузер не должен исполнять
-                  'X-Content-Type-Options': 'nosniff'
-                });
+                const responseHeaders={
+                  'Content-Type':(playable)?mime:'application/octet-stream',
+                  'Content-Disposition':(playable)?'inline':'attachment;',
+                  'X-Content-Type-Options':'nosniff'
+                };
+                if (playable) {
+                  for (const name of ['content-length','content-range','accept-ranges']) {
+                    if (resFS.headers[name]!==undefined) {
+                      responseHeaders[name]=resFS.headers[name];
+                    }
+                  }
+                }
+                res.writeHead(status,responseHeaders);
                 pipeline(
                   resFS,
                   res,

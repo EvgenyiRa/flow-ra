@@ -36,7 +36,9 @@ const configs={
     port:(process.env.RTC_PORT!==undefined)?+process.env.RTC_PORT:44444,
     //количество воркеров mediasoup (процессы mediasoup-worker, каждый загружает одно ядро процессора);
     //комната целиком обслуживается одним воркером, новая комната - на наименее загруженном
-    workers:Math.max(1,parseInt(process.env.RTC_WORKERS,10) || 2)
+    workers:Math.max(1,parseInt(process.env.RTC_WORKERS,10) || 2),
+    //RTC_H264_OFF=1 - только VP9/VP8 в звонках и при записи видеосообщений
+    h264Off:(String(process.env.RTC_H264_OFF || '').trim()==='1')
   },
   //REGISTRATION_OFF=1 - самостоятельная регистрация на странице входа выключена (/auth/gen setUser отклоняется,
   //ссылка скрыта по /auth/getconfig); пользователей добавляет администратор (forms.admin.users.setUser по вебсокету)

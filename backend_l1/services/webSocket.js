@@ -29,26 +29,21 @@ const api={},
       moduleByApiname={};
 let prLoadApi=false;
 
-//медиа (mediasoup: транспорты, продюсеры, консумеры, камеры ESP32) - в отдельном процессе media (services/media.js);
+//медиа (mediasoup: транспорты, продюсеры, консумеры) - в отдельном процессе media (services/media.js);
 //здесь - вебсокеты и логика звонков, медиазапросы браузеров передаются в media по apiRelay,
 //а media шлёт уведомления браузерам через relayApi (ниже) по номеру сокета wsf.sid
 const mediaPeer=relay.connect('media'),
       media=mediaPeer.api;
 
-//медиакомнаты видеочата и ip-камер (постоянные) - их ключи в media; комнаты звонков - rooms[callId].mediaKey
+//медиакомната общего видеочата (постоянная) - её ключ в media; комнаты звонков - rooms[callId].mediaKey
 const lengthKeyForRoom=16,
-      idForCamsRoom=performance.now()+randomBytes(lengthKeyForRoom).toString('hex'),
       idForVCRoomTest=performance.now()+randomBytes(lengthKeyForRoom).toString('hex'),
       rooms={};//только звонки: callId -> комната (newCallRoom)
 let mediaRoomSeq=0;
 
-//все сокеты браузеров и ESP32 по номеру (адрес уведомлений от media)
+//все сокеты браузеров по номеру (адрес уведомлений от media)
 const socketsBySid=new Map();
 let socketSeq=0;
-
-//камеры ESP32, подключённые к этому процессу: camId -> запуск камеры в media (повтор после перезапуска media)
-const camStarters=new Map(),
-      camStartRetry=5000;//повтор запуска камеры, если media недоступен, мс
 
 // У нескольких узлов одного модуля выбираем соединение с наименьшей очередью.
 const getConBalance=async (moduleName,id,waitForConnection)=>{
@@ -437,17 +432,11 @@ const relayApi={
   }
 };
 
-//процесс media перезапущен (упал): медиа всех звонков потеряно - звонки завершаются,
-//камеры ESP32 запускаются в новом media заново
+//процесс media перезапущен (упал): медиа всех звонков потеряно - звонки завершаются
 mediaPeer.onClose(()=>{
   for (const callId in rooms) {
     endCall(callId,'mediaError');
   }
-  setTimeout(()=>{
-    for (const start of camStarters.values()) {
-      start();
-    }
-  },1000);
 });
 
 //новая комната звонка; initiator - создатель {id,fio}: он же владелец ключа комнаты и организатор
@@ -897,11 +886,9 @@ const onWsConnection=async (wsf, request, socket)=> {
       wsfModuleName,
       keyFowGW,
       prNewModule,
-      isCam=false,
-      roomId,//комната сокета: callId звонка, idForVCRoomTest или idForCamsRoom
+      roomId,//комната сокета: callId звонка или idForVCRoomTest
       mediaRid,//её ключ в процессе media (у звонка - rooms[callId].mediaKey)
-      mediaSocketClosed=false,//media уже знает о закрытии сокета
-      camStartFn=null;//камера ESP32 этого сокета: запуск её потока в media (см. camStarters)
+      mediaSocketClosed=false;//media уже знает о закрытии сокета
   //вход завершён успешно (во время проверки пароля/кода auth - ответ l2 с res=false, у шлюза - true)
   const isAuthed=()=>((typeof auth==='object') && (auth!==null) && (!!auth.res));
   const loadApi=(wsf,methods)=>{
@@ -1023,14 +1010,6 @@ const onWsConnection=async (wsf, request, socket)=> {
         socCleaned=true;
         if (wsf.hasOwnProperty('typeWs')) {
           if (wsf.typeWs==='esp32') {
-            if ((isCam) && (isAuthed())) {
-              //камера отключилась: ffmpeg и её поток в media останавливаются (если камера не переподключилась новым сокетом)
-              if (camStarters.get(auth.id)===camStartFn) {
-                camStarters.delete(auth.id);
-              }
-              camStartFn=null;
-              mediaPeer.notify('camStop',[auth.id,wsf.sid]);
-            }
             if ((isAuthed()) && (api.hasOwnProperty('esp32')) && (api.esp32.hasOwnProperty('sensorsValues')) && (api.esp32.sensorsValues.hasOwnProperty('sendEmailEsp32State'))) {        
               //ищем данные о есп32
               for (const key in esp32Obj) {
@@ -1208,11 +1187,7 @@ const onWsConnection=async (wsf, request, socket)=> {
     return true;
   }
 
-  const camMethods={    
-    /*delCamClient:(argsIn)=>{
-      delete camClient[argsIn[0]][auth.id];
-      return 1;
-    },*/
+  const camMethods={
     webRtc:async (argsIn)=>{
       try {
         const data=argsIn[0];
@@ -1288,7 +1263,7 @@ const onWsConnection=async (wsf, request, socket)=> {
         switch (data.type) {
           //---------- медиа: выполняется процессом media (services/media.js) ----------
           case 'getRouterRtpCapabilities': {
-            //вход в медиакомнату: звонок - только для принявшего его участника, иначе видеочат или ip-камеры
+            //вход в медиакомнату: звонок - только для принявшего его участника, иначе общий видеочат
             let kind,
                 user;
             if (data.callId) {
@@ -1302,23 +1277,21 @@ const onWsConnection=async (wsf, request, socket)=> {
               user={id:auth.id,fio:auth.user.fio};
             }
             else {
-              if (data.isVC) {
-                //общий видеочат - запреты аудио/видео чата (у всех или у пользователя)
-                const uidVC=auth.id,
-                      banText=callBanReason(await getCallBans([uidVC],null),uidVC,0);
-                if (banText) {
-                  return { type: 'error', data: banText };
-                }
-                if (auth===false) {
-                  return { type: 'error', data: 'srv.connClosed' };
-                }
+              //общий видеочат - запреты аудио/видео чата (у всех или у пользователя)
+              const uidVC=auth.id,
+                    banText=callBanReason(await getCallBans([uidVC],null),uidVC,0);
+              if (banText) {
+                return { type: 'error', data: banText };
               }
-              roomId=(data.isVC)?idForVCRoomTest:idForCamsRoom;
+              if (auth===false) {
+                return { type: 'error', data: 'srv.connClosed' };
+              }
+              roomId=idForVCRoomTest;
               mediaRid=roomId;
-              kind=(data.isVC)?'vc':'cams';
+              kind='vc';
               //user рассылается другим участникам комнаты (webRtcNewProduce, consume) - только id и имя:
               //в auth.user есть ключ сессии (keyu), хэш пользователя, IP, email и телефон
-              user=(data.isVC)?{id:auth.id,fio:auth.user?.fio}:{id:auth.id,name:auth.name};
+              user={id:auth.id,fio:auth.user?.fio};
             }
             //media при необходимости ждёт очистки прежнего соединения пользователя в этой комнате (переподключение)
             const res=await media.join({rid:mediaRid,kind,roomId,uid:auth.id,sid:wsf.sid,user});
@@ -3202,34 +3175,20 @@ const onWsConnection=async (wsf, request, socket)=> {
       } catch (err) {
         console.log(err);        
       }  
-    },
-    getCamOut:async ()=>{
-      //подключённые камеры ESP32 (их потоки - в процессе media)
-      const res=await media.camList(idForCamsRoom);
-      return (Array.isArray(res?.res))?res:{res:[]};
-    },
-    getIdForCamsRoom:async ()=>{
-      //проверить наличие прав
-      return {idForCamsRoom};
-    } 
+    }
   }  
 
   wsf.on('message', async (data,isBinary)=> {
     //console.log(`Received message ${data} from user ${client}`);    
     try {      
-      if ((isCam) && (isBinary) && (typeof auth==='object')) {
-        //кадр MJPEG камеры ESP32 - в её ffmpeg в процессе media (без ответа)
-        mediaPeer.notify('camFrame',[auth.id,wsf.sid,data]);
+      var eventData,resDecodeMP;
+      if (isBinary) {
+        resDecodeMP=unpackMessageMP(data);
+        eventData=resDecodeMP.header;
       }
-      else {  
-        var eventData,resDecodeMP;
-        if (isBinary) {
-          resDecodeMP=unpackMessageMP(data);
-          eventData=resDecodeMP.header;  
-        }
-        else {
-          eventData=String(data);
-        }
+      else {
+        eventData=String(data);
+      }
         var tekIndexZ=eventData.indexOf(',');
         const type=eventData.substring(0,tekIndexZ);
         eventData=eventData.substring(tekIndexZ+1);
@@ -3461,37 +3420,11 @@ const onWsConnection=async (wsf, request, socket)=> {
                       }
                     }
                     result.user=auth.user;
+                    result.rtcH264Off=(configs.rtc?.h264Off===true);
                   }
                   else {
                     result.id=auth.id;
-                    result.timestamp=auth.timestamp;                  
-                    if (dataP.hasOwnProperty('isCam')) {
-                      auth.name=dataP.place;
-                      isCam=true;
-                      //поток камеры (PlainTransport + ffmpeg) - в процессе media, кадры уходят туда же (camFrame).
-                      //media недоступен (перезапускается) - повтор, пока камера подключена этим сокетом
-                      const camId=auth.id,
-                            place=dataP.place;
-                      let camStartBusy=false;
-                      const start=async ()=>{
-                        if ((camStartBusy) || (camStartFn!==start) || (wsf.readyState!==WebSocket.OPEN)) {
-                          return;
-                        }
-                        camStartBusy=true;
-                        const ok=await media.camStart(idForCamsRoom,camId,wsf.sid,place);
-                        camStartBusy=false;
-                        if ((ok!==true) && (camStartFn===start) && (wsf.readyState===WebSocket.OPEN)) {
-                          camStartBusy=true;
-                          setTimeout(()=>{
-                            camStartBusy=false;
-                            start();
-                          },camStartRetry);
-                        }
-                      }
-                      camStartFn=start;
-                      camStarters.set(camId,start);
-                      await start();
-                    }
+                    result.timestamp=auth.timestamp;
                   }               
                   result.key=request.keySocket;
                   if ((!!ipInfo) && (!isRestore)) {
@@ -3564,8 +3497,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     place:dataP.place,
                     addr:dataP.addr,
                     ip,
-                    keySocket:request.keySocket,
-                    isCam
+                    keySocket:request.keySocket
                   }  
                 }
               }
@@ -3858,7 +3790,6 @@ const onWsConnection=async (wsf, request, socket)=> {
             //clearRoomMember(true);
           }
         }
-      }
     } catch (err) {
       if (!!wsfModuleName) {
         console.log('Error for microserver'+(!!wsfModuleName)?wsfModuleName:data,err);
@@ -3939,19 +3870,17 @@ const intervalEsp32 = setInterval(function ping() {
   if ((api.hasOwnProperty('esp32')) && (api.esp32.hasOwnProperty('sensorsValues')) && (api.esp32.sensorsValues.hasOwnProperty('sendEmailEsp32State'))) {    
     const tekTime=performance.now();
     for (const key in esp32Obj) {
-      if (!esp32Obj[key].isCam) {
-        const delta=(tekTime-esp32Obj[key].lastSensorsValuesAdd)/1000;
-        if (delta>timeWarningEsp32) {
-          api.esp32.sensorsValues.sendEmailEsp32State(
-            {
-              subject:'отсутствие переданных показаний',
-              place:esp32Obj[key].place,
-              addr:esp32Obj[key].addr,
-              msg:`Переданные показания отсутствуют более ${delta} секунд`
-            },
-            esp32Obj[key].keyAuth
-          )
-        }
+      const delta=(tekTime-esp32Obj[key].lastSensorsValuesAdd)/1000;
+      if (delta>timeWarningEsp32) {
+        api.esp32.sensorsValues.sendEmailEsp32State(
+          {
+            subject:'отсутствие переданных показаний',
+            place:esp32Obj[key].place,
+            addr:esp32Obj[key].addr,
+            msg:`Переданные показания отсутствуют более ${delta} секунд`
+          },
+          esp32Obj[key].keyAuth
+        )
       }
     }
   }

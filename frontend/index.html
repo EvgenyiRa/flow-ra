@@ -568,7 +568,7 @@
           <ul>
             <li><strong>Чаты:</strong> личные переписки, группы и каналы, ответы, пересылка, реакции, редактирование и удаление, выбор нескольких сообщений, поиск по сообщениям.</li>
             <li><strong>Медиа:</strong> файлы, фото, голосовые и видеосообщения.</li>
-            <li><strong>Звонки:</strong> аудио и видео один на один и в группах, демонстрация экрана, чат внутри звонка.</li>
+            <li><strong>Звонки</strong> один на один и в группах поддерживают аудио, видео, демонстрацию экрана и чат. Для видео по умолчанию используется H.264 с резервом VP9 и VP8.</li>
             <li><strong>Личная комната</strong> с постоянной ссылкой и QR-кодом: зал ожидания, организатор может выключить микрофон или камеру участника, удалить его из звонка или заблокировать.</li>
             <li><strong>Контакты</strong> со статусом «в сети», настройки приватности, блокировка пользователей.</li>
             <li><strong>PWA:</strong> установка на телефон и компьютер, push-уведомления (с отключением для отдельных чатов).</li>
@@ -782,6 +782,12 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>Для другого числа воркеров используйте диапазон от <code>RTC_PORT</code> до <code>RTC_PORT + RTC_WORKERS - 1</code> включительно. Например, при <code>RTC_WORKERS=4</code> это <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> публикует фактический диапазон контейнера по обоим протоколам и печатает его в строке <code>WebRTC:</code>.</p>
           <p>Если у хостера есть внешний файрвол, разрешите тот же диапазон и в нём. Если сервер за NAT, пробросьте эти порты по UDP и TCP на сервер. Правила панели применяются к цепочке <code>INPUT</code>, а опубликованные порты Docker используют переадресацию через <code>FORWARD</code>. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Фильтрация трафика Docker</a></p>
 
+          <h3 id="docs-video-codecs">Видеокодеки звонков и сообщений</h3>
+          <p>Для камеры и демонстрации экрана сервер выбирает общий видеокодек с учётом возможностей браузеров на отправку и приём. Приоритет — <strong>H.264</strong> (Constrained Baseline <code>42e01f</code>), затем <strong>VP9</strong> и <strong>VP8</strong>. Аппаратное ускорение зависит от устройства и браузера. Звук в звонках передаётся через Opus.</p>
+          <p>Если новый участник не поддерживает текущий кодек, комната по возможности переходит на общий формат. Во время переключения видео может ненадолго прерваться. Если общего кодека нет, остальные сохраняют текущий формат, а новый участник может продолжить разговор без передачи видео. Сервер <code>mediasoup</code> пересылает потоки без перекодирования.</p>
+          <p>При записи видеосообщений браузер сначала пробует H.264 в MP4, затем VP9 и VP8 в WebM. Если ни один разрешённый формат недоступен, приложение сообщает об этом и не начинает запись.</p>
+          <p>Чтобы использовать только VP9 и VP8 для звонков и новых видеосообщений, задайте <code>"RTC_H264_OFF": 1</code> в <code>env</code> сервиса <code>backend_l1</code> в <code>configs.json</code> и пересоздайте контейнер <code>backend_l1</code>. Браузер получает настройку при подключении. По умолчанию (<code>0</code> или переменная отсутствует) H.264 разрешён. Настройка не фильтрует вложения и не ограничивает воспроизведение ранее записанных видео.</p>
+
           <h3>Обновление и администрирование</h3>
           <p>При переходе со старой установки перенесите действующие значения <code>POSTGRES_PASSWORD</code>, <code>PG_USER</code>, <code>PG_PWD</code> и <code>PG_DB</code> из локального <code>env.list</code> в поля <code>adminPassword</code>, <code>appUser</code>, <code>appPassword</code> и <code>database</code> блока <code>postgres</code>. Перенесите <code>REDIS_PASSWORD</code> в <code>redis.password</code>. Пока соответствующий блок отсутствует, скрипты поддерживают прежнюю настройку. Пустое поле в новом блоке требует заполнения.</p>
           <p>При повторном запуске production-контейнеры пересоздаются с сохранением томов. Новый пароль Redis применяется при запуске. Для существующей базы смена паролей PostgreSQL выполняется отдельно в SQL. Миграции к существующей базе сценарий тоже не применяет. Имена production-контейнеров начинаются с <code>flow-ra_prod-</code>. При обновлении скрипт заменяет прежние контейнеры <code>flow-ra-prod-*</code> с меткой <code>flow-ra.environment=production</code>.</p>
@@ -789,6 +795,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <ul>
             <li><strong>Администратор:</strong> сразу задайте <code>admin</code> свой email и смените пароль (см. выше; в production имя контейнера PostgreSQL — <code>flow-ra_prod-pg</code>).</li>
             <li><strong>Регистрация:</strong> <code>REGISTRATION_OFF: 1</code> в <code>env</code> <code>backend_l1</code> выключает самостоятельную регистрацию на странице входа (ссылка скрыта, запрос отклоняется сервером). Администратор по-прежнему добавляет пользователей в разделе администрирования, «Забыли пароль?» работает. После изменения пересоздайте контейнер <code>backend_l1</code> повторным запуском production-сценария.</li>
+            <li><code>RTC_H264_OFF</code> управляет использованием H.264 в звонках и при записи видеосообщений. См. раздел <a href="#docs-video-codecs">Видеокодеки звонков и сообщений</a>.</li>
           </ul>
           <p>При отключённой самостоятельной регистрации страница входа может показывать пояснение о личном использовании со ссылками на российское законодательство. В <code>configs.json</code> за это отвечает <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> показывает пояснение (по умолчанию), <code>0</code> скрывает. Настройка применяется при сборке фронтенда, а в режиме разработки — при перезапуске фронтенда с новым окружением. Доступность регистрации определяет <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
           <p>Контакты под формой входа задаются первыми тремя полями в корне <code>configs.json</code>. Для <code>contactTelegram</code> укажите полную ссылку, например <code>https://t.me/flowra_support</code>, для <code>contactVk</code> — <code>https://vk.com/flowra_chat</code>, для <code>contactEmail</code> — адрес вида <code>support@example.org</code>. Пустая строка скрывает соответствующую ссылку. Если пусты все три поля, строка контактов скрыта целиком. Значения применяются при следующей сборке фронтенда или пересоздании dev-контейнера фронтенда.</p>
@@ -957,7 +964,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <ul>
             <li><strong>Chats:</strong> private conversations, groups and channels, replies, forwarding, reactions, editing and deletion, multi-message selection, and message search.</li>
             <li><strong>Media:</strong> files, photos, voice messages, and video messages.</li>
-            <li><strong>Calls:</strong> one-to-one and group audio and video calls, screen sharing, and an in-call chat.</li>
+            <li><strong>One-to-one and group calls</strong> support audio, video, screen sharing, and in-call chat. Video defaults to H.264 with VP9 and VP8 as fallbacks.</li>
             <li><strong>Personal room</strong> with a permanent link and QR code: a waiting room, and an organizer who can mute a participant's microphone or camera, remove the participant from a call, or ban them.</li>
             <li><strong>Contacts</strong> with online status, privacy settings, and user blocking.</li>
             <li><strong>PWA:</strong> installation on phones and computers, with push notifications that can be disabled for individual chats.</li>
@@ -1171,6 +1178,12 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>For a different worker count, use the inclusive range from <code>RTC_PORT</code> through <code>RTC_PORT + RTC_WORKERS - 1</code>. For example, with <code>RTC_WORKERS=4</code>, this is <strong>44444–44447</strong>. <code>run_docker_prod.sh</code> publishes the container’s actual range for both protocols and prints it on its <code>WebRTC:</code> line.</p>
           <p>If your hosting provider has an external firewall, allow the same range there as well. If the server is behind NAT, forward these UDP and TCP ports to the server. Panel rules apply to the <code>INPUT</code> chain, while published Docker ports are forwarded through <code>FORWARD</code>. <a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker packet filtering</a></p>
 
+          <h3 id="en-docs-video-codecs">Video codecs for calls and messages</h3>
+          <p>For camera video and screen sharing, the server selects a codec that participants’ browsers can both send and receive. It prefers <strong>H.264</strong> (Constrained Baseline <code>42e01f</code>), followed by <strong>VP9</strong> and <strong>VP8</strong>. Hardware acceleration depends on the device and browser. Calls use Opus for audio.</p>
+          <p>If a new participant cannot use the current codec, the room switches to a shared codec when possible. Video may pause briefly during the switch. If there is no common codec, the other participants keep their current format and the newcomer can join without sending video. The <code>mediasoup</code> server forwards streams without transcoding.</p>
+          <p>For video messages, the browser first tries H.264 in MP4, then VP9 and VP8 in WebM. If no allowed format is available, the app displays a message and does not start recording.</p>
+          <p>To use only VP9 and VP8 for calls and new video messages, set <code>"RTC_H264_OFF": 1</code> in the <code>env</code> section of <code>backend_l1</code> in <code>configs.json</code> and recreate the <code>backend_l1</code> container. The browser receives the setting when it connects. H.264 is enabled by default (<code>0</code> or unset). This setting does not filter attachments or restrict playback of existing videos.</p>
+
           <h3>Updates and administration</h3>
           <p>When migrating from an older setup, move your current <code>POSTGRES_PASSWORD</code>, <code>PG_USER</code>, <code>PG_PWD</code>, and <code>PG_DB</code> values from the local <code>env.list</code> into <code>adminPassword</code>, <code>appUser</code>, <code>appPassword</code>, and <code>database</code> in the <code>postgres</code> block. Move <code>REDIS_PASSWORD</code> into <code>redis.password</code>. As long as the corresponding block is absent, the scripts keep supporting the legacy configuration. Any empty field in the new block must be filled in.</p>
           <p>Re-running the script recreates the production containers while keeping their volumes. A new Redis password takes effect on startup. For an existing database, PostgreSQL password rotation is performed separately in SQL. The script does not apply migrations to an existing database either. Production container names start with <code>flow-ra_prod-</code>. When updating, the script replaces legacy <code>flow-ra-prod-*</code> containers labeled <code>flow-ra.environment=production</code>.</p>
@@ -1178,6 +1191,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <ul>
             <li><strong>Administrator:</strong> immediately set your own email address for <code>admin</code> and change the password (see above; in production, the PostgreSQL container is named <code>flow-ra_prod-pg</code>).</li>
             <li><strong>Registration:</strong> <code>REGISTRATION_OFF: 1</code> in <code>backend_l1</code>’s <code>env</code> disables self-registration on the sign-in page (the link is hidden and the server rejects the request). An administrator can still add users in the administration section, and “Forgot password?” continues to work. After changing this setting, recreate the <code>backend_l1</code> container by re-running the production script.</li>
+            <li><code>RTC_H264_OFF</code> controls H.264 use in calls and video message recording. See <a href="#en-docs-video-codecs">Video codecs for calls and messages</a>.</li>
           </ul>
           <p>When self-registration is disabled, the sign-in page can display a personal-use notice with references to Russian legislation. In <code>configs.json</code>, this is controlled by <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> shows the notice (default) and <code>0</code> hides it. The setting takes effect when the frontend is built, or in development mode when the frontend restarts with the new environment. Registration availability itself is controlled by <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
           <p>Contact links below the sign-in form are configured by the first three fields at the root of <code>configs.json</code>. Set <code>contactTelegram</code> to a full URL such as <code>https://t.me/flowra_support</code>, <code>contactVk</code> to <code>https://vk.com/flowra_chat</code>, and <code>contactEmail</code> to an email address such as <code>support@example.org</code>. An empty string hides the corresponding link. If all three fields are empty, the entire contacts row is hidden. Changes apply on the next frontend build or when the development frontend container is recreated.</p>
@@ -1344,7 +1358,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
           <ul>
             <li><strong>聊天：</strong>私聊、群组和频道、回复、转发、表情回应、编辑和删除、多选消息以及消息搜索。</li>
             <li><strong>媒体：</strong>文件、照片、语音消息和视频消息。</li>
-            <li><strong>通话：</strong>一对一和群组语音、视频通话、屏幕共享以及通话内聊天。</li>
+            <li><strong>一对一和群组通话</strong>支持语音、视频、屏幕共享和通话内聊天。视频默认使用 H.264，备用编解码器为 VP9 和 VP8。</li>
             <li><strong>个人房间：</strong>固定链接和二维码、等候室；组织者可以关闭参与者的麦克风或摄像头、将其移出通话或将其屏蔽。</li>
             <li><strong>联系人：</strong>在线状态、隐私设置和用户屏蔽。</li>
             <li><strong>PWA：</strong>可安装到手机和电脑，支持推送通知，并可针对单个聊天关闭通知。</li>
@@ -1558,6 +1572,12 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <p>如果工作进程数不同，请使用从 <code>RTC_PORT</code> 到 <code>RTC_PORT + RTC_WORKERS - 1</code>（含两端）的端口范围。例如，当 <code>RTC_WORKERS=4</code> 时为 <strong>44444–44447</strong>。<code>run_docker_prod.sh</code> 会按两种协议发布容器的实际端口范围，并在 <code>WebRTC:</code> 一行中打印出来。</p>
           <p>如果主机服务商提供外部防火墙，请也在其中放行相同的端口范围。如果服务器位于 NAT 后，请将这些 UDP 和 TCP 端口转发到服务器。面板规则作用于 <code>INPUT</code> 链，而 Docker 发布的端口通过 <code>FORWARD</code> 链转发。<a href="https://docs.docker.com/engine/network/firewall-iptables/">Docker 数据包过滤</a></p>
 
+          <h3 id="zh-docs-video-codecs">通话和视频消息的编解码器</h3>
+          <p>摄像头视频和屏幕共享使用所有参与者的浏览器都能发送和接收的编解码器。服务器优先选择 <strong>H.264</strong>（受限基线档次 <code>42e01f</code>），其次是 <strong>VP9</strong> 和 <strong>VP8</strong>。硬件加速取决于设备和浏览器。通话音频使用 Opus。</p>
+          <p>如果新加入的参与者不支持当前编解码器，房间会尽可能切换到所有参与者都支持的格式。切换时视频可能会短暂停顿。如果没有共同支持的编解码器，其他参与者会继续使用当前格式，新参与者可以在不发送视频的情况下加入通话。<code>mediasoup</code> 服务器只转发媒体流，不进行转码。</p>
+          <p>录制视频消息时，浏览器依次尝试使用 MP4 中的 H.264、WebM 中的 VP9 和 VP8。如果所有允许的格式均不可用，应用会显示提示并取消录制。</p>
+          <p>如需在通话和新录制的视频消息中仅使用 VP9 和 VP8，请在 <code>configs.json</code> 的 <code>backend_l1</code> 服务的 <code>env</code> 中设置 <code>"RTC_H264_OFF": 1</code>，然后重新创建 <code>backend_l1</code> 容器。浏览器会在连接时获取此设置。默认允许使用 H.264（设为 <code>0</code> 或未设置）。此设置不会过滤附件，也不会限制播放已录制的视频。</p>
+
           <h3>更新与管理</h3>
           <p>从旧版部署迁移时，请将本地 <code>env.list</code> 中现有的 <code>POSTGRES_PASSWORD</code>、<code>PG_USER</code>、<code>PG_PWD</code> 和 <code>PG_DB</code> 迁移到 <code>postgres</code> 块的 <code>adminPassword</code>、<code>appUser</code>、<code>appPassword</code> 和 <code>database</code> 字段，并将 <code>REDIS_PASSWORD</code> 迁移到 <code>redis.password</code>。在对应块尚未配置时，脚本仍兼容旧版配置；新块中的空字段必须填写。</p>
           <p>重新运行脚本会重建生产容器并保留数据卷。新的 Redis 密码会在启动时生效。对于已有数据库，PostgreSQL 密码轮换需单独通过 SQL 执行；脚本也不会对已有数据库自动应用迁移。生产容器名称以 <code>flow-ra_prod-</code> 开头。更新时，脚本会替换带有标签 <code>flow-ra.environment=production</code> 的旧版 <code>flow-ra-prod-*</code> 容器。</p>
@@ -1565,6 +1585,7 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           <ul>
             <li><strong>管理员：</strong>请立即为 <code>admin</code> 设置您的邮箱地址并修改密码（见上文；生产环境中 PostgreSQL 容器名为 <code>flow-ra_prod-pg</code>）。</li>
             <li><strong>注册：</strong>在 <code>backend_l1</code> 的 <code>env</code> 中设置 <code>REGISTRATION_OFF: 1</code> 可禁用登录页面的自助注册（链接会隐藏，服务器也会拒绝请求）。管理员仍可在管理区添加用户，“忘记密码？”依然可用。修改后请重新运行生产脚本以重建 <code>backend_l1</code> 容器。</li>
+            <li><code>RTC_H264_OFF</code> 控制通话和视频消息录制是否使用 H.264。详见<a href="#zh-docs-video-codecs">通话和视频消息的编解码器</a>。</li>
           </ul>
           <p>当自助注册被禁用时，登录页面可以显示附带俄罗斯联邦法律链接的个人使用说明。在 <code>configs.json</code> 中，这由 <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code> 控制：<code>1</code> 显示说明（默认），<code>0</code> 隐藏。该设置在构建前端时生效，在开发模式下则在以新环境变量重启前端时生效。是否允许注册由 <code>backend_l1.env.REGISTRATION_OFF</code> 决定。</p>
           <p>登录表单下方的联系链接由 <code>configs.json</code> 根目录的前三个字段配置：<code>contactTelegram</code> 填写完整链接（例如 <code>https://t.me/flowra_support</code>），<code>contactVk</code> 填写 <code>https://vk.com/flowra_chat</code>，<code>contactEmail</code> 填写邮箱地址（例如 <code>support@example.org</code>）。空字符串会隐藏对应链接；如果三个字段均为空，则整行联系方式都会隐藏。修改会在下次构建前端或重建开发前端容器时生效。</p>

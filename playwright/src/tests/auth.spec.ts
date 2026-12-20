@@ -124,6 +124,7 @@ import {
 } from './utils/contacts';
 import {
   installCallNoticeRecorder,
+  isRtcH264Off,
   expectCallNotice,
   clearCallNotices,
   openRoomLink,
@@ -813,6 +814,27 @@ test.describe.serial('Сценарии взаимодействия пользо
       await test.step('User1 записывает и отправляет видеосообщение', async () => {
         await sendMediaRecordMessage(page1, 'video');
         await expectVideoMessage(page1);
+      });
+
+      await test.step('Видеосообщение доступно по частям и воспроизводится в разрешённом формате', async () => {
+        const h264Off = await isRtcH264Off(page1);
+        const video = page1.locator('.chat-message video').last();
+        const header = await video.evaluate(async (el: HTMLVideoElement) => {
+          const r = await fetch(el.src, { headers: { Range: 'bytes=0-31' } });
+          const bytes = new Uint8Array(await r.arrayBuffer());
+          el.preload = 'auto';
+          el.load();
+          return {
+            status: r.status, type: r.headers.get('content-type'), range: r.headers.get('content-range'),
+            size: bytes.length, mp4: new TextDecoder().decode(bytes.subarray(4, 8)) === 'ftyp'
+          };
+        });
+        expect(header.status).toBe(206);
+        expect(header.size).toBe(32);
+        expect(header.range).toMatch(/^bytes 0-31\/\d+$/);
+        expect(header.type).toBe(header.mp4 ? 'video/mp4' : 'video/webm');
+        if (h264Off) expect(header.mp4).toBe(false);
+        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth), { timeout: 15_000 }).toBeGreaterThan(0);
       });
 
       await test.step('Проверка pwaMsg: ветка type===2', async () => {

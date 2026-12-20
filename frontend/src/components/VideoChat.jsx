@@ -1,5 +1,4 @@
 import React from 'react';
-import MultiselectAPI from './MultiselectAPI';
 import MediaSettings from './MediaSettings';
 import Dropdown from 'react-bootstrap/Dropdown';
 import { FaMicrophone, FaMicrophoneSlash, FaVideo, FaVideoSlash, FaPhoneSlash, FaUsers, FaCrown, FaEllipsisV, FaTimes, FaLink,
@@ -29,7 +28,6 @@ class VideoChat extends React.Component {
     super(props);
     const obj=this.props.obj || {};
     this.state = {
-      camId:-888,
       remoteStreams:{},
       consumers:{},
       mediaReady:false,
@@ -68,16 +66,6 @@ class VideoChat extends React.Component {
         micStream:obj.micStream || null
       };
     }
-    this.multiselectCams={
-      stateLoadObj:obj.stateLoadObj,
-      label:tx('vcc.camera'),
-      apiMethod:'getCamOut',
-      id:"selectCam",
-      multiple:false,
-      handleChange:async (option, checked, thisV)=>{
-        this.state.camId=thisV.state.checkedOptions;
-      }
-    };
     this.refLocalVС = React.createRef();
     //текстовый чат: список сообщений (прокрутка) и поле ввода
     this.refChatList=React.createRef();
@@ -889,12 +877,6 @@ class VideoChat extends React.Component {
             .rootVC-call .vc-tile-local { width: 34%; bottom: 80px; right: 8px; }
           }
         `}</style>
-        {(!isCall)?
-          <MultiselectAPI
-            obj={this.multiselectCams}
-          />
-          :null
-        }
         {(Object.values(this.state.netState || {}).some(s=>(s==='failed') || (s==='disconnected')))?
           <div className='vc-net-warn'>
             {tx('vcc.noMedia',{state:Object.entries(this.state.netState).map(([k,v])=>`${(k==='recv')?tx('vcc.recv'):tx('vcc.send2')}: ${v}`).join(', ')})}
