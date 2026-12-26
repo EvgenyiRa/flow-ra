@@ -22,20 +22,30 @@ CONFIG_FILE=$(realpath -m -- "${CONFIG_FILE:-$PROJECT_ROOT/configs.json}")
 PG_ENV_SOURCE=$(realpath -m -- "${PG_ENV_SOURCE:-$PROJECT_ROOT/env.list}")
 RUNTIME_DIR=$(mktemp -d /tmp/flow-ra-prod.XXXXXX)
 FRONTEND_CID=''
-FRONTEND_STAGE=''
+FRONTEND_WORK=''
 FRONTEND_BACKUP=''
 DOCROOT=''
+
+sync_frontend() {
+  # Сначала передаём новые файлы, затем заменяем старые и удаляем устаревшие.
+  rsync -rltpc --delay-updates --delete-delay --exclude='/.well-known' -- "$1/" "$2/"
+}
 
 cleanup() {
   local rc=$?
   if [[ -n "$FRONTEND_CID" ]] && command -v docker >/dev/null 2>&1; then
     docker rm -f "$FRONTEND_CID" >/dev/null 2>&1 || true
   fi
-  if [[ -n "$FRONTEND_BACKUP" ]] && [[ ! -e "$DOCROOT" ]] && [[ -d "$FRONTEND_BACKUP" ]]; then
-    mv -- "$FRONTEND_BACKUP" "$DOCROOT" 2>/dev/null || true
+  if [[ -n "$FRONTEND_BACKUP" ]]; then
+    if sync_frontend "$FRONTEND_BACKUP" "$DOCROOT"; then
+      printf 'Прежняя версия frontend восстановлена.\n' >&2
+    else
+      printf 'Не удалось восстановить frontend. Резервная копия сохранена в %s\n' "$FRONTEND_BACKUP" >&2
+      FRONTEND_WORK=''
+    fi
   fi
-  if [[ -n "$FRONTEND_STAGE" ]] && [[ -d "$FRONTEND_STAGE" ]]; then
-    rm -rf -- "$FRONTEND_STAGE"
+  if [[ -n "$FRONTEND_WORK" ]]; then
+    rm -rf -- "$FRONTEND_WORK"
   fi
   rm -rf -- "$RUNTIME_DIR"
   if ((rc!=0)); then
@@ -44,7 +54,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for cmd in jq docker git realpath stat find; do
+for cmd in jq docker git realpath stat find rsync; do
   command -v "$cmd" >/dev/null 2>&1 || die "Не найдена команда: $cmd"
 done
 docker info >/dev/null 2>&1 || die 'Docker недоступен для текущего пользователя'
@@ -142,7 +152,7 @@ DOCROOT_DOMAIN=${DOCROOT_DOMAIN%'/public_html'}
 [[ -n "$DOCROOT_DOMAIN" && "$DOCROOT_DOMAIN" != */* ]] || die 'Некорректный frontend.docroot'
 [[ -d "$DOCROOT" ]] || die "frontend.docroot не является директорией: $DOCROOT"
 [[ "$(stat -c %u "$DOCROOT")" == "$CURRENT_UID" ]] || die "frontend.docroot должен принадлежать $CURRENT_USER"
-[[ -w "$(dirname "$DOCROOT")" ]] || die "Нет записи в родительскую директорию $DOCROOT"
+[[ -r "$DOCROOT" && -w "$DOCROOT" && -x "$DOCROOT" ]] || die "Нет доступа для чтения и записи в $DOCROOT"
 
 FILES_PATH=$(realpath -m -- "$(jq -r '.pathFilesMount // empty' <<< "$FILES_CONFIG")")
 case "$FILES_PATH" in
@@ -459,8 +469,9 @@ replace_app backend_l2 flow-ra_prod-backend-l2 flow-ra-prod-backend-l2:latest "$
 
 log 'Публикация production-сборки frontend'
 FRONTEND_CID=$(docker create --name "flow-ra_prod-frontend-export-$$" flow-ra-prod-frontend:latest)
-DOCROOT_PARENT=$(dirname "$DOCROOT")
-FRONTEND_STAGE=$(mktemp -d "$DOCROOT_PARENT/.flow-ra-new.XXXXXX")
+FRONTEND_WORK=$(mktemp -d /tmp/flow-ra-frontend.XXXXXX)
+FRONTEND_STAGE="$FRONTEND_WORK/new"
+mkdir -- "$FRONTEND_STAGE"
 docker cp "$FRONTEND_CID:/dist/." "$FRONTEND_STAGE/"
 docker rm "$FRONTEND_CID" >/dev/null
 FRONTEND_CID=''
@@ -487,18 +498,13 @@ fi
   } > book-sitemap.xml
   printf '\r\nSitemap: %s/book-sitemap.xml\r\n' "$origin" >> robots.txt
 )
-find "$FRONTEND_STAGE" -type d -exec chmod 755 {} +
+# HestiaCP по умолчанию запрещает запись в каталог домена. Сохраняем сам public_html и его права.
+chmod --reference="$DOCROOT" "$FRONTEND_STAGE"
+find "$FRONTEND_STAGE" -mindepth 1 -type d -exec chmod 755 {} +
 find "$FRONTEND_STAGE" -type f -exec chmod 644 {} +
-FRONTEND_BACKUP="$DOCROOT_PARENT/.flow-ra-previous.$$"
-[[ ! -e "$FRONTEND_BACKUP" ]] || die "Уже существует $FRONTEND_BACKUP"
-mv -- "$DOCROOT" "$FRONTEND_BACKUP"
-if ! mv -- "$FRONTEND_STAGE" "$DOCROOT"; then
-  mv -- "$FRONTEND_BACKUP" "$DOCROOT"
-  FRONTEND_BACKUP=''
-  die 'Не удалось опубликовать frontend; прежняя версия восстановлена'
-fi
-FRONTEND_STAGE=''
-rm -rf -- "$FRONTEND_BACKUP"
+sync_frontend "$DOCROOT" "$FRONTEND_WORK/previous"
+FRONTEND_BACKUP="$FRONTEND_WORK/previous"
+sync_frontend "$FRONTEND_STAGE" "$DOCROOT"
 FRONTEND_BACKUP=''
 
 log 'Production-развёртывание завершено'

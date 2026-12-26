@@ -96,7 +96,7 @@
                 "env":{
                     "VITE_PERSONAL_USE_NOTICE":1
                 },
-                "docroot":"/home/user/web/example.com/public_html"
+                "docroot":"/home/dockerapps/web/example.com/public_html"
             }
         },                        
         {

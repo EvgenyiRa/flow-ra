@@ -174,7 +174,7 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
    sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc 2>/dev/null | cut -f1)
    ```
 
-2. Добавьте GPG-ключ и официальный репозиторий Docker, затем установите Docker Engine и утилиты, нужные скриптам Flow-ra (`git`, `jq`, `openssl`).
+2. Добавьте GPG-ключ и официальный репозиторий Docker, затем установите Docker Engine и утилиты, нужные скриптам Flow-ra (`git`, `jq`, `openssl`, `rsync`).
 
    ```bash
    sudo apt update
@@ -194,7 +194,7 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 
    sudo apt update
    sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-   sudo apt install -y git jq openssl
+   sudo apt install -y git jq openssl rsync
    ```
 
 3. Настройте ротацию логов контейнеров в `/etc/docker/daemon.json` и перезапустите Docker. По умолчанию драйвер `json-file` пишет логи без ограничения размера, из-за чего активно пишущие контейнеры со временем могут забить диск. При `max-size: "10m"` и `max-file: "3"` каждый контейнер хранит не более трёх файлов по 10 МБ (до 30 МБ). [Драйвер логов json-file](https://docs.docker.com/engine/logging/drivers/json-file/)
@@ -305,7 +305,7 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
    ./run_docker_prod.sh
    ```
 
-   Скрипт соберёт и запустит контейнеры, а статические файлы фронтенда опубликует в `/home/dockerapps/web/example.com/public_html`.
+   Скрипт соберёт и запустит контейнеры, затем с помощью `rsync` опубликует содержимое сборки прямо в `/home/dockerapps/web/example.com/public_html`. Сам каталог, его права и `.well-known` сохраняются. Все остальные файлы в `public_html`, которых нет в сборке, удаляются. Права родительского каталога домена менять не нужно.
 
 5. **Настройте Nginx в HestiaCP и проверьте проксирование** (после запуска контейнеров, когда шаблоны уже скачаны в `private/nginx/`, а backend слушает локальные порты):
    1. От пользователя с `sudo` скопируйте шаблоны из скачанного проекта в каталог Nginx Proxy в HestiaCP:
