@@ -804,11 +804,36 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="docs-mail">Настройка почтового сервера в HestiaCP</h3>
-          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к <a href="#docs-smtp">шагу 4</a>. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.</p>
+          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к <a href="#docs-smtp">шагу 5</a>. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.</p>
           <p>Запись <code>A</code> домена <code>example.com</code> ведёт на сайт, а запись <code>MX</code> того же домена направляет почту на <code>mail.example.com</code>. Адрес ящика — <code>noreply@example.com</code>. Его можно использовать и при размещении сайта на <code>chat.example.com</code>.</p>
           <ol>
-            <li>В разделе <strong>Mail → Add Mail Domain</strong> добавьте почтовый домен <code>example.com</code>. Включите <strong>DKIM</strong>, SSL и <strong>Use Let's Encrypt</strong> для почтового домена. Откройте домен в разделе <strong>Mail</strong>, нажмите <strong>Add Mail Account</strong> и создайте ящик <code>noreply@example.com</code> с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Настройка почты в HestiaCP</a></li>
-            <li>Добавьте у DNS-провайдера <code>MX</code> для <code>example.com</code> с приоритетом <code>10</code> и целью <code>mail.example.com</code>. По значку <strong>DNS</strong> рядом с почтовым доменом возьмите записи SPF и DKIM. Для начальной проверки DMARC можно опубликовать TXT-запись <code>v=DMARC1; p=none</code> для <code>_dmarc.example.com</code>. У провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
+            <li>В разделе <strong>Mail → Add Mail Domain</strong> добавьте почтовый домен <code>example.com</code> и включите <strong>DKIM</strong> (SSL и Let’s Encrypt включим на шаге 3, после обновления DNS). Откройте домен в разделе <strong>Mail</strong>, нажмите <strong>Add Mail Account</strong> и создайте ящик <code>noreply@example.com</code> с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Настройка почты в HestiaCP</a></li>
+            <li>
+              <p>Настройте почтовые записи у DNS-провайдера (в HestiaCP значения SPF и DKIM можно взять по значку <strong>DNS</strong> рядом с почтовым доменом; ниже приведён пример для панели DNS Beget — у других провайдеров поля аналогичны; замените <code>&lt;IP-адрес-сервера&gt;</code> на статический публичный IP сервера):</p>
+              <ul>
+                <li>
+                  <p><strong>Отредактируйте корневую зону домена (<code>@</code>, в Beget — подзона <code>@.example.com</code>):</strong></p>
+                  <ul>
+                    <li>укажите в <code>A</code>-записи <code>&lt;IP-адрес-сервера&gt;</code>;</li>
+                    <li>удалите лишние <code>MX</code>-записи хостера (например, <code>mx2.beget.com</code> по иконке корзины), а в оставшейся <code>MX</code>-записи с приоритетом <code>10</code> впишите <code>mail.example.com</code> (в Beget — без завершающей точки);</li>
+                    <li>в поле <code>TXT</code> (в Beget — <strong>TXT → Data</strong>) добавьте SPF-запись <code>v=spf1 a mx ip4:&lt;IP-адрес-сервера&gt; -all</code> и нажмите <strong>Сохранить</strong>.</li>
+                  </ul>
+                  <p><em>Проверка:</em> для корневой зоны <code>@.example.com</code> остались только <code>A</code> на <code>&lt;IP-адрес-сервера&gt;</code>, одна <code>MX</code> на <code>mail.example.com</code> (приоритет <code>10</code>) и новая <code>TXT</code>-запись SPF.</p>
+                </li>
+                <li>
+                  <p><strong>Добавьте четыре подзоны</strong> (в Beget — кнопка <strong>+</strong> в списке записей для <code>example.com</code>):</p>
+                  <ul>
+                    <li><code>mail</code> — тип <code>A</code>, значение <code>&lt;IP-адрес-сервера&gt;</code>;</li>
+                    <li><code>webmail</code> — тип <code>A</code>, значение <code>&lt;IP-адрес-сервера&gt;</code>;</li>
+                    <li><code>_dmarc</code> — тип <code>TXT</code>, значение <code>v=DMARC1; p=quarantine; pct=100</code> (для начальной мягкой проверки можно временно указать <code>v=DMARC1; p=none</code>);</li>
+                    <li><code>mail._domainkey</code> — тип <code>TXT</code>, целиком скопированная из HestiaCP строка <code>v=DKIM1; k=rsa; p=...</code> без лишних пробелов и переносов строк.</li>
+                  </ul>
+                  <p><em>Проверка:</em> все четыре подзоны отображаются в общей таблице DNS без предупреждений об ошибках формата.</p>
+                </li>
+                <li><strong>Обратная запись <code>PTR</code>:</strong> у провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
+              </ul>
+            </li>
+            <li><strong>Включите SSL для почты в HestiaCP (через 10–30 минут):</strong> дождитесь обновления DNS, затем в HestiaCP перейдите в <strong>Mail</strong> («Почта»), нажмите редактирование (<strong>Edit</strong>) напротив <code>example.com</code>, включите <strong>Enable SSL for this domain</strong> («Поддержка SSL») и <strong>Use Let's Encrypt to obtain SSL certificate</strong> («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите <strong>Save</strong> («Сохранить»). <em>Проверка:</em> панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.</li>
             <li>Для прямого обмена почтой с другими серверами нужен TCP-порт <code>25</code> на вход и выход. Проверьте, что провайдер VPS разрешает его. TCP-порт <code>587</code> нужен для SMTP с авторизацией из контейнера <code>backend_l2</code>. Если читаете почту через IMAP-клиент, откройте ему TCP-порт <code>993</code>. При блокировке исходящего <code>25</code> можно настроить внешний <strong>SMTP Relay</strong> в параметрах почтового домена. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Порты и SMTP Relay в HestiaCP</a></li>
             <li id="docs-smtp">
               <p>В <code>configs.json</code> добавьте следующие поля в уже существующий <code>env</code> сервиса <code>backend_l2</code>. Подставьте данные своего ящика или SMTP-сервиса хостера. Используйте имя SMTP-сервера из сертификата. В примере указан порт <code>587</code> с STARTTLS. <a href="https://nodemailer.com/smtp">SMTP и STARTTLS в Nodemailer</a></p>
@@ -1327,11 +1352,36 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="en-docs-mail">Set up the mail server in HestiaCP</h3>
-          <p>Your hosting provider may preconfigure a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider and go to <a href="#en-docs-smtp">step 4</a>. For a separate mail service, use the DNS records from your provider’s instructions.</p>
+          <p>Your hosting provider may preconfigure a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider and go to <a href="#en-docs-smtp">step 5</a>. For a separate mail service, use the DNS records from your provider’s instructions.</p>
           <p>The <code>A</code> record for <code>example.com</code> points to the website, and the <code>MX</code> record for the same domain directs mail to <code>mail.example.com</code>. The mailbox address is <code>noreply@example.com</code>. You can also use it when hosting the site at <code>chat.example.com</code>.</p>
           <ol>
-            <li>Under <strong>Mail → Add Mail Domain</strong>, add the mail domain <code>example.com</code>. Enable <strong>DKIM</strong>, SSL, and <strong>Use Let's Encrypt</strong> for the mail domain. Open the domain under <strong>Mail</strong>, select <strong>Add Mail Account</strong>, and create the <code>noreply@example.com</code> mailbox with a separate password. The full mailbox address serves as both the SMTP username and the sender address for sign-in codes. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Mail setup in HestiaCP</a></li>
-            <li>At your DNS provider, add an <code>MX</code> record for <code>example.com</code> with priority <code>10</code> pointing to <code>mail.example.com</code>. Use the <strong>DNS</strong> icon next to the mail domain to get the SPF and DKIM records. For initial DMARC checks, you can publish a TXT record <code>v=DMARC1; p=none</code> for <code>_dmarc.example.com</code>. Ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
+            <li>Under <strong>Mail → Add Mail Domain</strong>, add the mail domain <code>example.com</code> and enable <strong>DKIM</strong> (you will enable SSL and Let’s Encrypt in step 3 after DNS updates). Open the domain under <strong>Mail</strong>, select <strong>Add Mail Account</strong>, and create the <code>noreply@example.com</code> mailbox with a separate password. The full mailbox address serves as both the SMTP username and the sender address for sign-in codes. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Mail setup in HestiaCP</a></li>
+            <li>
+              <p>Configure the mail DNS records at your DNS provider (in HestiaCP, click the <strong>DNS</strong> icon next to the mail domain to view the SPF and DKIM values; the example below uses the Beget DNS panel—other registrars use equivalent fields; replace <code>&lt;server-ip&gt;</code> with the server’s static public IP):</p>
+              <ul>
+                <li>
+                  <p><strong>Edit the root zone (<code>@</code>, shown as <code>@.example.com</code> in Beget):</strong></p>
+                  <ul>
+                    <li>set the <code>A</code> record to <code>&lt;server-ip&gt;</code>;</li>
+                    <li>remove extra hosting <code>MX</code> records (for example, <code>mx2.beget.com</code> via the trash icon), and set the remaining <code>MX</code> record with priority <code>10</code> to <code>mail.example.com</code> (without a trailing dot in Beget);</li>
+                    <li>add the SPF <code>TXT</code> record (<strong>TXT → Data</strong> in Beget) with value <code>v=spf1 a mx ip4:&lt;server-ip&gt; -all</code> and click <strong>Save</strong>.</li>
+                  </ul>
+                  <p><em>Check:</em> only the <code>A</code> record pointing to <code>&lt;server-ip&gt;</code>, a single <code>MX</code> record pointing to <code>mail.example.com</code> (priority <code>10</code>), and the new SPF <code>TXT</code> record remain for <code>@.example.com</code>.</p>
+                </li>
+                <li>
+                  <p><strong>Add four subzones</strong> (click <strong>+</strong> in the DNS record list for <code>example.com</code> in Beget):</p>
+                  <ul>
+                    <li><code>mail</code> — type <code>A</code>, value <code>&lt;server-ip&gt;</code>;</li>
+                    <li><code>webmail</code> — type <code>A</code>, value <code>&lt;server-ip&gt;</code>;</li>
+                    <li><code>_dmarc</code> — type <code>TXT</code>, value <code>v=DMARC1; p=quarantine; pct=100</code> (for initial monitoring, you can temporarily start with <code>v=DMARC1; p=none</code>);</li>
+                    <li><code>mail._domainkey</code> — type <code>TXT</code>, the full <code>v=DKIM1; k=rsa; p=...</code> string copied from HestiaCP without extra spaces or line breaks.</li>
+                  </ul>
+                  <p><em>Check:</em> all four subzones appear in the DNS table with no format warnings.</p>
+                </li>
+                <li><strong>Reverse <code>PTR</code> record:</strong> ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
+              </ul>
+            </li>
+            <li><strong>Enable SSL for mail in HestiaCP (after 10–30 minutes):</strong> wait for DNS to propagate, then open <strong>Mail</strong> in HestiaCP, click <strong>Edit</strong> next to <code>example.com</code>, check <strong>Enable SSL for this domain</strong> and <strong>Use Let's Encrypt to obtain SSL certificate</strong>, and click <strong>Save</strong>. <em>Check:</em> the panel saves the settings without errors and displays the issued Let’s Encrypt certificate.</li>
             <li>Direct mail exchange with other servers requires inbound and outbound TCP port <code>25</code>. Verify that your VPS provider allows it. TCP port <code>587</code> is required for authenticated SMTP from the <code>backend_l2</code> container. If you read mail with an IMAP client, open TCP port <code>993</code> for it. If outbound port <code>25</code> is blocked, you can configure an external <strong>SMTP Relay</strong> in the mail domain settings. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Ports and SMTP Relay in HestiaCP</a></li>
             <li id="en-docs-smtp">
               <p>In <code>configs.json</code>, add the following fields to the existing <code>env</code> for the <code>backend_l2</code> service. Substitute the credentials for your mailbox or your hosting provider’s SMTP service. Use the SMTP hostname from its TLS certificate. The example uses port <code>587</code> with STARTTLS. <a href="https://nodemailer.com/smtp">SMTP and STARTTLS in Nodemailer</a></p>
@@ -1848,11 +1898,36 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="zh-docs-mail">在 HestiaCP 中配置邮件服务器</h3>
-          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码，然后直接转到<a href="#zh-docs-smtp">第 4 步</a>。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。</p>
+          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码，然后直接转到<a href="#zh-docs-smtp">第 5 步</a>。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。</p>
           <p><code>example.com</code> 的 <code>A</code> 记录指向网站，同一域名的 <code>MX</code> 记录将邮件投递到 <code>mail.example.com</code>。邮箱地址为 <code>noreply@example.com</code>。即使网站部署在 <code>chat.example.com</code>，也可以使用这个邮箱。</p>
           <ol>
-            <li>在 <strong>Mail → Add Mail Domain</strong> 中添加邮件域 <code>example.com</code>。为邮件域启用 <strong>DKIM</strong>、SSL 和 <strong>Use Let's Encrypt</strong>。在 <strong>Mail</strong> 中打开该域名，点击 <strong>Add Mail Account</strong>，创建带独立密码的邮箱 <code>noreply@example.com</code>。完整的邮箱地址同时作为 SMTP 登录名和登录验证码的发件人地址。<a href="https://hestiacp.com/docs/user-guide/mail-domains">在 HestiaCP 中配置邮件</a></li>
-            <li>在 DNS 服务商处为 <code>example.com</code> 添加 <code>MX</code> 记录，优先级为 <code>10</code>，目标为 <code>mail.example.com</code>。点击邮件域旁的 <strong>DNS</strong> 图标获取 SPF 和 DKIM 记录。进行初始 DMARC 验证时，可为 <code>_dmarc.example.com</code> 发布 TXT 记录 <code>v=DMARC1; p=none</code>。请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
+            <li>在 <strong>Mail → Add Mail Domain</strong> 中添加邮件域 <code>example.com</code> 并启用 <strong>DKIM</strong>（SSL 和 Let’s Encrypt 将在第 3 步 DNS 生效后开启）。在 <strong>Mail</strong> 中打开该域名，点击 <strong>Add Mail Account</strong>，创建带独立密码的邮箱 <code>noreply@example.com</code>。完整的邮箱地址同时作为 SMTP 登录名和登录验证码的发件人地址。<a href="https://hestiacp.com/docs/user-guide/mail-domains">在 HestiaCP 中配置邮件</a></li>
+            <li>
+              <p>在 DNS 服务商处配置邮件相关记录（在 HestiaCP 中点击邮件域旁的 <strong>DNS</strong> 图标即可查看 SPF 和 DKIM 值；以下以 Beget 的 DNS 面板为例，其他 DNS 服务商的字段类似；请将 <code>&lt;服务器IP&gt;</code> 替换为服务器的静态公网 IP）：</p>
+              <ul>
+                <li>
+                  <p><strong>编辑根域名记录（<code>@</code>，在 Beget 中为子区域 <code>@.example.com</code>）：</strong></p>
+                  <ul>
+                    <li>将 <code>A</code> 记录修改为 <code>&lt;服务器IP&gt;</code>；</li>
+                    <li>删除主机商默认的额外 <code>MX</code> 记录（例如点击垃圾桶图标删除 <code>mx2.beget.com</code>），在保留的优先级为 <code>10</code> 的 <code>MX</code> 记录中填入 <code>mail.example.com</code>（在 Beget 中不要加末尾的点）；</li>
+                    <li>在 <code>TXT</code> 字段（Beget 中的 <strong>TXT → Data</strong>）填入 SPF 记录 <code>v=spf1 a mx ip4:&lt;服务器IP&gt; -all</code> 并保存。</li>
+                  </ul>
+                  <p><em>检查：</em><code>@.example.com</code> 的记录列表中仅保留指向 <code>&lt;服务器IP&gt;</code> 的 <code>A</code> 记录、一条指向 <code>mail.example.com</code>（优先级 <code>10</code>）的 <code>MX</code> 记录和新的 SPF <code>TXT</code> 记录。</p>
+                </li>
+                <li>
+                  <p><strong>添加四个新子区域</strong>（在 Beget 中点击 <code>example.com</code> DNS 记录列表里的 <strong>+</strong> 按钮）：</p>
+                  <ul>
+                    <li><code>mail</code> —— 类型 <code>A</code>，值 <code>&lt;服务器IP&gt;</code>；</li>
+                    <li><code>webmail</code> —— 类型 <code>A</code>，值 <code>&lt;服务器IP&gt;</code>；</li>
+                    <li><code>_dmarc</code> —— 类型 <code>TXT</code>，值 <code>v=DMARC1; p=quarantine; pct=100</code>（初期测试时可先设为 <code>v=DMARC1; p=none</code>）；</li>
+                    <li><code>mail._domainkey</code> —— 类型 <code>TXT</code>，从 HestiaCP 完整复制的 <code>v=DKIM1; k=rsa; p=...</code> 字符串（不要包含多余空格或换行符）。</li>
+                  </ul>
+                  <p><em>检查：</em>四个子区域均显示在 DNS 总表中，且没有格式错误提示。</p>
+                </li>
+                <li><strong>反向记录 <code>PTR</code>：</strong>请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
+              </ul>
+            </li>
+            <li><strong>在 HestiaCP 中为邮件启用 SSL（10–30 分钟后）：</strong>等待 DNS 生效，然后在 HestiaCP 中打开 <strong>Mail</strong>，点击 <code>example.com</code> 旁的编辑按钮（<strong>Edit</strong>），勾选 <strong>Enable SSL for this domain</strong> 和 <strong>Use Let's Encrypt to obtain SSL certificate</strong>，点击 <strong>Save</strong>。<em>检查：</em>面板无报错保存配置，并显示已签发的 Let’s Encrypt 证书。</li>
             <li>与其他邮件服务器直接交换邮件需要入站和出站 TCP <code>25</code> 端口，请确认 VPS 服务商未封锁该端口。<code>backend_l2</code> 容器进行带身份验证的 SMTP 连接需要 TCP <code>587</code> 端口。如果使用 IMAP 客户端收信，请为其放行 TCP <code>993</code> 端口。如果出站 <code>25</code> 端口被封锁，可在邮件域设置中配置外部 <strong>SMTP Relay</strong>。<a href="https://hestiacp.com/docs/user-guide/mail-domains">HestiaCP 端口与 SMTP Relay</a></li>
             <li id="zh-docs-smtp">
               <p>将下列字段添加到 <code>configs.json</code> 中 <code>backend_l2</code> 服务现有的 <code>env</code> 对象中。请填写您自己的邮箱或主机服务商 SMTP 服务的参数，并使用证书中的 SMTP 服务器主机名。示例使用带 STARTTLS 的 <code>587</code> 端口。<a href="https://nodemailer.com/smtp">Nodemailer 中的 SMTP 与 STARTTLS</a></p>
