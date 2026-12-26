@@ -162,7 +162,11 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 3. Следуйте подсказкам установщика. Обеспечьте доступ к TCP-порту `8083` с компьютера администратора. Для публичного сайта откройте TCP-порты `80` и `443`, а при работе через SSH — порт SSH.
    - **Вход по IP.** Откройте `https://<IP-адрес-сервера>:8083`. В локальной сети подставьте локальный IP сервера. Отдельная DNS-запись для входа в панель по IP не нужна.
    - **Вход по имени.** Если хотите открывать панель по адресу `https://panel.example.com:8083` и получить сертификат Let’s Encrypt для этого имени, направьте запись `A` имени панели на статический публичный IP сервера. Когда запись заработает, выполните `sudo /usr/local/hestia/bin/v-add-letsencrypt-host`. [Сертификаты HestiaCP](https://hestiacp.com/docs/server-administration/ssl-certificates)
-4. После установки панели перейдите к [установке Docker Engine](#установка-docker-engine-на-ubuntu-2604-lts) и созданию отдельного пользователя HestiaCP `dockerapps` для Flow-ra и других Docker-сайтов. [Пользователи HestiaCP](https://hestiacp.com/docs/user-guide/users)
+4. **Рекомендуется сразу включить двухфакторную аутентификацию (2FA)** для учётной записи администратора панели HestiaCP (а позже — и для других пользователей с доступом в веб-панель):
+   1. Войдите в веб-панель HestiaCP и нажмите на кнопку профиля пользователя в правом верхнем углу.
+   2. Отметьте **Enable two-factor authentication** и нажмите **Save**.
+   3. Отсканируйте появившийся QR-код в приложении-аутентификаторе (например, Aegis, Bitwarden или Google Authenticator) и надёжно сохраните код восстановления (**Account Recovery Code**). Если потеряете доступ к приложению и коду, отключить 2FA можно по SSH командой `sudo /usr/local/hestia/bin/v-delete-user-2fa <user>`. [Настройка учётной записи HestiaCP](https://hestiacp.com/docs/user-guide/account)
+5. После установки панели перейдите к [установке Docker Engine](#установка-docker-engine-на-ubuntu-2604-lts) и созданию отдельного пользователя HestiaCP `dockerapps` для Flow-ra и других Docker-сайтов. [Пользователи HestiaCP](https://hestiacp.com/docs/user-guide/users)
 
 ### Установка Docker Engine на Ubuntu 26.04 LTS
 
