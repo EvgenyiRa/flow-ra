@@ -714,7 +714,7 @@ install -m 600 configs_example.json configs.json
           </p>
 
           <h3 id="docs-hestia">Установка HestiaCP на Ubuntu 26.04 LTS</h3>
-          <p>Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и доступ пользователя к Docker, затем настройте домен Flow-ra.</p>
+          <p>Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и <a href="#docs-docker">установите Docker Engine</a> с выделенным пользователем <code>dockerapps</code>, затем настройте домен Flow-ra.</p>
           <ol>
             <li>Подготовьте VDS или собственный сервер с чистой Ubuntu Server 26.04 LTS и <strong>статическим публичным IP</strong> (для домашнего сервера заранее уточните его наличие или подключение у своего интернет-провайдера). Выполняйте команды через SSH или в консоли сервера. Flow-ra можно разместить на основном домене <code>example.com</code> или на поддомене <code>chat.example.com</code>. В этой инструкции сайт открывается по <code>https://example.com</code>. У DNS-провайдера направьте запись <code>A</code> выбранного имени на статический публичный IP сервера. В редакторе DNS основной домен часто обозначается как <code>@</code>. Если размещаете SMTP на этом сервере, добавьте запись для <code>mail.example.com</code>, а для веб-почты — ещё и <code>webmail.example.com</code>. <a href="https://hestiacp.com/docs/introduction/getting-started">Требования HestiaCP</a></li>
             <li>
@@ -733,7 +733,66 @@ sudo bash hst-install.sh \
                 <li><strong>Вход по имени.</strong> Если хотите открывать панель по адресу <code>https://panel.example.com:8083</code> и получить сертификат Let’s Encrypt для этого имени, направьте запись <code>A</code> имени панели на статический публичный IP сервера. Когда запись заработает, выполните <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">Сертификаты HestiaCP</a></li>
               </ul>
             </li>
-            <li>Создайте в HestiaCP пользователя для домена Flow-ra, например <code>flowra</code>, с доступом к оболочке Bash в <strong>Advanced Options → SSH Access</strong>. После установки панели установите Docker Engine и выполните <code>sudo apt install -y git jq openssl</code> на сервере. Дайте доверенному пользователю право запускать Docker командой <code>sudo usermod -aG docker flowra</code>. Откройте новый сеанс под этим пользователем и проверьте <code>docker info</code>. Группа <code>docker</code> даёт полномочия уровня root. <a href="https://hestiacp.com/docs/user-guide/users">Пользователи HestiaCP</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Установка Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Доступ к Docker без sudo</a></li>
+            <li>После установки панели перейдите к <a href="#docs-docker">установке Docker Engine</a> и созданию отдельного пользователя HestiaCP <code>dockerapps</code> для Flow-ra и других Docker-сайтов. <a href="https://hestiacp.com/docs/user-guide/users">Пользователи HestiaCP</a></li>
+          </ol>
+
+          <h3 id="docs-docker">Установка Docker Engine на Ubuntu 26.04 LTS</h3>
+          <p>Устанавливайте официальный <strong>Docker Engine</strong> из репозитория Docker после установки HestiaCP. Не используйте пакет <code>docker.io</code> из репозитория Ubuntu и Snap-пакет <code>docker</code> (у Snap-версии есть ограничения на монтирование каталогов, включая <code>frontend.docroot</code>). <a href="https://docs.docker.com/engine/install/ubuntu/">Установка Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Доступ к Docker без sudo</a></p>
+          <ol>
+            <li>
+              <p>Удалите возможные конфликтующие пакеты из репозитория Ubuntu (если они не установлены, <code>apt</code> просто пропустит шаг). Если ранее был установлен Snap-пакет Docker, удалите его командой <code>sudo snap remove --purge docker</code>.</p>
+              <pre><code>sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc 2&gt;/dev/null | cut -f1)</code></pre>
+            </li>
+            <li>
+              <p>Добавьте GPG-ключ и официальный репозиторий Docker, затем установите Docker Engine и утилиты, нужные скриптам Flow-ra (<code>git</code>, <code>jq</code>, <code>openssl</code>).</p>
+              <pre><code>sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources &lt;&lt;EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release &amp;&amp; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt install -y git jq openssl</code></pre>
+            </li>
+            <li>
+              <p>Настройте ротацию логов контейнеров в <code>/etc/docker/daemon.json</code> и перезапустите Docker. По умолчанию драйвер <code>json-file</code> пишет логи без ограничения размера, из-за чего активно пишущие контейнеры со временем могут забить диск. При <code>max-size: "10m"</code> и <code>max-file: "3"</code> каждый контейнер хранит не более трёх файлов по 10 МБ (до 30 МБ). <a href="https://docs.docker.com/engine/logging/drivers/json-file/">Драйвер логов json-file</a></p>
+              <pre><code>sudo install -m 0755 -d /etc/docker
+sudo tee /etc/docker/daemon.json &lt;&lt;'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+sudo systemctl enable --now docker
+sudo systemctl restart docker</code></pre>
+              <p>Если файл <code>/etc/docker/daemon.json</code> уже существует, добавьте эти поля в него, не перезаписывая остальные параметры. Ограничение применяется только к новым контейнерам — для уже работающих пересоздайте их (например, повторно запустив <code>./run_docker_prod.sh</code>).</p>
+            </li>
+            <li>
+              <p>Создайте через CLI HestiaCP отдельного пользователя <code>dockerapps</code> (замените пароль и email), включите ему Bash и выдайте доступ к группе <code>docker</code>. Отдельный пользователь без PHP-сайтов изолирует Flow-ra и Docker от обычных сайтов на сервере (группа <code>docker</code> даёт полномочия уровня root, поэтому её нельзя выдавать пользователям с PHP/CMS), а <code>run_docker_prod.sh</code> запрещает запуск от <code>root</code> и требует, чтобы домен Flow-ra принадлежал пользователю HestiaCP (создание через <code>v-add-user</code>, а не обычный <code>useradd</code>, регистрирует пользователя в панели; имя <code>docker</code> использовать нельзя из-за конфликта с системной группой <code>docker</code>).</p>
+              <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps 'НАДЁЖНЫЙ_ПАРОЛЬ' admin@example.net default
+sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo usermod -aG docker dockerapps</code></pre>
+              <p>Чтобы пароль не сохранился в истории bash, начните команду <code>v-add-user</code> с пробела — либо создайте пользователя в веб-панели HestiaCP (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>) и выполните только последнюю команду. Под <code>dockerapps</code> можно разместить и другие ваши Docker-сайты без PHP.</p>
+            </li>
+            <li>
+              <p>Переключитесь в новый сеанс под пользователем <code>dockerapps</code> (например, командой <code>sudo -iu dockerapps</code> из-под вашего SSH-администратора — открывать отдельный прямой SSH-вход для <code>dockerapps</code> не обязательно) и проверьте работу Docker без <code>sudo</code>.</p>
+              <pre><code>docker info
+docker run --rm hello-world</code></pre>
+              <p>Команда <code>hello-world</code> должна вывести <code>Hello from Docker!</code>.</p>
+            </li>
           </ol>
 
           <h3 id="docs-mail">Настройка почтового сервера в HestiaCP</h3>
@@ -764,7 +823,7 @@ sudo bash hst-install.sh \
           <h3>Пример настройки Nginx в HestiaCP</h3>
           <p>В репозитории есть два примера для HestiaCP с Nginx в режиме прокси: <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP-шаблон</a> и <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS-шаблон</a>. HestiaCP подставляет в них адрес домена, каталог сайта и пути к сертификату. <a href="https://hestiacp.com/docs/server-administration/web-templates">Шаблоны HestiaCP</a></p>
           <ol>
-            <li>Добавьте веб-домен <code>example.com</code> в разделе <strong>Web</strong> под пользователем, который будет запускать сценарий. Если выбрали поддомен, добавьте его. В <code>configs.json</code> укажите выбранное имя сайта в <code>backend_l2.env.HOST_NAME</code>, а в <code>frontend.docroot</code> — соответствующий каталог <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>Добавьте веб-домен <code>example.com</code> в разделе <strong>Web</strong> под пользователем, который будет запускать сценарий (например, <code>dockerapps</code>). Если выбрали поддомен, добавьте его. В <code>configs.json</code> укажите выбранное имя сайта в <code>backend_l2.env.HOST_NAME</code>, а в <code>frontend.docroot</code> — соответствующий каталог <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
             <li>
               <p>Скопируйте шаблоны в каталог Nginx Proxy в HestiaCP.</p>
               <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
@@ -1113,7 +1172,7 @@ install -m 600 configs_example.json configs.json
           </p>
 
           <h3 id="en-docs-hestia">Install HestiaCP on Ubuntu 26.04 LTS</h3>
-          <p>Many hosting providers offer a VPS with HestiaCP preinstalled. If you choose one, sign in with the details from your provider and skip running the installer. Set up DNS and Docker access for the user, then configure the Flow-ra domain.</p>
+          <p>Many hosting providers offer a VPS with HestiaCP preinstalled. If you choose one, sign in with the details from your provider and skip running the installer. Set up DNS and <a href="#en-docs-docker">install Docker Engine</a> with a dedicated <code>dockerapps</code> user, then configure the Flow-ra domain.</p>
           <ol>
             <li>Prepare a VPS or your own server with a fresh Ubuntu Server 26.04 LTS installation and a <strong>static public IP</strong> (for a home server, check with your internet service provider in advance whether it is available or can be added). Run commands over SSH or in the server console. You can host Flow-ra on the root domain <code>example.com</code> or on a subdomain such as <code>chat.example.com</code>. In this guide, the site is served at <code>https://example.com</code>. At your DNS provider, point the chosen name’s <code>A</code> record to the server’s static public IP address. DNS editors often label the root domain <code>@</code>. If you host SMTP on this server, add a record for <code>mail.example.com</code>, and add <code>webmail.example.com</code> for webmail. <a href="https://hestiacp.com/docs/introduction/getting-started">HestiaCP requirements</a></li>
             <li>
@@ -1132,7 +1191,66 @@ sudo bash hst-install.sh \
                 <li><strong>Access by hostname.</strong> If you want to open the panel at <code>https://panel.example.com:8083</code> and issue a Let’s Encrypt certificate for that name, point the panel hostname’s <code>A</code> record to the server’s static public IP. Once the record resolves, run <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>. <a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP certificates</a></li>
               </ul>
             </li>
-            <li>In HestiaCP, create a user for the Flow-ra domain, such as <code>flowra</code>, with Bash shell access under <strong>Advanced Options → SSH Access</strong>. After installing the panel, install Docker Engine and run <code>sudo apt install -y git jq openssl</code> on the server. Grant the trusted user permission to run Docker with <code>sudo usermod -aG docker flowra</code>. Open a new session as that user and verify <code>docker info</code>. The <code>docker</code> group grants root-equivalent privileges. <a href="https://hestiacp.com/docs/user-guide/users">HestiaCP users</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">Install Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker access without sudo</a></li>
+            <li>After installing the panel, proceed to <a href="#en-docs-docker">Install Docker Engine</a> to create a dedicated HestiaCP user <code>dockerapps</code> for Flow-ra and other Docker-hosted sites. <a href="https://hestiacp.com/docs/user-guide/users">HestiaCP users</a></li>
+          </ol>
+
+          <h3 id="en-docs-docker">Install Docker Engine on Ubuntu 26.04 LTS</h3>
+          <p>Install the official <strong>Docker Engine</strong> from Docker’s repository after installing HestiaCP. Do not use the <code>docker.io</code> package from Ubuntu’s repository or the <code>docker</code> Snap package (the Snap version restricts bind mounts for host directories, including <code>frontend.docroot</code>). <a href="https://docs.docker.com/engine/install/ubuntu/">Install Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">Docker access without sudo</a></p>
+          <ol>
+            <li>
+              <p>Remove any conflicting packages from Ubuntu’s repository (if none are installed, <code>apt</code> skips this step). If Docker was previously installed via Snap, remove it with <code>sudo snap remove --purge docker</code>.</p>
+              <pre><code>sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc 2&gt;/dev/null | cut -f1)</code></pre>
+            </li>
+            <li>
+              <p>Add Docker’s GPG key and official APT repository, then install Docker Engine and the utilities required by Flow-ra scripts (<code>git</code>, <code>jq</code>, <code>openssl</code>).</p>
+              <pre><code>sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources &lt;&lt;EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release &amp;&amp; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt install -y git jq openssl</code></pre>
+            </li>
+            <li>
+              <p>Configure container log rotation in <code>/etc/docker/daemon.json</code> and restart Docker. By default, the <code>json-file</code> driver writes logs without a size limit, so chatty containers can eventually fill the disk. With <code>max-size: "10m"</code> and <code>max-file: "3"</code>, each container keeps at most three 10 MB files (up to 30 MB). <a href="https://docs.docker.com/engine/logging/drivers/json-file/">json-file logging driver</a></p>
+              <pre><code>sudo install -m 0755 -d /etc/docker
+sudo tee /etc/docker/daemon.json &lt;&lt;'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+sudo systemctl enable --now docker
+sudo systemctl restart docker</code></pre>
+              <p>If <code>/etc/docker/daemon.json</code> already exists, merge these keys into it instead of overwriting existing settings. The limit applies only to newly created containers—recreate any existing ones for it to take effect (for example, by re-running <code>./run_docker_prod.sh</code>).</p>
+            </li>
+            <li>
+              <p>Create a dedicated <code>dockerapps</code> user via the HestiaCP CLI (replace the password and email), enable Bash, and add the user to the <code>docker</code> group. A dedicated user without PHP sites isolates Flow-ra and Docker from regular sites on the server (the <code>docker</code> group grants root-equivalent privileges and must not be given to PHP/CMS users), while <code>run_docker_prod.sh</code> refuses to run as <code>root</code> and requires the Flow-ra domain to belong to a HestiaCP user (using <code>v-add-user</code> instead of plain <code>useradd</code> registers the user in the panel; do not name the user <code>docker</code> because it conflicts with the system <code>docker</code> group).</p>
+              <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps 'STRONG_PASSWORD' admin@example.net default
+sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo usermod -aG docker dockerapps</code></pre>
+              <p>To keep the password out of bash history, start the <code>v-add-user</code> command with a leading space—or create the user in the HestiaCP web panel (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>) and run only the last command. You can also host your other non-PHP Docker sites under <code>dockerapps</code>.</p>
+            </li>
+            <li>
+              <p>Switch to a new session as <code>dockerapps</code> (for example, with <code>sudo -iu dockerapps</code> from your SSH administrator account—opening a separate direct SSH login for <code>dockerapps</code> is optional) and verify Docker without <code>sudo</code>.</p>
+              <pre><code>docker info
+docker run --rm hello-world</code></pre>
+              <p>The <code>hello-world</code> command should print <code>Hello from Docker!</code>.</p>
+            </li>
           </ol>
 
           <h3 id="en-docs-mail">Set up the mail server in HestiaCP</h3>
@@ -1163,7 +1281,7 @@ sudo bash hst-install.sh \
           <h3>Example Nginx setup in HestiaCP</h3>
           <p>The repository includes two examples for HestiaCP with Nginx in proxy mode: the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP template</a> and the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS template</a>. HestiaCP substitutes the domain name, site directory, and certificate paths into them. <a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP web templates</a></p>
           <ol>
-            <li>Add the web domain <code>example.com</code> under <strong>Web</strong> using the user that will run the deployment script. If you chose a subdomain, add that instead. In <code>configs.json</code>, set <code>backend_l2.env.HOST_NAME</code> to the chosen site name and <code>frontend.docroot</code> to its directory, <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
+            <li>Add the web domain <code>example.com</code> under <strong>Web</strong> using the user that will run the deployment script (for example, <code>dockerapps</code>). If you chose a subdomain, add that instead. In <code>configs.json</code>, set <code>backend_l2.env.HOST_NAME</code> to the chosen site name and <code>frontend.docroot</code> to its directory, <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code>.</li>
             <li>
               <p>Copy the templates into the HestiaCP Nginx Proxy templates directory.</p>
               <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
@@ -1510,7 +1628,7 @@ install -m 600 configs_example.json configs.json
           </p>
 
           <h3 id="zh-docs-hestia">在 Ubuntu 26.04 LTS 上安装 HestiaCP</h3>
-          <p>许多主机服务商提供预装 HestiaCP 的 VPS。选择这类服务器后，可使用服务商提供的账户信息登录面板，并跳过安装程序。请完成 DNS 设置，为用户配置 Docker 访问权限，然后配置 Flow-ra 的站点域名。</p>
+          <p>许多主机服务商提供预装 HestiaCP 的 VPS。选择这类服务器后，可使用服务商提供的账户信息登录面板，并跳过安装程序。请完成 DNS 设置，<a href="#zh-docs-docker">安装 Docker Engine</a> 并创建专用用户 <code>dockerapps</code>，然后配置 Flow-ra 的站点域名。</p>
           <ol>
             <li>准备一台全新安装 Ubuntu Server 26.04 LTS 且具备<strong>静态公网 IP</strong> 的 VPS 或自有服务器（如果部署在家庭服务器上，请提前向网络服务提供商确认是否提供或可开通静态公网 IP）。通过 SSH 或服务器控制台执行命令。Flow-ra 可以部署在主域名 <code>example.com</code>，也可以部署在子域名 <code>chat.example.com</code>。本指南以 <code>https://example.com</code> 为例。请在 DNS 服务商处将所选域名的 <code>A</code> 记录指向服务器静态公网 IP。DNS 编辑器中通常用 <code>@</code> 表示主域名。若在这台服务器上运行 SMTP，请为 <code>mail.example.com</code> 添加记录；若使用网页邮箱，还需添加 <code>webmail.example.com</code>。<a href="https://hestiacp.com/docs/introduction/getting-started">HestiaCP 系统要求</a></li>
             <li>
@@ -1529,7 +1647,66 @@ sudo bash hst-install.sh \
                 <li><strong>通过域名访问。</strong>若要通过 <code>https://panel.example.com:8083</code> 访问面板并申请 Let’s Encrypt 证书，请将面板域名的 <code>A</code> 记录指向服务器静态公网 IP。记录生效后，运行 <code>sudo /usr/local/hestia/bin/v-add-letsencrypt-host</code>。<a href="https://hestiacp.com/docs/server-administration/ssl-certificates">HestiaCP 证书</a></li>
               </ul>
             </li>
-            <li>在 HestiaCP 中为 Flow-ra 站点创建用户（例如 <code>flowra</code>），并在 <strong>Advanced Options → SSH Access</strong> 中授予 Bash 访问权限。安装面板后，在服务器上安装 Docker Engine，并执行 <code>sudo apt install -y git jq openssl</code>。使用 <code>sudo usermod -aG docker flowra</code> 授予受信任用户运行 Docker 的权限。以该用户打开新会话并检查 <code>docker info</code>。<code>docker</code> 用户组具有等同于 root 的权限。<a href="https://hestiacp.com/docs/user-guide/users">HestiaCP 用户</a> · <a href="https://docs.docker.com/engine/install/ubuntu/">安装 Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">免 sudo 使用 Docker</a></li>
+            <li>安装面板后，请转到<a href="#zh-docs-docker">安装 Docker Engine</a>，为 Flow-ra 及其他 Docker 站点创建专用的 HestiaCP 用户 <code>dockerapps</code>。<a href="https://hestiacp.com/docs/user-guide/users">HestiaCP 用户</a></li>
+          </ol>
+
+          <h3 id="zh-docs-docker">在 Ubuntu 26.04 LTS 上安装 Docker Engine</h3>
+          <p>请在安装 HestiaCP 之后，从 Docker 官方仓库安装 <strong>Docker Engine</strong>。请勿使用 Ubuntu 软件源中的 <code>docker.io</code> 或 Snap 版本的 <code>docker</code>（Snap 版本对宿主机目录挂载有限制，包括 <code>frontend.docroot</code>）。<a href="https://docs.docker.com/engine/install/ubuntu/">安装 Docker Engine</a> · <a href="https://docs.docker.com/engine/install/linux-postinstall/">免 sudo 使用 Docker</a></p>
+          <ol>
+            <li>
+              <p>移除 Ubuntu 软件源中可能冲突的旧包（如果未安装这些包，<code>apt</code> 会自动跳过）。如果此前通过 Snap 安装过 Docker，请先执行 <code>sudo snap remove --purge docker</code> 将其卸载。</p>
+              <pre><code>sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc 2&gt;/dev/null | cut -f1)</code></pre>
+            </li>
+            <li>
+              <p>添加 Docker 官方 GPG 密钥和 APT 软件源，然后安装 Docker Engine 及 Flow-ra 脚本所需的工具（<code>git</code>、<code>jq</code>、<code>openssl</code>）。</p>
+              <pre><code>sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources &lt;&lt;EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release &amp;&amp; echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt install -y git jq openssl</code></pre>
+            </li>
+            <li>
+              <p>在 <code>/etc/docker/daemon.json</code> 中配置容器日志轮转并重启 Docker。默认的 <code>json-file</code> 日志驱动不限制日志大小，日志输出频繁的容器日积月累可能会占满磁盘。设置 <code>max-size: "10m"</code> 和 <code>max-file: "3"</code> 后，每个容器最多保留 3 个 10 MB 的日志文件（总计不超过 30 MB）。<a href="https://docs.docker.com/engine/logging/drivers/json-file/">json-file 日志驱动</a></p>
+              <pre><code>sudo install -m 0755 -d /etc/docker
+sudo tee /etc/docker/daemon.json &lt;&lt;'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+sudo systemctl enable --now docker
+sudo systemctl restart docker</code></pre>
+              <p>如果 <code>/etc/docker/daemon.json</code> 已存在，请将这些字段合并进去，不要覆盖原有配置。该限制仅对新创建的容器生效——已有容器需要重新创建才会应用（例如重新运行 <code>./run_docker_prod.sh</code>）。</p>
+            </li>
+            <li>
+              <p>通过 HestiaCP CLI 创建专用的 <code>dockerapps</code> 用户（请替换密码和邮箱），启用 Bash，并将其加入 <code>docker</code> 用户组。使用不含 PHP 站点的专用用户可将 Flow-ra 和 Docker 与服务器上的普通网站隔离（<code>docker</code> 组具有等同于 root 的权限，不能授予运行 PHP/CMS 的用户）；同时 <code>run_docker_prod.sh</code> 禁止以 <code>root</code> 运行，并要求 Flow-ra 域名归 HestiaCP 用户所有（必须用 <code>v-add-user</code> 而非普通的 <code>useradd</code>，才能在面板中注册该用户；用户名也不能叫 <code>docker</code>，以免与系统 <code>docker</code> 组冲突）。</p>
+              <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps '请替换为强密码' admin@example.net default
+sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo usermod -aG docker dockerapps</code></pre>
+              <p>为避免密码保存在 bash 历史记录中，可在 <code>v-add-user</code> 命令前加一个空格；也可以在 HestiaCP 网页后台创建用户（<strong>Users → Add User</strong>，<strong>Advanced Options → SSH Access → bash</strong>），然后仅执行最后一条命令。您也可以在 <code>dockerapps</code> 下托管其他不含 PHP 的自有 Docker 站点。</p>
+            </li>
+            <li>
+              <p>切换到 <code>dockerapps</code> 用户的新会话（例如从您的 SSH 管理员账户执行 <code>sudo -iu dockerapps</code>，无需单独为 <code>dockerapps</code> 开放直接 SSH 登录），并在不使用 <code>sudo</code> 的情况下验证 Docker。</p>
+              <pre><code>docker info
+docker run --rm hello-world</code></pre>
+              <p><code>hello-world</code> 命令应输出 <code>Hello from Docker!</code>。</p>
+            </li>
           </ol>
 
           <h3 id="zh-docs-mail">在 HestiaCP 中配置邮件服务器</h3>
@@ -1560,7 +1737,7 @@ sudo bash hst-install.sh \
           <h3>在 HestiaCP 中配置 Nginx 的示例</h3>
           <p>仓库中提供了两个适用于代理模式 Nginx 的 HestiaCP 示例模板：<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.tpl" target="_blank" rel="noopener noreferrer">HTTP 模板</a>和<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/nginx/flow-ra.stpl" target="_blank" rel="noopener noreferrer">HTTPS 模板</a>。HestiaCP 会自动填入域名、网站目录和证书路径。<a href="https://hestiacp.com/docs/server-administration/web-templates">HestiaCP 模板</a></p>
           <ol>
-            <li>在用于运行部署脚本的用户下，于 <strong>Web</strong> 中添加网站域名 <code>example.com</code>（若使用子域名则添加该子域名）。在 <code>configs.json</code> 中，将所选域名填入 <code>backend_l2.env.HOST_NAME</code>，将对应目录 <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code> 填入 <code>frontend.docroot</code>。</li>
+            <li>在用于运行部署脚本的用户（例如 <code>dockerapps</code>）下，于 <strong>Web</strong> 中添加网站域名 <code>example.com</code>（若使用子域名则添加该子域名）。在 <code>configs.json</code> 中，将所选域名填入 <code>backend_l2.env.HOST_NAME</code>，将对应目录 <code>/home/&lt;user&gt;/web/&lt;domain&gt;/public_html</code> 填入 <code>frontend.docroot</code>。</li>
             <li>
               <p>将模板复制到 HestiaCP 的 Nginx Proxy 模板目录中。</p>
               <pre><code>sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
