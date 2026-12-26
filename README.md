@@ -145,7 +145,7 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 
 ### Установка HestiaCP на Ubuntu 26.04 LTS
 
-Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и [установите Docker Engine](#установка-docker-engine-на-ubuntu-2604-lts) с выделенным пользователем `dockerapps`, затем настройте домен Flow-ra.
+Многие хостеры предлагают VDS с предустановленной HestiaCP. Если выбрали такой сервер, войдите в панель с данными от хостера и пропустите запуск установщика. Подготовьте DNS и [установите Docker Engine](#установка-docker-engine-на-ubuntu-2604-lts) с выделенным пользователем `dockerapps`, затем [добавьте сайт, запустите Flow-ra и настройте Nginx](#добавление-сайта-запуск-flow-ra-и-настройка-nginx-в-hestiacp).
 
 1. Подготовьте VDS или собственный сервер с чистой Ubuntu Server 26.04 LTS и **статическим публичным IP** (для домашнего сервера заранее уточните его наличие или подключение у своего интернет-провайдера). Выполняйте команды через SSH или в консоли сервера. Flow-ra можно разместить на основном домене `example.com` или на поддомене `chat.example.com`. В этой инструкции сайт открывается по `https://example.com`. У DNS-провайдера направьте запись `A` выбранного имени на статический публичный IP сервера. В редакторе DNS основной домен часто обозначается как `@`. Если размещаете SMTP на этом сервере, добавьте запись для `mail.example.com`, а для веб-почты — ещё и `webmail.example.com`. [Требования HestiaCP](https://hestiacp.com/docs/introduction/getting-started)
 2. Укажите полное имя сервера в `--hostname` и замените email администратора в командах ниже. Установщик включает Nginx в режиме прокси с Apache, которому соответствует каталог шаблонов из этой инструкции, и почтовые службы Exim и Dovecot. DNS в примере обслуживает внешний провайдер. [Параметры установщика HestiaCP](https://hestiacp.com/docs/introduction/getting-started#list-of-installation-options)
@@ -264,22 +264,76 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
      -verify_return_error -brief </dev/null
    ```
 
-### Пример настройки Nginx в HestiaCP
+### Добавление сайта, запуск Flow-ra и настройка Nginx в HestiaCP
 
 В репозитории есть два примера для HestiaCP с Nginx в режиме прокси: [HTTP-шаблон](nginx/flow-ra.tpl) и [HTTPS-шаблон](nginx/flow-ra.stpl). HestiaCP подставляет в них адрес домена, каталог сайта и пути к сертификату. [Шаблоны HestiaCP](https://hestiacp.com/docs/server-administration/web-templates)
 
-1. Добавьте веб-домен `example.com` в разделе **Web** под пользователем, который будет запускать сценарий (например, `dockerapps`). Если выбрали поддомен, добавьте его. В `configs.json` укажите выбранное имя сайта в `backend_l2.env.HOST_NAME`, а в `frontend.docroot` — соответствующий каталог `/home/<user>/web/<domain>/public_html`.
-2. Скопируйте шаблоны в каталог Nginx Proxy в HestiaCP.
+1. **Добавьте сайт `example.com` (или выбранный поддомен) для пользователя `dockerapps` и включите HTTPS (Let’s Encrypt)** одним из двух способов:
+
+   - **Вариант 1 — через SSH и CLI HestiaCP** (выполняется от пользователя с `sudo`; убедитесь, что запись `A` уже указывает на сервер):
+
+     ```bash
+     sudo /usr/local/hestia/bin/v-add-web-domain dockerapps example.com '' yes none
+     sudo /usr/local/hestia/bin/v-add-letsencrypt-domain dockerapps example.com ''
+     ```
+
+     Пустой аргумент `''` в `v-add-web-domain` использует IP сервера по умолчанию (если на сервере несколько IP, укажите публичный IP вместо `''`). Аргумент `none` отключает автоматический алиас `www.example.com`: если для `www` настроена запись `A` и он нужен, укажите `www.example.com` вместо `none` и передайте его третьим аргументом в `v-add-letsencrypt-domain`. [Справочник CLI HestiaCP](https://hestiacp.com/docs/reference/cli)
+
+   - **Вариант 2 — через веб-панель HestiaCP:**
+     1. Войдите в панель HestiaCP как администратор, в разделе **Users** переключитесь на пользователя `dockerapps` (кнопка входа под пользователем `→`) — либо войдите в панель сразу под `dockerapps`.
+     2. Откройте **Web → Add Web Domain**, введите домен `example.com` (или поддомен), при наличии нескольких IP выберите публичный в поле **IP Address** и нажмите **Save**.
+     3. Откройте созданный домен на редактирование (**Edit**): если для `www.example.com` нет записи `A`, удалите `www.example.com` из поля **Aliases**; включите **Enable SSL for this domain** и **Use Let's Encrypt to obtain SSL certificate** и нажмите **Save**. [Настройка домена в HestiaCP](https://hestiacp.com/docs/user-guide/web-domains)
+
+2. **Скачайте проект из GitHub в `/home/dockerapps/web/example.com/private`** от пользователя `dockerapps` (например, после `sudo -iu dockerapps`) и создайте файл конфигурации. HestiaCP создаёт каталог `private` пустым вместе с сайтом и не открывает его через веб-сервер.
 
    ```bash
-   sudo install -m 644 nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
-   sudo install -m 644 nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl
+   git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
+   cd /home/dockerapps/web/example.com/private
+   install -m 600 configs_example.json configs.json
    ```
 
-   Выберите для домена proxy-шаблон `flow-ra` и включите HTTPS в HestiaCP. Сертификат можно выпустить через Let's Encrypt. Шаблон `.tpl` перенаправляет HTTP на HTTPS и оставляет доступ к проверке Let’s Encrypt. Шаблон `.stpl` отдаёт `public_html` и проксирует API на `127.0.0.1:7777`, файлы на `127.0.0.1:7778`, выгрузки на `127.0.0.1:7779`. Если изменили эти порты в `configs.json`, обновите соответствующие адреса в `.stpl`. [Настройка домена в HestiaCP](https://hestiacp.com/docs/user-guide/web-domains)
-3. В `configs.json` задайте `ANNOUNCED_IP` (статический публичный IP или домен, указывающий на него), пару `VAPID_*` и проверьте [настройки почты](#настройка-почтового-сервера-в-hestiacp). Для обоих паролей в блоке `postgres` требуется не менее 12 символов. Для `appPassword` используйте пароль без одинарной кавычки. Для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-`. Подходящее значение можно получить командой `openssl rand -hex 32`.
-4. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов. Сценарий сам не переключает ветку и не выполняет `git pull`. Запустите от пользователя HestiaCP с доступом к Docker: `./run_docker_prod.sh`.
-5. Для сайта откройте порты HTTP и HTTPS. Для звонков разрешите [порты mediasoup](#порты-mediasoup-для-звонков). HTTP-порты backend опубликованы на `127.0.0.1`, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.
+3. **Настройте `/home/dockerapps/web/example.com/private/configs.json`:**
+   - укажите выбранное имя сайта в `backend_l2.env.HOST_NAME` и путь `/home/dockerapps/web/example.com/public_html` в `frontend.docroot`;
+   - задайте `files.pathFilesMount` — отдельный каталог для вложений вне репозитория, принадлежащий `dockerapps` (например, `/home/dockerapps/flow-ra-files`);
+   - заполните `ANNOUNCED_IP` (статический публичный IP или домен, указывающий на него), пару `VAPID_*` (можно сгенерировать через `docker run --rm node:26-trixie npx -y web-push generate-vapid-keys`) и проверьте [настройки почты](#настройка-почтового-сервера-в-hestiacp);
+   - для обоих паролей в блоке `postgres` требуется не менее 12 символов (для `appPassword` — без одинарной кавычки); для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-` (например, `openssl rand -hex 32`).
+
+4. **Запустите production-контейнеры и сборку фронтенда** от пользователя `dockerapps`. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов (сценарий сам не переключает ветку и не выполняет `git pull`; `configs.json` уже добавлен в `.gitignore`).
+
+   ```bash
+   cd /home/dockerapps/web/example.com/private
+   ./run_docker_prod.sh
+   ```
+
+   Скрипт соберёт и запустит контейнеры, а статические файлы фронтенда опубликует в `/home/dockerapps/web/example.com/public_html`.
+
+5. **Настройте Nginx в HestiaCP и проверьте проксирование** (после запуска контейнеров, когда шаблоны уже скачаны в `private/nginx/`, а backend слушает локальные порты):
+   1. От пользователя с `sudo` скопируйте шаблоны из скачанного проекта в каталог Nginx Proxy в HestiaCP:
+
+      ```bash
+      sudo install -m 644 /home/dockerapps/web/example.com/private/nginx/flow-ra.tpl /usr/local/hestia/data/templates/web/nginx/flow-ra.tpl
+      sudo install -m 644 /home/dockerapps/web/example.com/private/nginx/flow-ra.stpl /usr/local/hestia/data/templates/web/nginx/flow-ra.stpl
+      ```
+
+      Шаблон `.tpl` перенаправляет HTTP на HTTPS и оставляет доступ к проверке Let’s Encrypt. Шаблон `.stpl` отдаёт `public_html` и проксирует API на `127.0.0.1:7777`, файлы на `127.0.0.1:7778`, выгрузки на `127.0.0.1:7779`. Если изменили эти порты в `configs.json`, обновите соответствующие адреса в `.stpl`.
+
+   2. Назначьте домену `example.com` proxy-шаблон `flow-ra` через SSH или веб-панель:
+      - **через SSH (CLI HestiaCP):**
+
+        ```bash
+        sudo /usr/local/hestia/bin/v-change-web-domain-proxy-tpl dockerapps example.com flow-ra
+        ```
+
+      - **через веб-панель HestiaCP:** под пользователем `dockerapps` откройте **Web → `example.com` → Edit**, в **Advanced Options → Proxy Template** выберите `flow-ra` и нажмите **Save**.
+
+   3. Проверьте, что Nginx отдаёт сайт по HTTPS и корректно проксирует запросы к `backend_l1` (первая команда должна вернуть `HTTP 200`, вторая — JSON с настройками входа):
+
+      ```bash
+      curl -fsS -o /dev/null -w 'HTTP %{http_code}\n' https://example.com
+      curl -fsS https://example.com/auth/getconfig && echo
+      ```
+
+6. Для сайта откройте порты HTTP и HTTPS. Для звонков разрешите [порты mediasoup](#порты-mediasoup-для-звонков). HTTP-порты backend опубликованы на `127.0.0.1`, а PostgreSQL, Redis и файловый сервис доступны во внутренней Docker-сети.
 
 ### Порты mediasoup для звонков
 
