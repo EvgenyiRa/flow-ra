@@ -162,10 +162,18 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 3. Следуйте подсказкам установщика. Обеспечьте доступ к TCP-порту `8083` с компьютера администратора. Для публичного сайта откройте TCP-порты `80` и `443`, а при работе через SSH — порт SSH.
    - **Вход по IP.** Откройте `https://<IP-адрес-сервера>:8083`. В локальной сети подставьте локальный IP сервера. Отдельная DNS-запись для входа в панель по IP не нужна.
    - **Вход по имени.** Если хотите открывать панель по адресу `https://panel.example.com:8083` и получить сертификат Let’s Encrypt для этого имени, направьте запись `A` имени панели на статический публичный IP сервера. Когда запись заработает, выполните `sudo /usr/local/hestia/bin/v-add-letsencrypt-host`. [Сертификаты HestiaCP](https://hestiacp.com/docs/server-administration/ssl-certificates)
-4. **Рекомендуется сразу включить двухфакторную аутентификацию (2FA)** для учётной записи администратора панели HestiaCP (а позже — и для других пользователей с доступом в веб-панель):
+4. **Рекомендуется сразу включить двухфакторную аутентификацию (2FA)** для учётной записи администратора панели HestiaCP:
    1. Войдите в веб-панель HestiaCP и нажмите на кнопку профиля пользователя в правом верхнем углу.
    2. Отметьте **Enable two-factor authentication** и нажмите **Save**.
    3. Отсканируйте появившийся QR-код в приложении-аутентификаторе (например, Aegis, Bitwarden или Google Authenticator) и надёжно сохраните код восстановления (**Account Recovery Code**). Если потеряете доступ к приложению и коду, отключить 2FA можно по SSH командой `sudo /usr/local/hestia/bin/v-delete-user-2fa <user>`. [Настройка учётной записи HestiaCP](https://hestiacp.com/docs/user-guide/account)
+
+   Чтобы не настраивать отдельные QR-коды 2FA для каждого пользователя, оставьте прямой вход в веб-панель только администратору, а для рабочих пользователей (например, `dockerapps` и остальных обычных учётных записей HestiaCP) отключите авторизацию в панели — переходить в них по-прежнему можно из-под администратора кнопкой `→` в разделе **Users**:
+   - **Через веб-панель:** зайдите под администратором → откройте редактирование нужного пользователя (**Users → Edit**) → отметьте **Do not allow user to log in to Control Panel** («Запретить вход в панель управления») и нажмите **Save**.
+   - **Через SSH (CLI HestiaCP):** выполните команду для каждого рабочего пользователя (например, `dockerapps` и других обычных пользователей):
+
+     ```bash
+     sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes
+     ```
 5. После установки панели перейдите к [установке Docker Engine](#установка-docker-engine-на-ubuntu-2604-lts) и созданию отдельного пользователя HestiaCP `dockerapps` для Flow-ra и других Docker-сайтов. [Пользователи HestiaCP](https://hestiacp.com/docs/user-guide/users)
 
 ### Установка Docker Engine на Ubuntu 26.04 LTS
@@ -220,15 +228,16 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 
    Если файл `/etc/docker/daemon.json` уже существует, добавьте эти поля в него, не перезаписывая остальные параметры. Ограничение применяется только к новым контейнерам — для уже работающих пересоздайте их (например, повторно запустив `./run_docker_prod.sh`).
 
-4. Создайте через CLI HestiaCP отдельного пользователя `dockerapps` (замените пароль и email), включите ему Bash и выдайте доступ к группе `docker`. Отдельный пользователь без PHP-сайтов изолирует Flow-ra и Docker от обычных сайтов на сервере (группа `docker` даёт полномочия уровня root, поэтому её нельзя выдавать пользователям с PHP/CMS), а `run_docker_prod.sh` запрещает запуск от `root` и требует, чтобы домен Flow-ra принадлежал пользователю HestiaCP (создание через `v-add-user`, а не обычный `useradd`, регистрирует пользователя в панели; имя `docker` использовать нельзя из-за конфликта с системной группой `docker`).
+4. Создайте через CLI HestiaCP отдельного пользователя `dockerapps` (замените пароль и email), включите ему Bash, отключите прямой вход в веб-панель и выдайте доступ к группе `docker`. Отдельный пользователь без PHP-сайтов изолирует Flow-ra и Docker от обычных сайтов на сервере (группа `docker` даёт полномочия уровня root, поэтому её нельзя выдавать пользователям с PHP/CMS), а `run_docker_prod.sh` запрещает запуск от `root` и требует, чтобы домен Flow-ra принадлежал пользователю HestiaCP (создание через `v-add-user`, а не обычный `useradd`, регистрирует пользователя в панели; имя `docker` использовать нельзя из-за конфликта с системной группой `docker`).
 
    ```bash
    sudo /usr/local/hestia/bin/v-add-user dockerapps 'НАДЁЖНЫЙ_ПАРОЛЬ' admin@example.net default
    sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+   sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes
    sudo usermod -aG docker dockerapps
    ```
 
-   Чтобы пароль не сохранился в истории bash, начните команду `v-add-user` с пробела — либо создайте пользователя в веб-панели HestiaCP (**Users → Add User**, **Advanced Options → SSH Access → bash**) и выполните только последнюю команду. Под `dockerapps` можно разместить и другие ваши Docker-сайты без PHP.
+   Чтобы пароль не сохранился в истории bash, начните команду `v-add-user` с пробела — либо создайте пользователя в веб-панели HestiaCP (**Users → Add User**, **Advanced Options → SSH Access → bash**, а при редактировании пользователя — **Do not allow user to log in to Control Panel**) и выполните только последнюю команду. Под `dockerapps` можно разместить и другие ваши Docker-сайты без PHP.
 
 5. Переключитесь в новый сеанс под пользователем `dockerapps` (например, командой `sudo -iu dockerapps` из-под вашего SSH-администратора — открывать отдельный прямой SSH-вход для `dockerapps` не обязательно) и проверьте работу Docker без `sudo`.
 
@@ -241,11 +250,11 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 
 ### Настройка почтового сервера в HestiaCP
 
-Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к шагу 5. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.
+Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к шагу 5 (проверка SMTP и параметры для `configs.json`). Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.
 
 Запись `A` домена `example.com` ведёт на сайт, а запись `MX` того же домена направляет почту на `mail.example.com`. Адрес ящика — `noreply@example.com`. Его можно использовать и при размещении сайта на `chat.example.com`.
 
-1. В разделе **Mail → Add Mail Domain** добавьте почтовый домен `example.com` и включите **DKIM** (SSL и Let’s Encrypt включим на шаге 3, после обновления DNS). Откройте домен в разделе **Mail**, нажмите **Add Mail Account** и создайте ящик `noreply@example.com` с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. [Настройка почты в HestiaCP](https://hestiacp.com/docs/user-guide/mail-domains)
+1. В HestiaCP переключитесь на пользователя `dockerapps` (в разделе **Users** кнопка входа под пользователем `→`, либо войдите сразу под `dockerapps`). В разделе **Mail → Add Mail Domain** добавьте почтовый домен `example.com` и включите **DKIM** (SSL и Let’s Encrypt включим на шаге 3, после обновления DNS). Откройте домен в разделе **Mail**, нажмите **Add Mail Account** и создайте ящик `noreply@example.com` с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. Почтовый и веб-домен одного имени в HestiaCP должны принадлежать одному пользователю, поэтому создавайте почту сразу под `dockerapps` — так при добавлении сайта не возникнет конфликта владельца (веб-почта Roundcube работает через системный `/run/php/www.sock`, поэтому изоляция `dockerapps` не нарушается). [Настройка почты в HestiaCP](https://hestiacp.com/docs/user-guide/mail-domains)
 2. Настройте почтовые записи у DNS-провайдера (в HestiaCP значения SPF и DKIM можно взять по значку **DNS** рядом с почтовым доменом; ниже приведён пример для панели DNS Beget — у других провайдеров поля аналогичны; замените `<IP-адрес-сервера>` на статический публичный IP сервера):
    - **Отредактируйте корневую зону домена (`@`, в Beget — подзона `@.example.com`):**
      - укажите в `A`-записи `<IP-адрес-сервера>`;
@@ -259,9 +268,17 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
      - `mail._domainkey` — тип `TXT`, целиком скопированная из HestiaCP строка `v=DKIM1; k=rsa; p=...` без лишних пробелов и переносов строк.
      - *Проверка:* все четыре подзоны отображаются в общей таблице DNS без предупреждений об ошибках формата.
    - **Обратная запись `PTR`:** у провайдера IP задайте обратную запись `PTR` на имя исходящего SMTP-сервера. Для этого имени нужна запись `A` или `AAAA` с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. [Почтовые записи DNS в HestiaCP](https://hestiacp.com/docs/server-administration/email) · [Требования к прямому и обратному DNS](https://support.google.com/mail/answer/81126)
-3. **Включите SSL для почты в HestiaCP (через 10–30 минут):** дождитесь обновления DNS, затем в HestiaCP перейдите в **Mail** («Почта»), нажмите редактирование (**Edit**) напротив `example.com`, включите **Enable SSL for this domain** («Поддержка SSL») и **Use Let's Encrypt to obtain SSL certificate** («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите **Save** («Сохранить»). *Проверка:* панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.
+3. **Включите SSL для почты в HestiaCP (через 10–30 минут):** дождитесь обновления DNS, затем в HestiaCP под пользователем `dockerapps` перейдите в **Mail** («Почта»), нажмите редактирование (**Edit**) напротив `example.com`, включите **Enable SSL for this domain** («Поддержка SSL») и **Use Let's Encrypt to obtain SSL certificate** («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите **Save** («Сохранить»). *Проверка:* панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.
 4. Для прямого обмена почтой с другими серверами нужен TCP-порт `25` на вход и выход. Проверьте, что провайдер VPS разрешает его. TCP-порт `587` нужен для SMTP с авторизацией из контейнера `backend_l2`. Если читаете почту через IMAP-клиент, откройте ему TCP-порт `993`. При блокировке исходящего `25` можно настроить внешний **SMTP Relay** в параметрах почтового домена. [Порты и SMTP Relay в HestiaCP](https://hestiacp.com/docs/user-guide/mail-domains)
-5. В `configs.json` добавьте следующие поля в уже существующий `env` сервиса `backend_l2`. Подставьте данные своего ящика или SMTP-сервиса хостера. Используйте имя SMTP-сервера из сертификата. В примере указан порт `587` с STARTTLS. [SMTP и STARTTLS в Nodemailer](https://nodemailer.com/smtp)
+5. Проверьте SMTP и сертификат со своего сервера, подставив имя своего SMTP-сервера (`mail.example.com` или сервер хостера):
+
+   ```bash
+   openssl s_client -starttls smtp -connect mail.example.com:587 \
+     -servername mail.example.com -verify_hostname mail.example.com \
+     -verify_return_error -brief </dev/null
+   ```
+
+6. Подготовьте параметры SMTP — их нужно будет добавить в уже существующий `env` сервиса `backend_l2` при настройке `/home/dockerapps/web/example.com/private/configs.json` в следующем разделе (после создания сайта и клонирования проекта). Подставьте данные своего ящика или SMTP-сервиса хостера и используйте имя SMTP-сервера из сертификата. В примере указан порт `587` с STARTTLS. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес. [SMTP и STARTTLS в Nodemailer](https://nodemailer.com/smtp)
 
    ```json
    {
@@ -271,14 +288,6 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
      "EMAIL_PASS": "ПАРОЛЬ_ПОЧТОВОГО_ЯЩИКА",
      "HOST_NAME": "example.com"
    }
-   ```
-
-6. Проверьте SMTP и сертификат со своего сервера, подставив имя из `EMAIL_HOST`. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес.
-
-   ```bash
-   openssl s_client -starttls smtp -connect mail.example.com:587 \
-     -servername mail.example.com -verify_hostname mail.example.com \
-     -verify_return_error -brief </dev/null
    ```
 
 ### Добавление сайта, запуск Flow-ra и настройка Nginx в HestiaCP
@@ -301,6 +310,15 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
      2. Откройте **Web → Add Web Domain**, введите домен `example.com` (или поддомен), при наличии нескольких IP выберите публичный в поле **IP Address** и нажмите **Save**.
      3. Откройте созданный домен на редактирование (**Edit**): если для `www.example.com` нет записи `A`, удалите `www.example.com` из поля **Aliases**; включите **Enable SSL for this domain** и **Use Let's Encrypt to obtain SSL certificate** и нажмите **Save**. [Настройка домена в HestiaCP](https://hestiacp.com/docs/user-guide/web-domains)
 
+   > **Если при добавлении сайта возникает ошибка `Error: Mail domain example.com exists`** (а следующая команда `v-add-letsencrypt-domain` сообщает `Error: web domain example.com doesn't exist`, так как сайт не создался): в HestiaCP один и тот же домен не может принадлежать разным пользователям — значит, почтовый домен `example.com` был ранее создан под другим пользователем (например, под администратором HestiaCP). Перенесите почтовый домен на `dockerapps` штатной командой `v-change-domain-owner` — ящик `noreply@example.com`, его пароль, DKIM-ключ и SSL-сертификат сохранятся, менять DNS не потребуется (Roundcube работает через системный `/run/php/www.sock`, поэтому изоляция `dockerapps` не нарушается):
+   >
+   > ```bash
+   > sudo /usr/local/hestia/bin/v-change-domain-owner example.com dockerapps
+   > sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps
+   > ```
+   >
+   > После переноса повторите добавление сайта и выпуск Let’s Encrypt.
+
 2. **Скачайте проект из GitHub в `/home/dockerapps/web/example.com/private`** от пользователя `dockerapps` (например, после `sudo -iu dockerapps`) и создайте файл конфигурации. HestiaCP создаёт каталог `private` пустым вместе с сайтом и не открывает его через веб-сервер.
 
    ```bash
@@ -312,7 +330,7 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
 3. **Настройте `/home/dockerapps/web/example.com/private/configs.json`:**
    - укажите выбранное имя сайта в `backend_l2.env.HOST_NAME` и путь `/home/dockerapps/web/example.com/public_html` в `frontend.docroot`;
    - задайте `files.pathFilesMount` — отдельный каталог для вложений вне репозитория, принадлежащий `dockerapps` (например, `/home/dockerapps/flow-ra-files`);
-   - заполните `ANNOUNCED_IP` (статический публичный IP или домен, указывающий на него), пару `VAPID_*` (можно сгенерировать через `docker run --rm node:26-trixie npx -y web-push generate-vapid-keys`) и проверьте [настройки почты](#настройка-почтового-сервера-в-hestiacp);
+   - заполните `ANNOUNCED_IP` (статический публичный IP или домен, указывающий на него), пару `VAPID_*` (можно сгенерировать через `docker run --rm node:26-trixie npx -y web-push generate-vapid-keys`) и добавьте в `backend_l2.env` [параметры почты](#настройка-почтового-сервера-в-hestiacp) (шаг 6 раздела о почте);
    - для обоих паролей в блоке `postgres` требуется не менее 12 символов (для `appPassword` — без одинарной кавычки); для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-` (например, `openssl rand -hex 32`).
 
 4. **Запустите production-контейнеры и сборку фронтенда** от пользователя `dockerapps`. Проверьте, что текущая ветка соответствует `branch` и в репозитории нет изменённых или неотслеживаемых файлов (сценарий сам не переключает ветку и не выполняет `git pull`; `configs.json` уже добавлен в `.gitignore`).

@@ -734,12 +734,20 @@ sudo bash hst-install.sh \
               </ul>
             </li>
             <li>
-              <p><strong>Рекомендуется сразу включить двухфакторную аутентификацию (2FA)</strong> для учётной записи администратора панели HestiaCP (а позже — и для других пользователей с доступом в веб-панель):</p>
+              <p><strong>Рекомендуется сразу включить двухфакторную аутентификацию (2FA)</strong> для учётной записи администратора панели HestiaCP:</p>
               <ol>
                 <li>Войдите в веб-панель HestiaCP и нажмите на кнопку профиля пользователя в правом верхнем углу.</li>
                 <li>Отметьте <strong>Enable two-factor authentication</strong> и нажмите <strong>Save</strong>.</li>
                 <li>Отсканируйте появившийся QR-код в приложении-аутентификаторе (например, Aegis, Bitwarden или Google Authenticator) и надёжно сохраните код восстановления (<strong>Account Recovery Code</strong>). Если потеряете доступ к приложению и коду, отключить 2FA можно по SSH командой <code>sudo /usr/local/hestia/bin/v-delete-user-2fa &lt;user&gt;</code>. <a href="https://hestiacp.com/docs/user-guide/account">Настройка учётной записи HestiaCP</a></li>
               </ol>
+              <p>Чтобы не настраивать отдельные QR-коды 2FA для каждого пользователя, оставьте прямой вход в веб-панель только администратору, а для рабочих пользователей (например, <code>dockerapps</code> и остальных обычных учётных записей HestiaCP) отключите авторизацию в панели — переходить в них по-прежнему можно из-под администратора кнопкой <code>→</code> в разделе <strong>Users</strong>:</p>
+              <ul>
+                <li><strong>Через веб-панель:</strong> зайдите под администратором → откройте редактирование нужного пользователя (<strong>Users → Edit</strong>) → отметьте <strong>Do not allow user to log in to Control Panel</strong> («Запретить вход в панель управления») и нажмите <strong>Save</strong>.</li>
+                <li>
+                  <p><strong>Через SSH (CLI HestiaCP):</strong> выполните команду для каждого рабочего пользователя (например, <code>dockerapps</code> и других обычных пользователей):</p>
+                  <pre><code>sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes</code></pre>
+                </li>
+              </ul>
             </li>
             <li>После установки панели перейдите к <a href="#docs-docker">установке Docker Engine</a> и созданию отдельного пользователя HestiaCP <code>dockerapps</code> для Flow-ra и других Docker-сайтов. <a href="https://hestiacp.com/docs/user-guide/users">Пользователи HestiaCP</a></li>
           </ol>
@@ -789,11 +797,12 @@ sudo systemctl restart docker</code></pre>
               <p>Если файл <code>/etc/docker/daemon.json</code> уже существует, добавьте эти поля в него, не перезаписывая остальные параметры. Ограничение применяется только к новым контейнерам — для уже работающих пересоздайте их (например, повторно запустив <code>./run_docker_prod.sh</code>).</p>
             </li>
             <li>
-              <p>Создайте через CLI HestiaCP отдельного пользователя <code>dockerapps</code> (замените пароль и email), включите ему Bash и выдайте доступ к группе <code>docker</code>. Отдельный пользователь без PHP-сайтов изолирует Flow-ra и Docker от обычных сайтов на сервере (группа <code>docker</code> даёт полномочия уровня root, поэтому её нельзя выдавать пользователям с PHP/CMS), а <code>run_docker_prod.sh</code> запрещает запуск от <code>root</code> и требует, чтобы домен Flow-ra принадлежал пользователю HestiaCP (создание через <code>v-add-user</code>, а не обычный <code>useradd</code>, регистрирует пользователя в панели; имя <code>docker</code> использовать нельзя из-за конфликта с системной группой <code>docker</code>).</p>
+              <p>Создайте через CLI HestiaCP отдельного пользователя <code>dockerapps</code> (замените пароль и email), включите ему Bash, отключите прямой вход в веб-панель и выдайте доступ к группе <code>docker</code>. Отдельный пользователь без PHP-сайтов изолирует Flow-ra и Docker от обычных сайтов на сервере (группа <code>docker</code> даёт полномочия уровня root, поэтому её нельзя выдавать пользователям с PHP/CMS), а <code>run_docker_prod.sh</code> запрещает запуск от <code>root</code> и требует, чтобы домен Flow-ra принадлежал пользователю HestiaCP (создание через <code>v-add-user</code>, а не обычный <code>useradd</code>, регистрирует пользователя в панели; имя <code>docker</code> использовать нельзя из-за конфликта с системной группой <code>docker</code>).</p>
               <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps 'НАДЁЖНЫЙ_ПАРОЛЬ' admin@example.net default
 sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes
 sudo usermod -aG docker dockerapps</code></pre>
-              <p>Чтобы пароль не сохранился в истории bash, начните команду <code>v-add-user</code> с пробела — либо создайте пользователя в веб-панели HestiaCP (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>) и выполните только последнюю команду. Под <code>dockerapps</code> можно разместить и другие ваши Docker-сайты без PHP.</p>
+              <p>Чтобы пароль не сохранился в истории bash, начните команду <code>v-add-user</code> с пробела — либо создайте пользователя в веб-панели HestiaCP (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>, а при редактировании пользователя — <strong>Do not allow user to log in to Control Panel</strong>) и выполните только последнюю команду. Под <code>dockerapps</code> можно разместить и другие ваши Docker-сайты без PHP.</p>
             </li>
             <li>
               <p>Переключитесь в новый сеанс под пользователем <code>dockerapps</code> (например, командой <code>sudo -iu dockerapps</code> из-под вашего SSH-администратора — открывать отдельный прямой SSH-вход для <code>dockerapps</code> не обязательно) и проверьте работу Docker без <code>sudo</code>.</p>
@@ -804,10 +813,10 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="docs-mail">Настройка почтового сервера в HestiaCP</h3>
-          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к <a href="#docs-smtp">шагу 5</a>. Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.</p>
+          <p>Хостер может заранее настроить почтовый сервер на VDS или предоставить отдельный почтовый сервис. Если у вас уже есть SMTP с авторизацией, возьмите у хостера имя сервера, порт с STARTTLS, логин и пароль и переходите к <a href="#docs-smtp-check">шагу 5</a> (проверка SMTP и параметры для <code>configs.json</code>). Для отдельной почтовой услуги используйте DNS-записи из инструкции хостера.</p>
           <p>Запись <code>A</code> домена <code>example.com</code> ведёт на сайт, а запись <code>MX</code> того же домена направляет почту на <code>mail.example.com</code>. Адрес ящика — <code>noreply@example.com</code>. Его можно использовать и при размещении сайта на <code>chat.example.com</code>.</p>
           <ol>
-            <li>В разделе <strong>Mail → Add Mail Domain</strong> добавьте почтовый домен <code>example.com</code> и включите <strong>DKIM</strong> (SSL и Let’s Encrypt включим на шаге 3, после обновления DNS). Откройте домен в разделе <strong>Mail</strong>, нажмите <strong>Add Mail Account</strong> и создайте ящик <code>noreply@example.com</code> с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Настройка почты в HestiaCP</a></li>
+            <li>В HestiaCP переключитесь на пользователя <code>dockerapps</code> (в разделе <strong>Users</strong> кнопка входа под пользователем <code>→</code>, либо войдите сразу под <code>dockerapps</code>). В разделе <strong>Mail → Add Mail Domain</strong> добавьте почтовый домен <code>example.com</code> и включите <strong>DKIM</strong> (SSL и Let’s Encrypt включим на шаге 3, после обновления DNS). Откройте домен в разделе <strong>Mail</strong>, нажмите <strong>Add Mail Account</strong> и создайте ящик <code>noreply@example.com</code> с отдельным паролем. Полный адрес ящика служит логином SMTP и адресом отправителя кодов входа. Почтовый и веб-домен одного имени в HestiaCP должны принадлежать одному пользователю, поэтому создавайте почту сразу под <code>dockerapps</code> — так при добавлении сайта не возникнет конфликта владельца (веб-почта Roundcube работает через системный <code>/run/php/www.sock</code>, поэтому изоляция <code>dockerapps</code> не нарушается). <a href="https://hestiacp.com/docs/user-guide/mail-domains">Настройка почты в HestiaCP</a></li>
             <li>
               <p>Настройте почтовые записи у DNS-провайдера (в HestiaCP значения SPF и DKIM можно взять по значку <strong>DNS</strong> рядом с почтовым доменом; ниже приведён пример для панели DNS Beget — у других провайдеров поля аналогичны; замените <code>&lt;IP-адрес-сервера&gt;</code> на статический публичный IP сервера):</p>
               <ul>
@@ -833,10 +842,16 @@ docker run --rm hello-world</code></pre>
                 <li><strong>Обратная запись <code>PTR</code>:</strong> у провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
               </ul>
             </li>
-            <li><strong>Включите SSL для почты в HestiaCP (через 10–30 минут):</strong> дождитесь обновления DNS, затем в HestiaCP перейдите в <strong>Mail</strong> («Почта»), нажмите редактирование (<strong>Edit</strong>) напротив <code>example.com</code>, включите <strong>Enable SSL for this domain</strong> («Поддержка SSL») и <strong>Use Let's Encrypt to obtain SSL certificate</strong> («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите <strong>Save</strong> («Сохранить»). <em>Проверка:</em> панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.</li>
+            <li><strong>Включите SSL для почты в HestiaCP (через 10–30 минут):</strong> дождитесь обновления DNS, затем в HestiaCP под пользователем <code>dockerapps</code> перейдите в <strong>Mail</strong> («Почта»), нажмите редактирование (<strong>Edit</strong>) напротив <code>example.com</code>, включите <strong>Enable SSL for this domain</strong> («Поддержка SSL») и <strong>Use Let's Encrypt to obtain SSL certificate</strong> («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите <strong>Save</strong> («Сохранить»). <em>Проверка:</em> панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.</li>
             <li>Для прямого обмена почтой с другими серверами нужен TCP-порт <code>25</code> на вход и выход. Проверьте, что провайдер VPS разрешает его. TCP-порт <code>587</code> нужен для SMTP с авторизацией из контейнера <code>backend_l2</code>. Если читаете почту через IMAP-клиент, откройте ему TCP-порт <code>993</code>. При блокировке исходящего <code>25</code> можно настроить внешний <strong>SMTP Relay</strong> в параметрах почтового домена. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Порты и SMTP Relay в HestiaCP</a></li>
+            <li id="docs-smtp-check">
+              <p>Проверьте SMTP и сертификат со своего сервера, подставив имя своего SMTP-сервера (<code>mail.example.com</code> или сервер хостера):</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
             <li id="docs-smtp">
-              <p>В <code>configs.json</code> добавьте следующие поля в уже существующий <code>env</code> сервиса <code>backend_l2</code>. Подставьте данные своего ящика или SMTP-сервиса хостера. Используйте имя SMTP-сервера из сертификата. В примере указан порт <code>587</code> с STARTTLS. <a href="https://nodemailer.com/smtp">SMTP и STARTTLS в Nodemailer</a></p>
+              <p>Подготовьте параметры SMTP — их нужно будет добавить в уже существующий <code>env</code> сервиса <code>backend_l2</code> при настройке <code>/home/dockerapps/web/example.com/private/configs.json</code> в следующем разделе (после создания сайта и клонирования проекта). Подставьте данные своего ящика или SMTP-сервиса хостера и используйте имя SMTP-сервера из сертификата. В примере указан порт <code>587</code> с STARTTLS. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес. <a href="https://nodemailer.com/smtp">SMTP и STARTTLS в Nodemailer</a></p>
               <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
@@ -844,12 +859,6 @@ docker run --rm hello-world</code></pre>
   "EMAIL_PASS": "ПАРОЛЬ_ПОЧТОВОГО_ЯЩИКА",
   "HOST_NAME": "example.com"
 }</code></pre>
-            </li>
-            <li>
-              <p>Проверьте SMTP и сертификат со своего сервера, подставив имя из <code>EMAIL_HOST</code>. После развёртывания Flow-ra проверьте, что письмо с кодом входа приходит на внешний почтовый адрес.</p>
-              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
-  -servername mail.example.com -verify_hostname mail.example.com \
-  -verify_return_error -brief &lt;/dev/null</code></pre>
             </li>
           </ol>
 
@@ -874,6 +883,12 @@ sudo /usr/local/hestia/bin/v-add-letsencrypt-domain dockerapps example.com ''</c
                   </ol>
                 </li>
               </ul>
+              <div class="public-note">
+                <p><strong>Если при добавлении сайта возникает ошибка <code>Error: Mail domain example.com exists</code></strong> (а следующая команда <code>v-add-letsencrypt-domain</code> сообщает <code>Error: web domain example.com doesn't exist</code>, так как сайт не создался): в HestiaCP один и тот же домен не может принадлежать разным пользователям — значит, почтовый домен <code>example.com</code> был ранее создан под другим пользователем (например, под администратором HestiaCP). Перенесите почтовый домен на <code>dockerapps</code> штатной командой <code>v-change-domain-owner</code> — ящик <code>noreply@example.com</code>, его пароль, DKIM-ключ и SSL-сертификат сохранятся, менять DNS не потребуется (Roundcube работает через системный <code>/run/php/www.sock</code>, поэтому изоляция <code>dockerapps</code> не нарушается):</p>
+                <pre><code>sudo /usr/local/hestia/bin/v-change-domain-owner example.com dockerapps
+sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
+                <p>После переноса повторите добавление сайта и выпуск Let’s Encrypt.</p>
+              </div>
             </li>
             <li>
               <p><strong>Скачайте проект из GitHub в <code>/home/dockerapps/web/example.com/private</code></strong> от пользователя <code>dockerapps</code> (например, после <code>sudo -iu dockerapps</code>) и создайте файл конфигурации. HestiaCP создаёт каталог <code>private</code> пустым вместе с сайтом и не открывает его через веб-сервер.</p>
@@ -886,7 +901,7 @@ install -m 600 configs_example.json configs.json</code></pre>
               <ul>
                 <li>укажите выбранное имя сайта в <code>backend_l2.env.HOST_NAME</code> и путь <code>/home/dockerapps/web/example.com/public_html</code> в <code>frontend.docroot</code>;</li>
                 <li>задайте <code>files.pathFilesMount</code> — отдельный каталог для вложений вне репозитория, принадлежащий <code>dockerapps</code> (например, <code>/home/dockerapps/flow-ra-files</code>);</li>
-                <li>заполните <code>ANNOUNCED_IP</code> (статический публичный IP или домен, указывающий на него), пару <code>VAPID_*</code> (можно сгенерировать через <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>) и проверьте <a href="#docs-mail">настройки почты</a>;</li>
+                <li>заполните <code>ANNOUNCED_IP</code> (статический публичный IP или домен, указывающий на него), пару <code>VAPID_*</code> (можно сгенерировать через <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>) и добавьте в <code>backend_l2.env</code> <a href="#docs-smtp">параметры почты</a>;</li>
                 <li>для обоих паролей в блоке <code>postgres</code> требуется не менее 12 символов (для <code>appPassword</code> — без одинарной кавычки); для production Redis укажите <code>redis.password</code> из 32–128 символов <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code> (например, <code>openssl rand -hex 32</code>).</li>
               </ul>
             </li>
@@ -1282,12 +1297,20 @@ sudo bash hst-install.sh \
               </ul>
             </li>
             <li>
-              <p><strong>Enabling two-factor authentication (2FA) is strongly recommended</strong> for the HestiaCP administrator account right away (and later for any other users with web panel access):</p>
+              <p><strong>Enabling two-factor authentication (2FA) is strongly recommended</strong> for the HestiaCP administrator account right away:</p>
               <ol>
                 <li>Sign in to the HestiaCP web panel and click the user button in the top right corner.</li>
                 <li>Check <strong>Enable two-factor authentication</strong> and click <strong>Save</strong>.</li>
                 <li>Scan the generated QR code with an authenticator app (such as Aegis, Bitwarden, or Google Authenticator) and securely save the <strong>Account Recovery Code</strong>. If you lose access to both the app and the recovery code, you can disable 2FA over SSH with <code>sudo /usr/local/hestia/bin/v-delete-user-2fa &lt;user&gt;</code>. <a href="https://hestiacp.com/docs/user-guide/account">HestiaCP account settings</a></li>
               </ol>
+              <p>Instead of setting up separate 2FA QR codes for every account, leave direct web panel login enabled only for the administrator and disable panel login for regular working users (such as <code>dockerapps</code> and any other non-admin HestiaCP users)—you can still switch into them from the administrator account via the <code>→</code> button under <strong>Users</strong>:</p>
+              <ul>
+                <li><strong>Via the web panel:</strong> sign in as the administrator, open the user for editing (<strong>Users → Edit</strong>), check <strong>Do not allow user to log in to Control Panel</strong>, and click <strong>Save</strong>.</li>
+                <li>
+                  <p><strong>Via SSH (HestiaCP CLI):</strong> run this command for each working user (for example, <code>dockerapps</code> and any other regular users):</p>
+                  <pre><code>sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes</code></pre>
+                </li>
+              </ul>
             </li>
             <li>After installing the panel, proceed to <a href="#en-docs-docker">Install Docker Engine</a> to create a dedicated HestiaCP user <code>dockerapps</code> for Flow-ra and other Docker-hosted sites. <a href="https://hestiacp.com/docs/user-guide/users">HestiaCP users</a></li>
           </ol>
@@ -1337,11 +1360,12 @@ sudo systemctl restart docker</code></pre>
               <p>If <code>/etc/docker/daemon.json</code> already exists, merge these keys into it instead of overwriting existing settings. The limit applies only to newly created containers—recreate any existing ones for it to take effect (for example, by re-running <code>./run_docker_prod.sh</code>).</p>
             </li>
             <li>
-              <p>Create a dedicated <code>dockerapps</code> user via the HestiaCP CLI (replace the password and email), enable Bash, and add the user to the <code>docker</code> group. A dedicated user without PHP sites isolates Flow-ra and Docker from regular sites on the server (the <code>docker</code> group grants root-equivalent privileges and must not be given to PHP/CMS users), while <code>run_docker_prod.sh</code> refuses to run as <code>root</code> and requires the Flow-ra domain to belong to a HestiaCP user (using <code>v-add-user</code> instead of plain <code>useradd</code> registers the user in the panel; do not name the user <code>docker</code> because it conflicts with the system <code>docker</code> group).</p>
+              <p>Create a dedicated <code>dockerapps</code> user via the HestiaCP CLI (replace the password and email), enable Bash, disable direct web panel login, and add the user to the <code>docker</code> group. A dedicated user without PHP sites isolates Flow-ra and Docker from regular sites on the server (the <code>docker</code> group grants root-equivalent privileges and must not be given to PHP/CMS users), while <code>run_docker_prod.sh</code> refuses to run as <code>root</code> and requires the Flow-ra domain to belong to a HestiaCP user (using <code>v-add-user</code> instead of plain <code>useradd</code> registers the user in the panel; do not name the user <code>docker</code> because it conflicts with the system <code>docker</code> group).</p>
               <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps 'STRONG_PASSWORD' admin@example.net default
 sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes
 sudo usermod -aG docker dockerapps</code></pre>
-              <p>To keep the password out of bash history, start the <code>v-add-user</code> command with a leading space—or create the user in the HestiaCP web panel (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>) and run only the last command. You can also host your other non-PHP Docker sites under <code>dockerapps</code>.</p>
+              <p>To keep the password out of bash history, start the <code>v-add-user</code> command with a leading space—or create the user in the HestiaCP web panel (<strong>Users → Add User</strong>, <strong>Advanced Options → SSH Access → bash</strong>, and check <strong>Do not allow user to log in to Control Panel</strong> when editing the user) and run only the last command. You can also host your other non-PHP Docker sites under <code>dockerapps</code>.</p>
             </li>
             <li>
               <p>Switch to a new session as <code>dockerapps</code> (for example, with <code>sudo -iu dockerapps</code> from your SSH administrator account—opening a separate direct SSH login for <code>dockerapps</code> is optional) and verify Docker without <code>sudo</code>.</p>
@@ -1352,10 +1376,10 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="en-docs-mail">Set up the mail server in HestiaCP</h3>
-          <p>Your hosting provider may preconfigure a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider and go to <a href="#en-docs-smtp">step 5</a>. For a separate mail service, use the DNS records from your provider’s instructions.</p>
+          <p>Your hosting provider may preconfigure a mail server on your VPS or offer a separate mail service. If you already have authenticated SMTP, get the server name, STARTTLS port, username, and password from your provider and go to <a href="#en-docs-smtp-check">step 5</a> (SMTP verification and the fields for <code>configs.json</code>). For a separate mail service, use the DNS records from your provider’s instructions.</p>
           <p>The <code>A</code> record for <code>example.com</code> points to the website, and the <code>MX</code> record for the same domain directs mail to <code>mail.example.com</code>. The mailbox address is <code>noreply@example.com</code>. You can also use it when hosting the site at <code>chat.example.com</code>.</p>
           <ol>
-            <li>Under <strong>Mail → Add Mail Domain</strong>, add the mail domain <code>example.com</code> and enable <strong>DKIM</strong> (you will enable SSL and Let’s Encrypt in step 3 after DNS updates). Open the domain under <strong>Mail</strong>, select <strong>Add Mail Account</strong>, and create the <code>noreply@example.com</code> mailbox with a separate password. The full mailbox address serves as both the SMTP username and the sender address for sign-in codes. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Mail setup in HestiaCP</a></li>
+            <li>In HestiaCP, switch to the <code>dockerapps</code> user (click the impersonate <code>→</code> icon under <strong>Users</strong>, or sign in directly as <code>dockerapps</code>). Under <strong>Mail → Add Mail Domain</strong>, add the mail domain <code>example.com</code> and enable <strong>DKIM</strong> (you will enable SSL and Let’s Encrypt in step 3 after DNS updates). Open the domain under <strong>Mail</strong>, select <strong>Add Mail Account</strong>, and create the <code>noreply@example.com</code> mailbox with a separate password. The full mailbox address serves as both the SMTP username and the sender address for sign-in codes. In HestiaCP, the mail and web domains for the same domain name must belong to the same user, so create the mail domain under <code>dockerapps</code> from the start to avoid ownership conflicts when adding the site (Roundcube runs via the system <code>/run/php/www.sock</code> pool, so <code>dockerapps</code> isolation is not affected). <a href="https://hestiacp.com/docs/user-guide/mail-domains">Mail setup in HestiaCP</a></li>
             <li>
               <p>Configure the mail DNS records at your DNS provider (in HestiaCP, click the <strong>DNS</strong> icon next to the mail domain to view the SPF and DKIM values; the example below uses the Beget DNS panel—other registrars use equivalent fields; replace <code>&lt;server-ip&gt;</code> with the server’s static public IP):</p>
               <ul>
@@ -1381,10 +1405,16 @@ docker run --rm hello-world</code></pre>
                 <li><strong>Reverse <code>PTR</code> record:</strong> ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
               </ul>
             </li>
-            <li><strong>Enable SSL for mail in HestiaCP (after 10–30 minutes):</strong> wait for DNS to propagate, then open <strong>Mail</strong> in HestiaCP, click <strong>Edit</strong> next to <code>example.com</code>, check <strong>Enable SSL for this domain</strong> and <strong>Use Let's Encrypt to obtain SSL certificate</strong>, and click <strong>Save</strong>. <em>Check:</em> the panel saves the settings without errors and displays the issued Let’s Encrypt certificate.</li>
+            <li><strong>Enable SSL for mail in HestiaCP (after 10–30 minutes):</strong> wait for DNS to propagate, then open <strong>Mail</strong> under <code>dockerapps</code> in HestiaCP, click <strong>Edit</strong> next to <code>example.com</code>, check <strong>Enable SSL for this domain</strong> and <strong>Use Let's Encrypt to obtain SSL certificate</strong>, and click <strong>Save</strong>. <em>Check:</em> the panel saves the settings without errors and displays the issued Let’s Encrypt certificate.</li>
             <li>Direct mail exchange with other servers requires inbound and outbound TCP port <code>25</code>. Verify that your VPS provider allows it. TCP port <code>587</code> is required for authenticated SMTP from the <code>backend_l2</code> container. If you read mail with an IMAP client, open TCP port <code>993</code> for it. If outbound port <code>25</code> is blocked, you can configure an external <strong>SMTP Relay</strong> in the mail domain settings. <a href="https://hestiacp.com/docs/user-guide/mail-domains">Ports and SMTP Relay in HestiaCP</a></li>
+            <li id="en-docs-smtp-check">
+              <p>Verify SMTP and its certificate from your server, substituting your SMTP hostname (<code>mail.example.com</code> or your hosting provider’s server):</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
             <li id="en-docs-smtp">
-              <p>In <code>configs.json</code>, add the following fields to the existing <code>env</code> for the <code>backend_l2</code> service. Substitute the credentials for your mailbox or your hosting provider’s SMTP service. Use the SMTP hostname from its TLS certificate. The example uses port <code>587</code> with STARTTLS. <a href="https://nodemailer.com/smtp">SMTP and STARTTLS in Nodemailer</a></p>
+              <p>Keep the following SMTP parameters ready—you will add them to the existing <code>env</code> of the <code>backend_l2</code> service when configuring <code>/home/dockerapps/web/example.com/private/configs.json</code> in the next section (after creating the site and cloning the repository). Substitute the credentials for your mailbox or your hosting provider’s SMTP service, and use the SMTP hostname from its TLS certificate. The example uses port <code>587</code> with STARTTLS. After deploying Flow-ra, confirm that a sign-in code email arrives at an external email address. <a href="https://nodemailer.com/smtp">SMTP and STARTTLS in Nodemailer</a></p>
               <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
@@ -1392,12 +1422,6 @@ docker run --rm hello-world</code></pre>
   "EMAIL_PASS": "YOUR_MAILBOX_PASSWORD",
   "HOST_NAME": "example.com"
 }</code></pre>
-            </li>
-            <li>
-              <p>Verify SMTP and its certificate from your server, substituting the hostname from <code>EMAIL_HOST</code>. After deploying Flow-ra, confirm that a sign-in code email arrives at an external email address.</p>
-              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
-  -servername mail.example.com -verify_hostname mail.example.com \
-  -verify_return_error -brief &lt;/dev/null</code></pre>
             </li>
           </ol>
 
@@ -1422,6 +1446,12 @@ sudo /usr/local/hestia/bin/v-add-letsencrypt-domain dockerapps example.com ''</c
                   </ol>
                 </li>
               </ul>
+              <div class="public-note">
+                <p><strong>If adding the site fails with <code>Error: Mail domain example.com exists</code></strong> (and the subsequent <code>v-add-letsencrypt-domain</code> command reports <code>Error: web domain example.com doesn't exist</code> because the site was not created): in HestiaCP, the same domain cannot belong to two different users, which means the mail domain <code>example.com</code> was previously created under another user (such as the HestiaCP administrator). Transfer the mail domain to <code>dockerapps</code> using the built-in <code>v-change-domain-owner</code> command—the <code>noreply@example.com</code> mailbox, its password, DKIM key, and SSL certificate are preserved and no DNS changes are required (Roundcube runs through the system <code>/run/php/www.sock</code> pool, so <code>dockerapps</code> isolation remains intact):</p>
+                <pre><code>sudo /usr/local/hestia/bin/v-change-domain-owner example.com dockerapps
+sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
+                <p>After the transfer, repeat adding the site and issuing the Let’s Encrypt certificate.</p>
+              </div>
             </li>
             <li>
               <p><strong>Clone the project from GitHub into <code>/home/dockerapps/web/example.com/private</code></strong> as <code>dockerapps</code> (for example, after <code>sudo -iu dockerapps</code>) and create the configuration file. HestiaCP creates <code>private</code> as an empty directory alongside the site and does not expose it through the web server.</p>
@@ -1434,7 +1464,7 @@ install -m 600 configs_example.json configs.json</code></pre>
               <ul>
                 <li>set <code>backend_l2.env.HOST_NAME</code> to the chosen site name and <code>frontend.docroot</code> to <code>/home/dockerapps/web/example.com/public_html</code>;</li>
                 <li>set <code>files.pathFilesMount</code> to a separate directory outside the repository owned by <code>dockerapps</code> (for example, <code>/home/dockerapps/flow-ra-files</code>);</li>
-                <li>set <code>ANNOUNCED_IP</code> (static public IP or a domain pointing to it), the <code>VAPID_*</code> pair (can be generated with <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>), and check the <a href="#en-docs-mail">mail settings</a>;</li>
+                <li>set <code>ANNOUNCED_IP</code> (static public IP or a domain pointing to it), the <code>VAPID_*</code> pair (can be generated with <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>), and add the <a href="#en-docs-smtp">mail parameters</a> to <code>backend_l2.env</code>;</li>
                 <li>both passwords in the <code>postgres</code> block must be at least 12 characters long (do not use a single quote in <code>appPassword</code>); for production Redis, set <code>redis.password</code> to 32–128 characters from <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code> (for example, <code>openssl rand -hex 32</code>).</li>
               </ul>
             </li>
@@ -1828,12 +1858,20 @@ sudo bash hst-install.sh \
               </ul>
             </li>
             <li>
-              <p><strong>建议立即为 HestiaCP 管理员账户开启双因素身份验证（2FA）</strong>（后续也可为其他能登录网页后台的用户开启）：</p>
+              <p><strong>建议立即为 HestiaCP 管理员账户开启双因素身份验证（2FA）</strong>：</p>
               <ol>
                 <li>登录 HestiaCP 网页管理面板，点击右上角的账户按钮进入账户设置。</li>
                 <li>勾选 <strong>Enable two-factor authentication</strong>，然后点击 <strong>Save</strong>。</li>
                 <li>使用身份验证器应用（如 Aegis、Bitwarden 或 Google Authenticator）扫描生成的二维码，并妥善保存恢复代码（<strong>Account Recovery Code</strong>）。如果同时丢失了验证器和恢复代码，可通过 SSH 执行 <code>sudo /usr/local/hestia/bin/v-delete-user-2fa &lt;user&gt;</code> 关闭 2FA。<a href="https://hestiacp.com/docs/user-guide/account">HestiaCP 账户设置</a></li>
               </ol>
+              <p>为了不必为每个账户单独配置 2FA 二维码，建议仅保留管理员的网页后台直接登录权限，并禁用普通工作用户（例如 <code>dockerapps</code> 及其他非管理员 HestiaCP 用户）的面板登录——之后仍可通过管理员账户在 <strong>Users</strong> 列表中点击 <code>→</code> 切换进入这些用户：</p>
+              <ul>
+                <li><strong>通过网页管理面板：</strong>以管理员身份登录 → 打开对应用户的编辑页面（<strong>Users → Edit</strong>）→ 勾选 <strong>Do not allow user to log in to Control Panel</strong>（禁止登录控制面板）并点击 <strong>Save</strong>。</li>
+                <li>
+                  <p><strong>通过 SSH（HestiaCP CLI）：</strong>为每个普通工作用户（例如 <code>dockerapps</code> 及其他普通用户）执行以下命令：</p>
+                  <pre><code>sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes</code></pre>
+                </li>
+              </ul>
             </li>
             <li>安装面板后，请转到<a href="#zh-docs-docker">安装 Docker Engine</a>，为 Flow-ra 及其他 Docker 站点创建专用的 HestiaCP 用户 <code>dockerapps</code>。<a href="https://hestiacp.com/docs/user-guide/users">HestiaCP 用户</a></li>
           </ol>
@@ -1883,11 +1921,12 @@ sudo systemctl restart docker</code></pre>
               <p>如果 <code>/etc/docker/daemon.json</code> 已存在，请将这些字段合并进去，不要覆盖原有配置。该限制仅对新创建的容器生效——已有容器需要重新创建才会应用（例如重新运行 <code>./run_docker_prod.sh</code>）。</p>
             </li>
             <li>
-              <p>通过 HestiaCP CLI 创建专用的 <code>dockerapps</code> 用户（请替换密码和邮箱），启用 Bash，并将其加入 <code>docker</code> 用户组。使用不含 PHP 站点的专用用户可将 Flow-ra 和 Docker 与服务器上的普通网站隔离（<code>docker</code> 组具有等同于 root 的权限，不能授予运行 PHP/CMS 的用户）；同时 <code>run_docker_prod.sh</code> 禁止以 <code>root</code> 运行，并要求 Flow-ra 域名归 HestiaCP 用户所有（必须用 <code>v-add-user</code> 而非普通的 <code>useradd</code>，才能在面板中注册该用户；用户名也不能叫 <code>docker</code>，以免与系统 <code>docker</code> 组冲突）。</p>
+              <p>通过 HestiaCP CLI 创建专用的 <code>dockerapps</code> 用户（请替换密码和邮箱），启用 Bash，禁用网页后台直接登录，并将其加入 <code>docker</code> 用户组。使用不含 PHP 站点的专用用户可将 Flow-ra 和 Docker 与服务器上的普通网站隔离（<code>docker</code> 组具有等同于 root 的权限，不能授予运行 PHP/CMS 的用户）；同时 <code>run_docker_prod.sh</code> 禁止以 <code>root</code> 运行，并要求 Flow-ra 域名归 HestiaCP 用户所有（必须用 <code>v-add-user</code> 而非普通的 <code>useradd</code>，才能在面板中注册该用户；用户名也不能叫 <code>docker</code>，以免与系统 <code>docker</code> 组冲突）。</p>
               <pre><code>sudo /usr/local/hestia/bin/v-add-user dockerapps '请替换为强密码' admin@example.net default
 sudo /usr/local/hestia/bin/v-change-user-shell dockerapps bash
+sudo /usr/local/hestia/bin/v-change-user-config-value dockerapps LOGIN_DISABLED yes
 sudo usermod -aG docker dockerapps</code></pre>
-              <p>为避免密码保存在 bash 历史记录中，可在 <code>v-add-user</code> 命令前加一个空格；也可以在 HestiaCP 网页后台创建用户（<strong>Users → Add User</strong>，<strong>Advanced Options → SSH Access → bash</strong>），然后仅执行最后一条命令。您也可以在 <code>dockerapps</code> 下托管其他不含 PHP 的自有 Docker 站点。</p>
+              <p>为避免密码保存在 bash 历史记录中，可在 <code>v-add-user</code> 命令前加一个空格；也可以在 HestiaCP 网页后台创建用户（<strong>Users → Add User</strong>，<strong>Advanced Options → SSH Access → bash</strong>，并在编辑用户时勾选 <strong>Do not allow user to log in to Control Panel</strong>），然后仅执行最后一条命令。您也可以在 <code>dockerapps</code> 下托管其他不含 PHP 的自有 Docker 站点。</p>
             </li>
             <li>
               <p>切换到 <code>dockerapps</code> 用户的新会话（例如从您的 SSH 管理员账户执行 <code>sudo -iu dockerapps</code>，无需单独为 <code>dockerapps</code> 开放直接 SSH 登录），并在不使用 <code>sudo</code> 的情况下验证 Docker。</p>
@@ -1898,10 +1937,10 @@ docker run --rm hello-world</code></pre>
           </ol>
 
           <h3 id="zh-docs-mail">在 HestiaCP 中配置邮件服务器</h3>
-          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码，然后直接转到<a href="#zh-docs-smtp">第 5 步</a>。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。</p>
+          <p>主机服务商可能会预先在 VPS 上配置邮件服务器，也可能提供独立的邮件服务。如果已有支持身份验证的 SMTP 服务，请向服务商获取服务器名称、STARTTLS 端口、用户名和密码，然后直接转到<a href="#zh-docs-smtp-check">第 5 步</a>（验证 SMTP 并准备 <code>configs.json</code> 所需参数）。使用独立邮件服务时，请按服务商的说明设置 DNS 记录。</p>
           <p><code>example.com</code> 的 <code>A</code> 记录指向网站，同一域名的 <code>MX</code> 记录将邮件投递到 <code>mail.example.com</code>。邮箱地址为 <code>noreply@example.com</code>。即使网站部署在 <code>chat.example.com</code>，也可以使用这个邮箱。</p>
           <ol>
-            <li>在 <strong>Mail → Add Mail Domain</strong> 中添加邮件域 <code>example.com</code> 并启用 <strong>DKIM</strong>（SSL 和 Let’s Encrypt 将在第 3 步 DNS 生效后开启）。在 <strong>Mail</strong> 中打开该域名，点击 <strong>Add Mail Account</strong>，创建带独立密码的邮箱 <code>noreply@example.com</code>。完整的邮箱地址同时作为 SMTP 登录名和登录验证码的发件人地址。<a href="https://hestiacp.com/docs/user-guide/mail-domains">在 HestiaCP 中配置邮件</a></li>
+            <li>在 HestiaCP 中切换到 <code>dockerapps</code> 用户（在 <strong>Users</strong> 中点击进入该用户的 <code>→</code> 图标，或直接使用 <code>dockerapps</code> 登录）。在 <strong>Mail → Add Mail Domain</strong> 中添加邮件域 <code>example.com</code> 并启用 <strong>DKIM</strong>（SSL 和 Let’s Encrypt 将在第 3 步 DNS 生效后开启）。在 <strong>Mail</strong> 中打开该域名，点击 <strong>Add Mail Account</strong>，创建带独立密码的邮箱 <code>noreply@example.com</code>。完整的邮箱地址同时作为 SMTP 登录名和登录验证码的发件人地址。在 HestiaCP 中，同一域名的邮件域和网站域必须归同一个用户所有，因此一开始就在 <code>dockerapps</code> 下创建邮件域可避免后续添加站点时出现所有权冲突（Roundcube 通过系统级的 <code>/run/php/www.sock</code> 运行，不会破坏 <code>dockerapps</code> 的隔离性）。<a href="https://hestiacp.com/docs/user-guide/mail-domains">在 HestiaCP 中配置邮件</a></li>
             <li>
               <p>在 DNS 服务商处配置邮件相关记录（在 HestiaCP 中点击邮件域旁的 <strong>DNS</strong> 图标即可查看 SPF 和 DKIM 值；以下以 Beget 的 DNS 面板为例，其他 DNS 服务商的字段类似；请将 <code>&lt;服务器IP&gt;</code> 替换为服务器的静态公网 IP）：</p>
               <ul>
@@ -1927,10 +1966,16 @@ docker run --rm hello-world</code></pre>
                 <li><strong>反向记录 <code>PTR</code>：</strong>请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
               </ul>
             </li>
-            <li><strong>在 HestiaCP 中为邮件启用 SSL（10–30 分钟后）：</strong>等待 DNS 生效，然后在 HestiaCP 中打开 <strong>Mail</strong>，点击 <code>example.com</code> 旁的编辑按钮（<strong>Edit</strong>），勾选 <strong>Enable SSL for this domain</strong> 和 <strong>Use Let's Encrypt to obtain SSL certificate</strong>，点击 <strong>Save</strong>。<em>检查：</em>面板无报错保存配置，并显示已签发的 Let’s Encrypt 证书。</li>
+            <li><strong>在 HestiaCP 中为邮件启用 SSL（10–30 分钟后）：</strong>等待 DNS 生效，然后在 HestiaCP 中切换到 <code>dockerapps</code> 用户并打开 <strong>Mail</strong>，点击 <code>example.com</code> 旁的编辑按钮（<strong>Edit</strong>），勾选 <strong>Enable SSL for this domain</strong> 和 <strong>Use Let's Encrypt to obtain SSL certificate</strong>，点击 <strong>Save</strong>。<em>检查：</em>面板无报错保存配置，并显示已签发的 Let’s Encrypt 证书。</li>
             <li>与其他邮件服务器直接交换邮件需要入站和出站 TCP <code>25</code> 端口，请确认 VPS 服务商未封锁该端口。<code>backend_l2</code> 容器进行带身份验证的 SMTP 连接需要 TCP <code>587</code> 端口。如果使用 IMAP 客户端收信，请为其放行 TCP <code>993</code> 端口。如果出站 <code>25</code> 端口被封锁，可在邮件域设置中配置外部 <strong>SMTP Relay</strong>。<a href="https://hestiacp.com/docs/user-guide/mail-domains">HestiaCP 端口与 SMTP Relay</a></li>
+            <li id="zh-docs-smtp-check">
+              <p>在服务器上检查 SMTP 连接与证书（请将 <code>mail.example.com</code> 替换为您的 SMTP 服务器主机名或主机商提供的地址）：</p>
+              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
+  -servername mail.example.com -verify_hostname mail.example.com \
+  -verify_return_error -brief &lt;/dev/null</code></pre>
+            </li>
             <li id="zh-docs-smtp">
-              <p>将下列字段添加到 <code>configs.json</code> 中 <code>backend_l2</code> 服务现有的 <code>env</code> 对象中。请填写您自己的邮箱或主机服务商 SMTP 服务的参数，并使用证书中的 SMTP 服务器主机名。示例使用带 STARTTLS 的 <code>587</code> 端口。<a href="https://nodemailer.com/smtp">Nodemailer 中的 SMTP 与 STARTTLS</a></p>
+              <p>准备好以下 SMTP 参数——在下一节创建站点并克隆项目后配置 <code>/home/dockerapps/web/example.com/private/configs.json</code> 时，需要将它们添加到 <code>backend_l2</code> 服务现有的 <code>env</code> 对象中。请填写您自己的邮箱或主机服务商 SMTP 服务的凭据，并使用证书中的 SMTP 服务器主机名。示例使用带 STARTTLS 的 <code>587</code> 端口。部署 Flow-ra 后，请确认外部邮箱能够收到登录验证码邮件。<a href="https://nodemailer.com/smtp">Nodemailer 中的 SMTP 与 STARTTLS</a></p>
               <pre><code>{
   "EMAIL_HOST": "mail.example.com",
   "EMAIL_PORT": 587,
@@ -1938,12 +1983,6 @@ docker run --rm hello-world</code></pre>
   "EMAIL_PASS": "邮箱密码",
   "HOST_NAME": "example.com"
 }</code></pre>
-            </li>
-            <li>
-              <p>在服务器上替换 <code>EMAIL_HOST</code> 中的主机名，检查 SMTP 连接与证书。部署 Flow-ra 后，请确认外部邮箱能够收到登录验证码邮件。</p>
-              <pre><code>openssl s_client -starttls smtp -connect mail.example.com:587 \
-  -servername mail.example.com -verify_hostname mail.example.com \
-  -verify_return_error -brief &lt;/dev/null</code></pre>
             </li>
           </ol>
 
@@ -1968,6 +2007,12 @@ sudo /usr/local/hestia/bin/v-add-letsencrypt-domain dockerapps example.com ''</c
                   </ol>
                 </li>
               </ul>
+              <div class="public-note">
+                <p><strong>如果添加站点时报错 <code>Error: Mail domain example.com exists</code></strong>（且紧接着的 <code>v-add-letsencrypt-domain</code> 命令因站点未创建而提示 <code>Error: web domain example.com doesn't exist</code>）：这是因为在 HestiaCP 中，同一个域名不能分属不同用户，说明邮件域 <code>example.com</code> 之前创建在了其他用户下（例如 HestiaCP 管理员账户）。使用 HestiaCP 自带的 <code>v-change-domain-owner</code> 命令将邮件域转移给 <code>dockerapps</code> 即可——<code>noreply@example.com</code> 邮箱、密码、DKIM 密钥和 SSL 证书都会保留，无需修改 DNS 记录（Roundcube 通过系统级的 <code>/run/php/www.sock</code> 运行，不会破坏 <code>dockerapps</code> 的隔离性）：</p>
+                <pre><code>sudo /usr/local/hestia/bin/v-change-domain-owner example.com dockerapps
+sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
+                <p>转移完成后，重新执行添加站点和签发 Let’s Encrypt 证书的步骤即可。</p>
+              </div>
             </li>
             <li>
               <p><strong>以 <code>dockerapps</code> 用户从 GitHub 下载项目到 <code>/home/dockerapps/web/example.com/private</code></strong>（例如先执行 <code>sudo -iu dockerapps</code>）并创建配置文件。HestiaCP 会随站点自动创建空的 <code>private</code> 目录，且不会通过 Web 服务器对外公开。</p>
@@ -1980,7 +2025,7 @@ install -m 600 configs_example.json configs.json</code></pre>
               <ul>
                 <li>将所选域名填入 <code>backend_l2.env.HOST_NAME</code>，将 <code>/home/dockerapps/web/example.com/public_html</code> 填入 <code>frontend.docroot</code>；</li>
                 <li>将 <code>files.pathFilesMount</code> 设为仓库目录之外、归 <code>dockerapps</code> 所有的独立附件目录（例如 <code>/home/dockerapps/flow-ra-files</code>）；</li>
-                <li>填写 <code>ANNOUNCED_IP</code>（静态公网 IP 或指向它的域名）和 <code>VAPID_*</code> 密钥对（可通过 <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code> 生成），并检查<a href="#zh-docs-mail">邮件设置</a>；</li>
+                <li>填写 <code>ANNOUNCED_IP</code>（静态公网 IP 或指向它的域名）和 <code>VAPID_*</code> 密钥对（可通过 <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code> 生成），并将<a href="#zh-docs-smtp">邮件参数</a>添加到 <code>backend_l2.env</code>；</li>
                 <li><code>postgres</code> 块中的两个密码均需至少 12 个字符（且 <code>appPassword</code> 中不能包含单引号）；对于生产环境 Redis，请将 <code>redis.password</code> 设为 32–128 个来自 <code>A–Z</code>、<code>a–z</code>、<code>0–9</code>、<code>_</code>、<code>-</code> 的字符（例如 <code>openssl rand -hex 32</code>）。</li>
               </ul>
             </li>
