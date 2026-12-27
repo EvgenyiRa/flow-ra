@@ -58,7 +58,7 @@
                     "VAPID_PUBLIC_KEY":"your_public_key",
                     "VAPID_PRIVATE_KEY":"your_private_key",
                     "VAPID_SUBJECT":"mailto:your-email@example.com",
-                    "REGISTRATION_OFF":0
+                    "REGISTRATION_OFF":1
                 }
             }
         },
