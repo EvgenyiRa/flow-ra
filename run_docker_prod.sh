@@ -83,7 +83,8 @@ project_config() {
   jq -c --arg project "$1" 'first(.projects[] | .[$project] // empty)' "$CONFIG_FILE"
 }
 
-for project in backend_l1 backend_l2 files frontend; do
+NODE_PROJECTS=(backend_l1 backend_l2 files frontend)
+for project in "${NODE_PROJECTS[@]}"; do
   jq -e --arg project "$project" 'any(.projects[]; .[$project].run == 1)' "$CONFIG_FILE" >/dev/null \
     || die "Для production $project.run должен быть равен 1"
 done
@@ -244,16 +245,51 @@ jq -n --argjson resources "$FILES_RESOURCES" \
   '{HTTP_BIND_IP:"0.0.0.0",PATH_FILES_SERVER:"/data/files"} + $resources.workers' > "$RUNTIME_DIR/files.overrides.json"
 write_env files "$FILES_CONFIG" "$RUNTIME_DIR/files.overrides.json" "$RUNTIME_DIR/files.env"
 
-cat > "$RUNTIME_DIR/Dockerfile.backend_l1" <<'EOF'
-ARG NODE_IMAGE
+# Кэш BuildKit сохраняет уже скачанные пакеты между попытками и сборками.
+for project in "${NODE_PROJECTS[@]}"; do
+  npm_deps=--omit=dev
+  if [[ "$project" == frontend ]]; then npm_deps=--include=dev; fi
+  {
+    printf 'ARG NODE_IMAGE=%s\n' "$NODE_IMAGE"
+    cat <<'EOF'
 FROM ${NODE_IMAGE} AS build
-ENV NODE_ENV=production \
-    PIP_BREAK_SYSTEM_PACKAGES=1
+ENV NODE_ENV=production
 WORKDIR /app
+EOF
+    if [[ "$project" == backend_l1 ]]; then
+      cat <<'EOF'
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
     && rm -rf /var/lib/apt/lists/*
+EOF
+    fi
+    cat <<EOF
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
+RUN --mount=type=cache,id=flow-ra-prod-npm,target=/root/.npm <<'NPM_CI'
+set -eu
+set -- $npm_deps --legacy-peer-deps --prefer-offline --maxsockets=5 --color=false
+EOF
+    cat <<'EOF'
+# При обрыве во время загрузки архива npm может завершить ci даже с fetch-retries.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+for delay in 5 15 0; do
+  rc=0
+  npm ci "$@" --fetch-retries=3 --fetch-retry-factor=2 --fetch-retry-mintimeout=2000 2>"$log" || rc=$?
+  cat "$log" >&2
+  if [ "$rc" -eq 0 ]; then break; fi
+  if [ "$delay" -eq 0 ] || ! grep -Eq '^npm (error|ERR!) code (ECONNRESET|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNREFUSED|EAI_AGAIN|EPIPE|E50[0234])$' "$log"; then
+    exit "$rc"
+  fi
+  echo "Сетевая ошибка npm. Повтор npm ci через $delay с." >&2
+  sleep "$delay"
+done
+NPM_CI
+EOF
+  } > "$RUNTIME_DIR/Dockerfile.$project"
+done
+
+cat >> "$RUNTIME_DIR/Dockerfile.backend_l1" <<'EOF'
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
 WORKDIR /app
@@ -268,13 +304,7 @@ RUN node -e "require('./services/patchModules.js').applyPatches()"
 CMD ["node", "index.js"]
 EOF
 
-cat > "$RUNTIME_DIR/Dockerfile.backend_l2" <<'EOF'
-ARG NODE_IMAGE
-FROM ${NODE_IMAGE}
-ENV NODE_ENV=production
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
+cat >> "$RUNTIME_DIR/Dockerfile.backend_l2" <<'EOF'
 COPY index.js ./
 COPY api ./api
 COPY configs/configs.js ./configs/configs.js
@@ -284,13 +314,7 @@ COPY services ./services
 CMD ["node", "index.js"]
 EOF
 
-cat > "$RUNTIME_DIR/Dockerfile.files" <<'EOF'
-ARG NODE_IMAGE
-FROM ${NODE_IMAGE}
-ENV NODE_ENV=production
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
+cat >> "$RUNTIME_DIR/Dockerfile.files" <<'EOF'
 COPY index.js ./
 COPY config ./config
 COPY controllers ./controllers
@@ -298,13 +322,7 @@ COPY services ./services
 CMD ["node", "index.js"]
 EOF
 
-cat > "$RUNTIME_DIR/Dockerfile.frontend" <<'EOF'
-ARG NODE_IMAGE
-FROM ${NODE_IMAGE} AS build
-ENV NODE_ENV=production
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --include=dev --legacy-peer-deps && npm cache clean --force
+cat >> "$RUNTIME_DIR/Dockerfile.frontend" <<'EOF'
 COPY index.html vite.config.js ./
 COPY public ./public
 COPY src ./src
