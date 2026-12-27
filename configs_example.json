@@ -79,6 +79,7 @@
                     "EMAIL_USER":"",
                     "EMAIL_PASS":"",
                     "EMAIL_TO":"",
+                    "HOST_NAME":"",
                     "MAX_GROUPS_PER_USER":10,
                     "EXPORT_WORKERS":2,
                     "LDAP_RUN":0,

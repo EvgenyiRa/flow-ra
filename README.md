@@ -319,17 +319,20 @@ docker exec -it flow-ra_d-pg psql -U <PG_USER> <PG_DB> \
    >
    > После переноса повторите добавление сайта и выпуск Let’s Encrypt.
 
-2. **Скачайте проект из GitHub в `/home/dockerapps/web/example.com/private`** от пользователя `dockerapps` (например, после `sudo -iu dockerapps`) и создайте файл конфигурации. HestiaCP создаёт каталог `private` пустым вместе с сайтом и не открывает его через веб-сервер.
+2. **Подготовьте каталог файлов и скачайте проект из GitHub в `/home/dockerapps/web/example.com/private`** от пользователя `dockerapps` (например, после `sudo -iu dockerapps`), затем создайте файл конфигурации. Команда `mkdir -p` создаёт папку `/home/dockerapps/data/example.com/files` для файлового сервера мессенджера, где будут храниться файлы пользователей; каталог `private` HestiaCP создаёт пустым вместе с сайтом и не открывает его через веб-сервер.
 
    ```bash
+   mkdir -p /home/dockerapps/data/example.com/files
    git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
    cd /home/dockerapps/web/example.com/private
    install -m 600 configs_example.json configs.json
    ```
 
 3. **Настройте `/home/dockerapps/web/example.com/private/configs.json`:**
+   - для `backend_l1` и `backend_l2` смените `APPLICATION_ENV` на `"prod"`;
+   - отключите локальный перехватчик почты Mailpit, задав в блоке `mailpit` значения `"run": 0` и `"forBackendL2": 0`;
    - укажите выбранное имя сайта в `backend_l2.env.HOST_NAME` и путь `/home/dockerapps/web/example.com/public_html` в `frontend.docroot`;
-   - задайте `files.pathFilesMount` — отдельный каталог для вложений вне репозитория, принадлежащий `dockerapps` (например, `/home/dockerapps/flow-ra-files`);
+   - задайте `files.pathFilesMount` — созданный на предыдущем шаге каталог файлового сервера вне репозитория, принадлежащий `dockerapps` (`/home/dockerapps/data/example.com/files`);
    - заполните `ANNOUNCED_IP` (статический публичный IP или домен, указывающий на него), пару `VAPID_*` (можно сгенерировать через `docker run --rm node:26-trixie npx -y web-push generate-vapid-keys`) и добавьте в `backend_l2.env` [параметры почты](#настройка-почтового-сервера-в-hestiacp) (шаг 6 раздела о почте);
    - для обоих паролей в блоке `postgres` требуется не менее 12 символов (для `appPassword` — без одинарной кавычки); для production Redis укажите `redis.password` из 32–128 символов `A–Z`, `a–z`, `0–9`, `_`, `-` (например, `openssl rand -hex 32`).
 

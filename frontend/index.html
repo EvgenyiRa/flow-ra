@@ -891,16 +891,19 @@ sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
               </div>
             </li>
             <li>
-              <p><strong>Скачайте проект из GitHub в <code>/home/dockerapps/web/example.com/private</code></strong> от пользователя <code>dockerapps</code> (например, после <code>sudo -iu dockerapps</code>) и создайте файл конфигурации. HestiaCP создаёт каталог <code>private</code> пустым вместе с сайтом и не открывает его через веб-сервер.</p>
-              <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
+              <p><strong>Подготовьте каталог файлов и скачайте проект из GitHub в <code>/home/dockerapps/web/example.com/private</code></strong> от пользователя <code>dockerapps</code> (например, после <code>sudo -iu dockerapps</code>), затем создайте файл конфигурации. Команда <code>mkdir -p</code> создаёт папку <code>/home/dockerapps/data/example.com/files</code> для файлового сервера мессенджера, где будут храниться файлы пользователей; каталог <code>private</code> HestiaCP создаёт пустым вместе с сайтом и не открывает его через веб-сервер.</p>
+              <pre><code>mkdir -p /home/dockerapps/data/example.com/files
+git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
 cd /home/dockerapps/web/example.com/private
 install -m 600 configs_example.json configs.json</code></pre>
             </li>
             <li>
               <p><strong>Настройте <code>/home/dockerapps/web/example.com/private/configs.json</code>:</strong></p>
               <ul>
+                <li>для <code>backend_l1</code> и <code>backend_l2</code> смените <code>APPLICATION_ENV</code> на <code>"prod"</code>;</li>
+                <li>отключите локальный перехватчик почты Mailpit, задав в блоке <code>mailpit</code> значения <code>"run": 0</code> и <code>"forBackendL2": 0</code>;</li>
                 <li>укажите выбранное имя сайта в <code>backend_l2.env.HOST_NAME</code> и путь <code>/home/dockerapps/web/example.com/public_html</code> в <code>frontend.docroot</code>;</li>
-                <li>задайте <code>files.pathFilesMount</code> — отдельный каталог для вложений вне репозитория, принадлежащий <code>dockerapps</code> (например, <code>/home/dockerapps/flow-ra-files</code>);</li>
+                <li>задайте <code>files.pathFilesMount</code> — созданный на предыдущем шаге каталог файлового сервера вне репозитория, принадлежащий <code>dockerapps</code> (<code>/home/dockerapps/data/example.com/files</code>);</li>
                 <li>заполните <code>ANNOUNCED_IP</code> (статический публичный IP или домен, указывающий на него), пару <code>VAPID_*</code> (можно сгенерировать через <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>) и добавьте в <code>backend_l2.env</code> <a href="#docs-smtp">параметры почты</a>;</li>
                 <li>для обоих паролей в блоке <code>postgres</code> требуется не менее 12 символов (для <code>appPassword</code> — без одинарной кавычки); для production Redis укажите <code>redis.password</code> из 32–128 символов <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code> (например, <code>openssl rand -hex 32</code>).</li>
               </ul>
@@ -1454,16 +1457,19 @@ sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
               </div>
             </li>
             <li>
-              <p><strong>Clone the project from GitHub into <code>/home/dockerapps/web/example.com/private</code></strong> as <code>dockerapps</code> (for example, after <code>sudo -iu dockerapps</code>) and create the configuration file. HestiaCP creates <code>private</code> as an empty directory alongside the site and does not expose it through the web server.</p>
-              <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
+              <p><strong>Create the file storage directory and clone the project from GitHub into <code>/home/dockerapps/web/example.com/private</code></strong> as <code>dockerapps</code> (for example, after <code>sudo -iu dockerapps</code>), then create the configuration file. The <code>mkdir -p</code> command creates <code>/home/dockerapps/data/example.com/files</code> for the messenger’s file server where user files will be stored; HestiaCP creates <code>private</code> as an empty directory alongside the site and does not expose it through the web server.</p>
+              <pre><code>mkdir -p /home/dockerapps/data/example.com/files
+git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
 cd /home/dockerapps/web/example.com/private
 install -m 600 configs_example.json configs.json</code></pre>
             </li>
             <li>
               <p><strong>Configure <code>/home/dockerapps/web/example.com/private/configs.json</code>:</strong></p>
               <ul>
+                <li>for both <code>backend_l1</code> and <code>backend_l2</code>, change <code>APPLICATION_ENV</code> to <code>"prod"</code>;</li>
+                <li>disable the local Mailpit mail catcher by setting <code>"run": 0</code> and <code>"forBackendL2": 0</code> in the <code>mailpit</code> block;</li>
                 <li>set <code>backend_l2.env.HOST_NAME</code> to the chosen site name and <code>frontend.docroot</code> to <code>/home/dockerapps/web/example.com/public_html</code>;</li>
-                <li>set <code>files.pathFilesMount</code> to a separate directory outside the repository owned by <code>dockerapps</code> (for example, <code>/home/dockerapps/flow-ra-files</code>);</li>
+                <li>set <code>files.pathFilesMount</code> to the file server directory created in the previous step outside the repository and owned by <code>dockerapps</code> (<code>/home/dockerapps/data/example.com/files</code>);</li>
                 <li>set <code>ANNOUNCED_IP</code> (static public IP or a domain pointing to it), the <code>VAPID_*</code> pair (can be generated with <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code>), and add the <a href="#en-docs-smtp">mail parameters</a> to <code>backend_l2.env</code>;</li>
                 <li>both passwords in the <code>postgres</code> block must be at least 12 characters long (do not use a single quote in <code>appPassword</code>); for production Redis, set <code>redis.password</code> to 32–128 characters from <code>A–Z</code>, <code>a–z</code>, <code>0–9</code>, <code>_</code>, <code>-</code> (for example, <code>openssl rand -hex 32</code>).</li>
               </ul>
@@ -2015,16 +2021,19 @@ sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps</code></pre>
               </div>
             </li>
             <li>
-              <p><strong>以 <code>dockerapps</code> 用户从 GitHub 下载项目到 <code>/home/dockerapps/web/example.com/private</code></strong>（例如先执行 <code>sudo -iu dockerapps</code>）并创建配置文件。HestiaCP 会随站点自动创建空的 <code>private</code> 目录，且不会通过 Web 服务器对外公开。</p>
-              <pre><code>git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
+              <p><strong>以 <code>dockerapps</code> 用户创建文件存储目录并从 GitHub 下载项目到 <code>/home/dockerapps/web/example.com/private</code></strong>（例如先执行 <code>sudo -iu dockerapps</code>），然后创建配置文件。<code>mkdir -p</code> 命令会创建 <code>/home/dockerapps/data/example.com/files</code>，用于通讯应用的文件服务存放用户文件；HestiaCP 会随站点自动创建空的 <code>private</code> 目录，且不会通过 Web 服务器对外公开。</p>
+              <pre><code>mkdir -p /home/dockerapps/data/example.com/files
+git clone https://github.com/EvgenyiRa/flow-ra.git /home/dockerapps/web/example.com/private
 cd /home/dockerapps/web/example.com/private
 install -m 600 configs_example.json configs.json</code></pre>
             </li>
             <li>
               <p><strong>配置 <code>/home/dockerapps/web/example.com/private/configs.json</code>：</strong></p>
               <ul>
+                <li>将 <code>backend_l1</code> 和 <code>backend_l2</code> 中的 <code>APPLICATION_ENV</code> 改为 <code>"prod"</code>；</li>
+                <li>在 <code>mailpit</code> 块中将 <code>"run"</code> 和 <code>"forBackendL2"</code> 设为 <code>0</code>，以关闭本地测试邮件拦截器 Mailpit；</li>
                 <li>将所选域名填入 <code>backend_l2.env.HOST_NAME</code>，将 <code>/home/dockerapps/web/example.com/public_html</code> 填入 <code>frontend.docroot</code>；</li>
-                <li>将 <code>files.pathFilesMount</code> 设为仓库目录之外、归 <code>dockerapps</code> 所有的独立附件目录（例如 <code>/home/dockerapps/flow-ra-files</code>）；</li>
+                <li>将 <code>files.pathFilesMount</code> 设为上一步在仓库目录之外创建的、归 <code>dockerapps</code> 所有的文件服务目录（<code>/home/dockerapps/data/example.com/files</code>）；</li>
                 <li>填写 <code>ANNOUNCED_IP</code>（静态公网 IP 或指向它的域名）和 <code>VAPID_*</code> 密钥对（可通过 <code>docker run --rm node:26-trixie npx -y web-push generate-vapid-keys</code> 生成），并将<a href="#zh-docs-smtp">邮件参数</a>添加到 <code>backend_l2.env</code>；</li>
                 <li><code>postgres</code> 块中的两个密码均需至少 12 个字符（且 <code>appPassword</code> 中不能包含单引号）；对于生产环境 Redis，请将 <code>redis.password</code> 设为 32–128 个来自 <code>A–Z</code>、<code>a–z</code>、<code>0–9</code>、<code>_</code>、<code>-</code> 的字符（例如 <code>openssl rand -hex 32</code>）。</li>
               </ul>
