@@ -77,7 +77,7 @@ async function waitForOfflineShell(page:Page) {
     const modules=performance.getEntriesByType('resource').filter(entry=>{
       const u=new URL(entry.name);
       return (u.origin===location.origin) && (['script','link'].includes((entry as PerformanceResourceTiming).initiatorType))
-        && (/^\/(?:assets|src|@vite|node_modules)\//.test(u.pathname));
+        && (/^\/(?:assets|src|@vite|@fs|@id|node_modules)\//.test(u.pathname));
     });
     const stored=new Set((await shell.keys()).map(req=>req.url));
     if (names.includes('flow-ra-runtime-v2-dev')) {
@@ -310,15 +310,26 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         const p=await tempCtx.newPage();
         await loadGen(p);
         await logIn(p,USERS[1]);
-        await p.evaluate(()=>new Promise<void>((resolve)=>{
+        await p.evaluate(()=>new Promise<void>((resolve,reject)=>{
+          localStorage.setItem('pw-preference','keep');
           const req=indexedDB.deleteDatabase('flow-ra-session');
           req.onsuccess=()=>resolve();
-          req.onerror=()=>resolve();
-          req.onblocked=()=>resolve();
+          req.onerror=()=>reject(req.error);
+          req.onblocked=()=>reject(new Error('База ключей занята'));
         }));
+        await p.addInitScript(()=>{
+          sessionStorage.setItem('pw-starts',String(Number(sessionStorage.getItem('pw-starts'))+1));
+        });
         await p.reload();
         await expect(p.locator('#user')).toBeVisible({timeout:15_000});
         await expect.poll(()=>p.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+        await expect(p.getByTestId('connection-status')).toBeHidden();
+        await expect(p.locator('#public-page')).toBeVisible();
+        expect((await tempCtx.cookies()).some(c=>c.name==='fkey')).toBe(false);
+        expect(await p.evaluate(()=>({
+          starts:sessionStorage.getItem('pw-starts'),
+          preference:localStorage.getItem('pw-preference')
+        }))).toEqual({starts:'1',preference:'keep'});
       } finally {
         await tempCtx.close();
       }
@@ -414,6 +425,48 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await ctx2.close();
       await ctx3.close();
     }
+  });
+
+  test('Синхронизация сохраняет открытую историю, разрывы поиска и изменения за время загрузки',async ()=>{
+    await loadGen(page1);
+    const result=await page1.evaluate(async ()=>{
+      const source='/src/forms/chatSync.js';
+      const {readChatSnapshot,mergeChatSnapshot}=await import(source);
+      // Непоследовательные id, как в базе с несколькими чатами.
+      const history=Array.from({length:1050},(_,i)=>({id:i*3+1,stage:1,txt:'актуальный',state:2}));
+      type ChatRow=(typeof history)[number] & {gapBefore?:boolean;reacts?:Record<string,number[]>};
+      const old:ChatRow[]=history.map(row=>({...row,txt:'старый'}));
+      const pages=async (rows:typeof history,loaded:typeof old)=>{
+        const before=new Map(loaded.map(row=>[row.id,row]));
+        const snapshot=await readChatSnapshot(7,before,async (p:{lastId?:number;targetId?:number})=>{
+          if (!p.lastId) return {rows:rows.slice(-15),prev:1};
+          const page=rows.filter(r=>(r.id>=p.targetId!) && (r.id<p.lastId!));
+          return {rows:page.slice(0,60),next:Number(page.length>60),prev:0};
+        },()=>true);
+        return {before,snapshot};
+      };
+      const server=history.map((r,i)=>(i===1)?{...r,stage:2,txt:''}:{...r,reacts:{like:[3]}});
+      const {before,snapshot}=await pages(server,old);
+      const current=old.slice();
+      current[0]={...old[0],reacts:{like:[2]}};
+      current[1]={...old[1],reacts:{like:[2]}};
+      current[2]={...old[2],state:-1};
+      const merged=mergeChatSnapshot(before,current,snapshot);
+      const missed=await pages(history,old.slice(0,15));
+      const search=await pages(history,[old[0],{...old.at(-15)!,gapBefore:true},...old.slice(-14)]);
+      return {
+        count:merged.length,gaps:merged.filter((r:any)=>r.gapBefore).length,
+        edited:merged[0],deleted:merged[1],read:merged[2],
+        limited:missed.snapshot.rows.length,
+        limitGap:missed.snapshot.rows.at(-15).gapBefore,
+        searchCount:search.snapshot.rows.length,searchGap:search.snapshot.rows[1].gapBefore
+      };
+    });
+    expect(result).toMatchObject({
+      count:1050,gaps:0,edited:{txt:'актуальный',reacts:{like:[3,2]}},
+      deleted:{txt:'',stage:2,reacts:null},read:{txt:'актуальный',state:-1},
+      limited:915,limitGap:true,searchCount:16,searchGap:true
+    });
   });
 
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{

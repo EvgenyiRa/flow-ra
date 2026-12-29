@@ -46,6 +46,7 @@ import useStoreVideoCall from '../store/videoCall';
 import useStoreMediaSettings,{getUserMediaSettings} from '../store/mediaSettings';
 import usePwaInstallButton from '../store/pwaInstallButton';
 import useConnectionStore from '../store/connection';
+import {readChatSnapshot,mergeChatSnapshot} from './chatSync.js';
 import {tx,txs,getLangTag} from '../i18n.js';
 
 let refTabMsgsGlob=null;
@@ -1777,86 +1778,17 @@ function Chat(props) {
     const before=new Map(prevRows.filter(r=>r.id>0).map(r=>[r.id,r]));
     const active=()=>((refMounted.current) && (isActiveChatTable(table,gid))
       && (useConnectionStore.getState().reconnectSeq===reconnectSeq));
-    const fetchedRows=[];
-    let hasPrev=false;
+    let snapshot;
     try {
-      const tail=await api.chat.getMsgs({groupId:gid});
-      if ((!active()) || (tail?.err) || (!Array.isArray(tail?.rows))) {
-        return;
-      }
-      hasPrev=(tail.prev===1);
-      // Обновляем также старые правки, удаления, ответы и реакции. Пропуски между
-      // результатами поиска не загружаем целиком. Последний диапазон доводим до хвоста,
-      // только если перед хвостом не было намеренного разрыва (gapBefore).
-      const ranges=[];
-      const end=tail.rows[0]?.id;
-      let gapBeforeTail=false;
-      for (const row of before.values()) {
-        if (!end) {
-          break;
-        }
-        if (row.id>=end) {
-          gapBeforeTail=(ranges.length>0) && (row.gapBefore===true);
-          break;
-        }
-        if ((!ranges.length) || (row.gapBefore)) {
-          ranges.push({start:row.id,end:row.id+1});
-        }
-        else {
-          ranges[ranges.length-1].end=row.id+1;
-        }
-      }
-      if ((ranges.length) && (!gapBeforeTail)) {
-        ranges[ranges.length-1].end=end;
-      }
-      // Ограничиваем число страниц на диапазон, чтобы многодневный перерыв не подвесил вкладку;
-      // остаток помечаем разрывом gapBefore для подгрузки по клику.
-      const maxSyncPages=15;
-      let pendingGap=false;
-      for (const range of ranges) {
-        let cursor=range.start,
-            pages=0,
-            rangeStart=(fetchedRows.length>0);
-        while ((cursor<range.end) && (pages<maxSyncPages)) {
-          const page=await api.chat.getMsgs({groupId:gid,lastId:range.end,targetId:cursor});
-          if ((!active()) || (page?.err) || (!Array.isArray(page?.rows))) {
-            return;
-          }
-          ++pages;
-          if (!page.rows.length) {
-            break;
-          }
-          if (!fetchedRows.length) {
-            hasPrev=(page.prev===1);
-          }
-          else if ((rangeStart) || (pendingGap)) {
-            page.rows[0]={...page.rows[0],gapBefore:true};
-          }
-          rangeStart=false;
-          pendingGap=false;
-          fetchedRows.push(...page.rows);
-          const last=page.rows[page.rows.length-1].id;
-          if ((page.next!==1) || (last<cursor)) {
-            break;
-          }
-          cursor=last+1;
-          if (pages>=maxSyncPages) {
-            pendingGap=true;
-          }
-        }
-      }
-      if (tail.rows.length) {
-        if ((fetchedRows.length>0) && ((gapBeforeTail) || (pendingGap))) {
-          fetchedRows.push({...tail.rows[0],gapBefore:true},...tail.rows.slice(1));
-        }
-        else {
-          fetchedRows.push(...tail.rows);
-        }
-      }
+      snapshot=await readChatSnapshot(gid,before,api.chat.getMsgs,active);
     } catch (err) {
       console.error('Ошибка синхронизации сообщений чата',err);
       return;
     }
+    if ((!snapshot) || (!active())) {
+      return;
+    }
+    const fetchedRows=snapshot.rows;
     const members=loadMessageMembers(fetchedRows);
     if (members) {
       await members;
@@ -1868,50 +1800,11 @@ function Chat(props) {
     if ((undelivered.length>0) && (typeof api.chat?.setMsgsStateUser==='function')) {
       api.chat.setMsgsStateUser(gid,undelivered).catch((err)=>console.error('Ошибка подтверждения доставки при синхронизации:',err));
     }
-    const firstFetchedId=fetchedRows[0]?.id;
     table.setState((prev)=>{
       if (!active()) {
         return null;
       }
-      const now=Date.now();
-      const rows=new Map(fetchedRows.map(row=>[row.id,{...row,_timestamp:now}]));
-      let prependedOlder=false;
-      // События WebSocket, отметки прочтения и прокрутка истории могли изменить таблицу за время запроса.
-      for (const row of prev.rows) {
-        if (row.id<=0) {
-          continue;
-        }
-        const prevRow=before.get(row.id);
-        if (prevRow===row) {
-          continue;
-        }
-        if ((firstFetchedId!==undefined) && (row.id<firstFetchedId)) {
-          prependedOlder=true;
-        }
-        const fresh=rows.get(row.id);
-        // Если за время синхронизации изменились только отметка прочтения (applyReadReceipts)
-        // или флаг разрыва (getPrevMsgs), не откатываем свежие правки, удаления и реакции с сервера.
-        if ((fresh) && (prevRow)
-            && (row.txt===prevRow.txt) && (row.stage===prevRow.stage)
-            && (row.reacts===prevRow.reacts) && (row.insdate===prevRow.insdate)) {
-          const merged={...fresh};
-          if (row.state===-1) {
-            merged.state=-1;
-          }
-          if (row.gapBefore!==prevRow.gapBefore) {
-            merged.gapBefore=row.gapBefore;
-          }
-          rows.set(row.id,merged);
-          continue;
-        }
-        rows.set(row.id,row);
-      }
-      const next=[...rows.values()].sort((a,b)=>a.id-b.id);
-      const showPrev=(prependedOlder)?(prev.rows[0]?.id===-1):hasPrev;
-      if ((showPrev) && (next.length)) {
-        next.unshift({id:-1,txt:'',type:-1});
-      }
-      return {rows:next};
+      return {rows:mergeChatSnapshot(before,prev.rows,snapshot)};
     },()=>{
       if (!active()) {
         return;

@@ -32,9 +32,8 @@ function App() {
   },[]);
   useLayoutEffect(()=>{
     const publicPage=document.getElementById('public-page');
-    if (publicPage) {
-      publicPage.hidden=((numAuth===1) || (numAuth===offlineBoot)
-        || ((numAuth===-1) && (Boolean(localStorage.getItem('keyAuth')))));
+    if ((publicPage) && (numAuth!==-1)) {
+      publicPage.hidden=((numAuth===1) || (numAuth===offlineBoot));
     }
   },[numAuth]);
   const setAuth=async()=> {

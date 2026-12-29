@@ -121,8 +121,23 @@ export function delFilesKeyCookie() {
   document.cookie=`${filesKeyCookie}=; Max-Age=0${filesKeyCookieAttrs()}`;
 }
 
+// Истечение сессии не должно сбрасывать данные других приложений того же origin.
+export async function clearInvalidSession(keyAuth) {
+  if ((!keyAuth) || (localStorage.getItem('keyAuth')!==keyAuth)) {
+    return;
+  }
+  localStorage.removeItem('keyAuth');
+  localStorage.removeItem('cachedUser');
+  localStorage.removeItem('isLink');
+  delFilesKeyCookie();
+  await Promise.race([
+    deleteSessionKey(keyAuth).catch(()=>{}),
+    new Promise((resolve)=>setTimeout(resolve,500))
+  ]);
+}
+
 //очистка localStorage с сохранением настроек устройства (список камер/микрофонов и выбранные источники аудио/видео, язык интерфейса),
-//cookie ключа для файлов и неэкспортируемого закрытого ключа сессии из IndexedDB (выход, недействительный ключ)
+//cookie ключа для файлов и неэкспортируемого закрытого ключа сессии из IndexedDB при явном выходе
 const clearLocalStorageKeepMedia=()=>{
   const keyAuth=localStorage.getItem('keyAuth');
   const keep={};
@@ -145,8 +160,14 @@ export async function getAuthorization() {
   if (typeof authorization==='number') {
     return authorization;
   }
-  localStorage.removeItem('cachedUser');
-  const keyAuth=localStorage.getItem('keyAuth');
+  let keyAuth;
+  try {
+    localStorage.removeItem('cachedUser');
+    keyAuth=localStorage.getItem('keyAuth');
+  } catch (err) {
+    // Хранилище может быть отключено настройками браузера.
+    return 0;
+  }
   if (!keyAuth) {
     authorization=0;
     return 0;
@@ -156,12 +177,7 @@ export async function getAuthorization() {
     return 1;
   }
   if (res.invalidSession) {
-    if (localStorage.getItem('keyAuth')===keyAuth) {
-      await Promise.race([
-        clearLocalStorageKeepMedia().catch(()=>{}),
-        new Promise((resolve)=>setTimeout(resolve,500))
-      ]);
-    }
+    await clearInvalidSession(keyAuth);
     authorization=0;
     return 0;
   }

@@ -1240,7 +1240,7 @@ test.describe('Изолированные модульные тесты безо
           if (state.userDeleted) {
             return [];
           }
-          if (sql.includes('rep_users_auth')) {
+          if (sql.includes('a.pub_key')) {
             expect(sql).toContain('a.expires_at>CURRENT_TIMESTAMP');
             expect(sql).not.toContain('a.expires_at IS NULL');
           }
@@ -1251,7 +1251,7 @@ test.describe('Изолированные модульные тесты безо
             pub_key:defaultTestKeyPair.pubKey,
             auth_ip:'test'
           };
-          if (sql.includes('rep_users_auth')) {
+          if (sql.includes('a.pub_key')) {
             await state.onRestore?.();
           }
           return [snapshot];
@@ -1268,6 +1268,8 @@ test.describe('Изолированные модульные тесты безо
           return await work({
             query:async (sql:string,params:any[])=>{
               if (sql.includes('SET state=true')) {
+                expect(sql).toContain('a.expires_at>CURRENT_TIMESTAMP');
+                expect(sql).not.toContain('a.expires_at IS NULL');
                 if (state.authMissing) {
                   return {rows:[]};
                 }

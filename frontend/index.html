@@ -495,6 +495,12 @@
   <body>
     <div id="root"></div>
     <div id="public-page">
+      <script>
+        // До загрузки React документация не должна мелькать при восстановлении сессии.
+        try {
+          document.getElementById('public-page').hidden=Boolean(localStorage.getItem('keyAuth'));
+        } catch (err) {}
+      </script>
       <header class="public-header">
         <div class="public-header__inner">
           <a class="public-brand" href="#root" aria-label="Flow-ra — к форме входа">Flow<span>-ra</span></a>
