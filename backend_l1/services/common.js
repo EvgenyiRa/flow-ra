@@ -61,8 +61,17 @@ module.exports.getCookie=getCookie;
 
 // Отдельный секрет всех воркеров L1. После рестарта новое подтверждение выдаст authRes.
 // При каждом запросе контроллер дополнительно проверяет действующую сессию и права.
-const filesTag=(key)=>createHmac('sha256',process.env.L1_FILES_SECRET).update(key).digest('base64url');
-module.exports.issueFilesKey=(key)=>key+'.'+filesTag(key);
+const filesTag=(key)=>{
+  const secret=process.env.L1_FILES_SECRET;
+  if ((typeof secret!=='string') || (secret.length===0) || (typeof key!=='string') || (key.length===0)) {
+    return null;
+  }
+  return createHmac('sha256',secret).update(key).digest('base64url');
+};
+module.exports.issueFilesKey=(key)=>{
+  const tag=filesTag(key);
+  return (tag)?`${key}.${tag}`:null;
+};
 module.exports.getFilesKey=(req)=>{
   const cookie=getCookie(req,filesKeyCookie);
   if ((!cookie) || (cookie.length>133)) {
@@ -74,7 +83,11 @@ module.exports.getFilesKey=(req)=>{
   if ((split<=0) || (split>=90) || (!/^[A-Za-z0-9_-]{43}$/.test(tag))) {
     return null;
   }
-  return (timingSafeEqual(Buffer.from(tag),Buffer.from(filesTag(key))))?key:null;
+  const expected=filesTag(key);
+  if ((!expected) || (expected.length!==tag.length)) {
+    return null;
+  }
+  return (timingSafeEqual(Buffer.from(tag),Buffer.from(expected)))?key:null;
 }
 
 module.exports.checkRequired=(valueIn)=> {

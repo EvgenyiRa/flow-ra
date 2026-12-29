@@ -156,7 +156,25 @@ if (!dev) {
     }
   }
 }
-const revision=(dev)?'dev':manifest.find(entry=>entryUrl(entry).pathname==='/index.html')?.revision;
+// Хэшируем все записи манифеста (URL + ревизия), чтобы обновление любого чанка или ресурса
+// создавало отдельный SHELL_CACHE и не трогало кэш активного Service Worker до activate.
+const manifestRevision=(items)=>{
+  const parts=items
+    .map((entry)=>((typeof entry==='string')?entry:`${entry.url}:${entry.revision ?? ''}`))
+    .sort();
+  let h1=0x811c9dc5,h2=0x9e3779b1;
+  for (const part of parts) {
+    for (let i=0;i<part.length;i++) {
+      const ch=part.charCodeAt(i);
+      h1=Math.imul(h1^ch,0x01000193);
+      h2=Math.imul(h2^(ch+(i&255)),0x85ebca6b);
+    }
+    h1=Math.imul(h1^10,0x01000193);
+    h2=Math.imul(h2^10,0x85ebca6b);
+  }
+  return `${(h1>>>0).toString(16).padStart(8,'0')}${(h2>>>0).toString(16).padStart(8,'0')}`;
+};
+const revision=(dev)?'dev':manifestRevision(manifest);
 const SHELL_CACHE='flow-ra-shell-v2-'+revision,
       RUNTIME_CACHE='flow-ra-runtime-v2-dev';
 
@@ -164,7 +182,7 @@ const isDevAsset=(url)=>{
   if ((!dev) || (url.origin!==self.location.origin)) {
     return false;
   }
-  return /^\/(?:src\/|node_modules\/|@vite\/|@id\/|@react-refresh$|img\/|fonts\/)/.test(url.pathname);
+  return /^\/(?:src\/|node_modules\/|@vite\/|@id\/|@fs\/|@react-refresh$|img\/|fonts\/)/.test(url.pathname);
 };
 const cacheable=(res)=>((res.status===200) && (!res.redirected) && (res.type==='basic')
   && (!/text\/html/i.test(res.headers.get('content-type') || '')));

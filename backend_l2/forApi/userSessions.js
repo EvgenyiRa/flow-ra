@@ -97,7 +97,7 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang,ip=null,userAg
                         WHERE p.user_id=a.user_id AND p.endpoint=$4) AS subscribed
            FROM rep_users_auth a JOIN rep_users u ON u.user_id=a.user_id
           WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3 AND u.status=4
-            AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)`
+            AND a.expires_at>CURRENT_TIMESTAMP`
   });
   if ((row) && (typeof row.pub_key==='string') && (row.pub_key===obj.pubKey)) {
     const ttl=Math.max(60,+configs.redis.ex || 2592000),
@@ -123,7 +123,7 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang,ip=null,userAg
             WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3
               AND u.user_id=a.user_id AND u.status=4
               AND a.pub_key=$10
-              AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)
+              AND a.expires_at>CURRENT_TIMESTAMP
         RETURNING a.id`,[...params,visContacts,pwaEndpoint,lang,ttl,nextIp || null,ua,obj.pubKey]);
         if (!rows.length) {
           // Ключ, открытый ключ, срок или статус уже изменился. Удалим устаревшую сессию после транзакции.

@@ -33,7 +33,8 @@ function App() {
   useLayoutEffect(()=>{
     const publicPage=document.getElementById('public-page');
     if (publicPage) {
-      publicPage.hidden=((numAuth===1) || (numAuth===offlineBoot));
+      publicPage.hidden=((numAuth===1) || (numAuth===offlineBoot)
+        || ((numAuth===-1) && (Boolean(localStorage.getItem('keyAuth')))));
     }
   },[numAuth]);
   const setAuth=async()=> {

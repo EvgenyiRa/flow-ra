@@ -148,13 +148,25 @@ export async function getAuthorization() {
   localStorage.removeItem('cachedUser');
   const keyAuth=localStorage.getItem('keyAuth');
   if (!keyAuth) {
+    authorization=0;
     return 0;
   }
   const res=await reconnect();
   if (res.auth) {
     return 1;
   }
-  if ((res.invalidSession) || (localStorage.getItem('keyAuth')!==keyAuth)) {
+  if (res.invalidSession) {
+    if (localStorage.getItem('keyAuth')===keyAuth) {
+      await Promise.race([
+        clearLocalStorageKeepMedia().catch(()=>{}),
+        new Promise((resolve)=>setTimeout(resolve,500))
+      ]);
+    }
+    authorization=0;
+    return 0;
+  }
+  if (localStorage.getItem('keyAuth')!==keyAuth) {
+    authorization=0;
     return 0;
   }
   markOfflineBoot();

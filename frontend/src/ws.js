@@ -1142,7 +1142,14 @@ const reconnect=()=>{
       reconnectPromise=null;
       if ((!manualWsClose) && (localStorage.getItem('keyAuth')===keyAuth)) {
         if (res.invalidSession) {
-          revokeLocalSessionAndReload();
+          if (isMountedSession()) {
+            revokeLocalSessionAndReload();
+          }
+          else {
+            wsStat.keyAuth=undefined;
+            clearAutoReconnect();
+            useConnectionStore.getState().setStatus(((typeof navigator!=='undefined') && (navigator.onLine===false))?'offline':'connected');
+          }
         }
         else if (!isWsConnected()) {
           useConnectionStore.getState().setStatus('offline');
@@ -1512,9 +1519,11 @@ let wsCloseCurrent=null,
     lastProbeOkAt=0;
 
 const isWsConnected=()=>Boolean((wsStat.auth) && (wsStat.connect) && (wsClient?.readyState===WebSocket.OPEN));
+const isMountedSession=()=>(hasEverAuthed) || (needsSyncOnAuth);
 
 const markOfflineBoot=()=>{
   needsSyncOnAuth=true;
+  wsStat.keyAuth=localStorage.getItem('keyAuth') || undefined;
   useConnectionStore.getState().setStatus('offline');
   scheduleAutoReconnect();
 };
@@ -1957,7 +1966,9 @@ const init=(login,pwd,extra)=> {
               wsStat.keyAuth=dataP.data.key;
               //ключ для скачивания файлов (/files) - в cookie: ставится до resolveInit, то есть раньше,
               //чем после входа/восстановления сессии отрисуются картинки и видео
-              setFilesKeyCookie(dataP.data.filesKey);
+              if (typeof dataP.data.filesKey==='string') {
+                setFilesKeyCookie(dataP.data.filesKey);
+              }
               wsStat.user=dataP.data.user;
               syncAuthUser(dataP.data.user);
               rtcH264Off=(dataP.data.rtcH264Off===true);
@@ -2223,7 +2234,14 @@ const init=(login,pwd,extra)=> {
             }
             else if (((wasAuthed) || (isRestore) || (needsSyncOnAuth)) && (localStorage.getItem('keyAuth')!==null)) {
               if ((wsStat.invalidSession) && (localStorage.getItem('keyAuth')===login)) {
-                revokeLocalSessionAndReload();
+                if (isMountedSession()) {
+                  revokeLocalSessionAndReload();
+                }
+                else {
+                  wsStat.keyAuth=undefined;
+                  clearAutoReconnect();
+                  useConnectionStore.getState().setStatus(((typeof navigator!=='undefined') && (navigator.onLine===false))?'offline':'connected');
+                }
               }
               else {
                 useConnectionStore.getState().setStatus('offline');

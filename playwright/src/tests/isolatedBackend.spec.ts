@@ -1240,6 +1240,10 @@ test.describe('Изолированные модульные тесты безо
           if (state.userDeleted) {
             return [];
           }
+          if (sql.includes('rep_users_auth')) {
+            expect(sql).toContain('a.expires_at>CURRENT_TIMESTAMP');
+            expect(sql).not.toContain('a.expires_at IS NULL');
+          }
           const snapshot={
             hash:'h'+state.version,
             rights_version:state.version,
@@ -1690,6 +1694,12 @@ test.describe('Изолированные модульные тесты безо
     expect(read('session.1')).toBeNull();
     expect(read(ticket.replace('session.1','session.2'))).toBeNull();
     expect(read(ticket.slice(0,-1))).toBeNull();
+
+    const noSecret=runIsolated('backend_l1/services/common.js',{
+      'node:crypto':crypto,'./redis.js':{},'../configs/configs.js':{}
+    },{process:{env:{}}});
+    expect(noSecret.issueFilesKey('session.1')).toBeNull();
+    expect(noSecret.getFilesKey({headers:{cookie:'fkey='+encodeURIComponent(ticket)}})).toBeNull();
   });
 
   test('L1 filesSet: прерванная загрузка очищает подготовленные файлы без регистрации билета',async ()=>{
