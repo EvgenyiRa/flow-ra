@@ -148,7 +148,8 @@ module.exports=async (params,authKey)=> {
                               then exists(Select 1
                                             From rep_users_auth rua
                                            Where rua.user_id=g.id
-                                             and rua.state=true)
+                                             and rua.state=true and rua.key_socket is not null
+                                             and rua.expires_at>CURRENT_TIMESTAMP)
                             else null
                        end is_online
                   From gen g
@@ -177,6 +178,7 @@ module.exports=async (params,authKey)=> {
         }
       } catch (err) {
         console.log('err chat.getContacts',err);
+        return false;
       }
     }
     return result;

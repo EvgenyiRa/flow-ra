@@ -25,17 +25,19 @@ module.exports=async (authKey)=>{
                  FROM rep_users_auth
                 WHERE user_id=$1
                   AND key_socket IS NOT NULL
-                  AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)
-                ORDER BY (id=$2) DESC, COALESCE(last_active,updstate,insdate) DESC, id DESC
-                LIMIT 100`
+                  AND pub_key IS NOT NULL AND expires_at>CURRENT_TIMESTAMP
+                ORDER BY (id=$2) DESC, COALESCE(last_active,updstate,insdate) DESC, id DESC`
         });
         const sessions=[];
-        if (rows.length>0) {
-          const redisKeys=rows.map((r)=>'usr_'+r.key_socket);
+        for (let offset=0;offset<rows.length;offset+=100) {
+          const batch=rows.slice(offset,offset+100);
+          const redisKeys=batch.map((r)=>'usr_'+r.key_socket);
           const rawVals=await sessionRedis(client=>client.mGet(redisKeys));
-          for (let i=0;i<rows.length;i++) {
-            const row=rows[i];
-            if ((rawVals[i]===null) || (common.isRevoked(row.key_socket))) {
+          for (let i=0;i<batch.length;i++) {
+            const row=batch[i],
+                  session=(rawVals[i])?JSON.parse(rawVals[i]):null;
+            if ((!session) || (session.pending) || (+session.id!==+userObj.id)
+                || (+session.authId!==+row.id) || (common.isRevoked(row.key_socket))) {
               continue;
             }
             sessions.push({

@@ -141,209 +141,135 @@ self.addEventListener('notificationclick', (event) => {
 self.__precacheManifest=self.__WB_MANIFEST;
 
 //---------- офлайн-загрузка интерфейса PWA (App Shell + статика) ----------
-const SHELL_CACHE='flow-ra-shell-v1',
-      RUNTIME_CACHE='flow-ra-runtime-v1',
-      KEEP_CACHES=new Set([pushDictCache,SHELL_CACHE,RUNTIME_CACHE]);
+// В сборке список и ревизии статических файлов подставляет Vite. В режиме
+// разработки сохраняем точные URL модулей, включая параметры импорта.
+const manifest=self.__precacheManifest;
+const dev=!Array.isArray(manifest);
+const entryUrl=(entry)=>new URL((typeof entry==='string')?entry:entry.url,self.location.origin);
+const shellUrls=new Set([new URL('/index.html',self.location.origin).href]);
+if (!dev) {
+  for (const entry of manifest) {
+    const url=entryUrl(entry);
+    if ((url.origin===self.location.origin) && (!url.pathname.startsWith('/book'))
+        && (!/^\/(?:auth|api|files|export|gateway)(?:\/|$)/.test(url.pathname))) {
+      shellUrls.add(url.href);
+    }
+  }
+}
+const revision=(dev)?'dev':manifest.find(entry=>entryUrl(entry).pathname==='/index.html')?.revision;
+const SHELL_CACHE='flow-ra-shell-v2-'+revision,
+      RUNTIME_CACHE='flow-ra-runtime-v2-dev';
 
-//приватные и динамические маршруты сервера никогда не попадают в кэш Service Worker
-const shouldBypassCache=(url)=>{
-    if (url.origin!==self.location.origin) {
-        return true;
-    }
-    const p=url.pathname;
-    if ((p==='/sw.js') || (p==='/api') || (p.startsWith('/api/'))
-        || (p==='/auth') || (p.startsWith('/auth/'))
-        || (p==='/files') || (p.startsWith('/files/'))
-        || (p==='/export') || (p.startsWith('/export/'))
-        || (p==='/gateway') || (p.startsWith('/gateway/'))
-        || (p.startsWith('/book'))) {
-        return true;
-    }
+const isDevAsset=(url)=>{
+  if ((!dev) || (url.origin!==self.location.origin)) {
     return false;
+  }
+  return /^\/(?:src\/|node_modules\/|@vite\/|@id\/|@react-refresh$|img\/|fonts\/)/.test(url.pathname);
 };
+const cacheable=(res)=>((res.status===200) && (!res.redirected) && (res.type==='basic')
+  && (!/text\/html/i.test(res.headers.get('content-type') || '')));
 
-const getPrecacheUrls=()=>{
-    const urls=new Set(['/','/index.html']);
-    if (Array.isArray(self.__precacheManifest)) {
-        for (const entry of self.__precacheManifest) {
-            const raw=(typeof entry==='string')?entry:entry?.url;
-            if ((typeof raw==='string') && (raw.length>0)) {
-                const normalized=(raw.startsWith('/'))?raw:`/${raw}`;
-                try {
-                    const u=new URL(normalized,self.location.origin);
-                    if (!shouldBypassCache(u)) {
-                        urls.add(u.pathname+u.search);
-                    }
-                } catch (err) {}
-            }
-        }
-    }
-    else {
-        //базовые файлы оболочки для dev-режима (без сборочного манифеста)
-        for (const path of [
-            '/favicon.svg',
-            '/apple-touch-icon.png',
-            '/web-app-manifest-192x192.png',
-            '/web-app-manifest-512x512.png',
-            '/site.webmanifest',
-            '/img/flow-horizon.webp',
-            '/img/raVideoChat.webp',
-            '/img/shore-wind.svg',
-            '/img/wave-crests.svg'
-        ]) {
-            urls.add(path);
-        }
-    }
-    return [...urls];
-};
-
-const isCacheableResponse=(res)=>Boolean((res) && (res.ok) && (res.status===200) && ((res.type==='basic') || (res.type==='default')));
-
-const precacheAppShell=async ()=>{
-    const cache=await caches.open(SHELL_CACHE);
-    const urls=getPrecacheUrls();
-    const reloadOpt=(Array.isArray(self.__precacheManifest))?{cache:'reload'}:{};
-    await Promise.allSettled(urls.map(async (url)=>{
-        try {
-            const res=await fetch(url,reloadOpt);
-            if (isCacheableResponse(res)) {
-                await cache.put(url,res.clone());
-            }
-        } catch (err) {}
-    }));
-};
-
-const cleanupStaleShell=async ()=>{
-    if (!Array.isArray(self.__precacheManifest)) {
-        return;
-    }
-    const expected=new Set(getPrecacheUrls().map((u)=>new URL(u,self.location.origin).href));
-    const cache=await caches.open(SHELL_CACHE);
-    const keys=await cache.keys();
-    await Promise.all(keys.filter((req)=>!expected.has(req.url)).map((req)=>cache.delete(req)));
-};
-
-const warmRuntimeCache=async (rawUrls)=>{
+// Ограничиваем число параллельных запросов к Vite при первом открытии.
+let warming=Promise.resolve();
+const warmRuntimeCache=(rawUrls)=>{
+  if (!dev) {
+    return Promise.resolve();
+  }
+  warming=warming.catch(()=>{}).then(async ()=>{
     const cache=await caches.open(RUNTIME_CACHE);
-    const list=[];
+    const urls=new Set();
     for (const raw of rawUrls) {
-        if (list.length>=400) {
-            break;
+      try {
+        const url=new URL(raw,self.location.origin);
+        if (isDevAsset(url)) {
+          urls.add(url.href);
         }
-        try {
-            const u=new URL(raw,self.location.origin);
-            if (!shouldBypassCache(u)) {
-                list.push(u.href);
-            }
-        } catch (err) {}
+      } catch (err) {}
     }
-    await Promise.allSettled(list.map(async (href)=>{
-        try {
-            if (await cache.match(href)) {
-                return;
-            }
-            const res=await fetch(href,{credentials:'same-origin'});
-            if (isCacheableResponse(res)) {
-                await cache.put(href,res.clone());
-            }
-        } catch (err) {}
-    }));
+    const list=[...urls];
+    for (let i=0;i<list.length;i+=16) {
+      await Promise.allSettled(list.slice(i,i+16).map(async href=>{
+        if (!(await cache.match(href,{ignoreVary:true}))) {
+          const res=await fetch(href);
+          if (cacheable(res)) {
+            await cache.put(href,res);
+          }
+        }
+      }));
+    }
+  });
+  return warming;
 };
 
-const matchOfflineNavigation=async (request)=>{
-    const shell=await caches.open(SHELL_CACHE);
-    return (await shell.match(request,{ignoreSearch:true,ignoreVary:true}))
-        || (await shell.match('/index.html',{ignoreVary:true}))
-        || (await shell.match('/',{ignoreVary:true}))
-        || (await caches.match('/index.html',{ignoreVary:true}))
-        || (await caches.match('/',{ignoreVary:true}));
-};
-
-self.addEventListener('install',(event)=>{
-    event.waitUntil((async ()=>{
-        await precacheAppShell();
-        await self.skipWaiting();
-    })());
+self.addEventListener('install',event=>{
+  event.waitUntil((async ()=>{
+    const cache=await caches.open(SHELL_CACHE);
+    // addAll атомарен. Ошибка получения хотя бы одного ресурса оставляет прежний SW активным.
+    await cache.addAll([...shellUrls].map(href=>new Request(href,{cache:'reload',redirect:'error'})));
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate',(event)=>{
-    event.waitUntil((async ()=>{
-        const names=await caches.keys();
-        await Promise.all(names.filter((n)=>!KEEP_CACHES.has(n)).map((n)=>caches.delete(n)));
-        await cleanupStaleShell();
-        await self.clients.claim();
-    })());
+self.addEventListener('activate',event=>{
+  event.waitUntil((async ()=>{
+    const keep=new Set([SHELL_CACHE]);
+    if (dev) {
+      keep.add(RUNTIME_CACHE);
+    }
+    for (const name of await caches.keys()) {
+      if ((/^flow-ra-(shell|runtime)-v/.test(name)) && (!keep.has(name))) {
+        await caches.delete(name);
+      }
+    }
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch',(event)=>{
-    const req=event.request;
-    if (req.method!=='GET') {
-        return;
+self.addEventListener('fetch',event=>{
+  const req=event.request;
+  if ((req.method!=='GET') || (req.headers.has('authorization')) || (req.headers.has('token'))
+      || (req.headers.has('range'))) {
+    return;
+  }
+  const url=new URL(req.url);
+  if (url.origin!==self.location.origin) {
+    return;
+  }
+  if (req.mode==='navigate') {
+    if ((url.pathname==='/') || (url.pathname==='/index.html')) {
+      event.respondWith(fetch(req).catch(async err=>{
+        const cache=await caches.open(SHELL_CACHE);
+        const index=await cache.match('/index.html',{ignoreVary:true});
+        if (!index) {
+          throw err;
+        }
+        return index;
+      }));
     }
-    let url;
-    try {
-        url=new URL(req.url);
-    } catch (err) {
-        return;
-    }
-    if (shouldBypassCache(url)) {
-        return;
-    }
-    //Навигация (открытие/перезагрузка SPA): Network-First с офлайн-откатом на кэшированный index.html
-    if (req.mode==='navigate') {
-        event.respondWith((async ()=>{
-            try {
-                const res=await fetch(req);
-                if (isCacheableResponse(res)) {
-                    const shell=await caches.open(SHELL_CACHE);
-                    shell.put(req,res.clone()).catch(()=>{});
-                    if ((url.pathname==='/') || (url.pathname==='/index.html')) {
-                        shell.put('/',res.clone()).catch(()=>{});
-                        shell.put('/index.html',res.clone()).catch(()=>{});
-                    }
-                }
-                return res;
-            } catch (err) {
-                const cached=await matchOfflineNavigation(req);
-                if (cached) {
-                    return cached;
-                }
-                throw err;
-            }
-        })());
-        return;
-    }
-    //Хэшированные бандлы production-сборки (/assets/*): Cache-First (мгновенный офлайн-старт)
-    if (url.pathname.startsWith('/assets/')) {
-        event.respondWith((async ()=>{
-            const cached=await caches.match(req);
-            if (cached) {
-                return cached;
-            }
-            const res=await fetch(req);
-            if (isCacheableResponse(res)) {
-                const runtime=await caches.open(RUNTIME_CACHE);
-                runtime.put(req,res.clone()).catch(()=>{});
-            }
-            return res;
-        })());
-        return;
-    }
-    //Остальные статические ресурсы интерфейса и модули dev-сервера: Network-First с офлайн-откатом в кэш
+    return;
+  }
+  if (shellUrls.has(url.href)) {
     event.respondWith((async ()=>{
-        try {
-            const res=await fetch(req);
-            if (isCacheableResponse(res)) {
-                const runtime=await caches.open(RUNTIME_CACHE);
-                runtime.put(req,res.clone()).catch(()=>{});
-            }
-            return res;
-        } catch (err) {
-            const cached=(await caches.match(req,{ignoreVary:true})) || (await caches.match(req,{ignoreSearch:true,ignoreVary:true}));
-            if (cached) {
-                return cached;
-            }
-            throw err;
-        }
+      const cache=await caches.open(SHELL_CACHE);
+      return (await cache.match(req,{ignoreVary:true})) || fetch(req);
     })());
+  }
+  else if (isDevAsset(url)) {
+    event.respondWith((async ()=>{
+      const cache=await caches.open(RUNTIME_CACHE);
+      try {
+        const res=await fetch(req);
+        if (cacheable(res)) {
+          await cache.put(req,res.clone()).catch(()=>{});
+        }
+        return res;
+      } catch (err) {
+        const cached=await cache.match(req,{ignoreVary:true});
+        if (!cached) {
+          throw err;
+        }
+        return cached;
+      }
+    })());
+  }
 });

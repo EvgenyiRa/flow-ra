@@ -6,12 +6,12 @@ import {getTableContactsRef} from './Aside';
 if ('serviceWorker' in navigator) {
   //Прогрев кэша Service Worker ресурсами текущей страницы для офлайн-открытия PWA (включая dev-режим)
   const warmOfflineShell=(sw)=>{
-    if ((!sw) || (typeof performance?.getEntriesByType!=='function')) {
+    if ((!import.meta.env.DEV) || (!sw) || (typeof performance?.getEntriesByType!=='function')) {
       return;
     }
     const urls=[];
     for (const entry of performance.getEntriesByType('resource')) {
-      if (typeof entry?.name==='string') {
+      if ((typeof entry?.name==='string') && (['script','link','css','img'].includes(entry.initiatorType))) {
         urls.push(entry.name);
       }
     }

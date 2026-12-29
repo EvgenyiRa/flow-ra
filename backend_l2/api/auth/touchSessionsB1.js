@@ -32,7 +32,7 @@ module.exports=async (authIds,b1Key)=>{
               SET last_active=CURRENT_TIMESTAMP,
                   expires_at=CURRENT_TIMESTAMP+($2*INTERVAL '1 second')
             WHERE id=ANY($1::numeric[])
-              AND key_socket IS NOT NULL`
+              AND key_socket IS NOT NULL AND expires_at>CURRENT_TIMESTAMP`
     });
     return true;
   } catch (err) {

@@ -20,18 +20,18 @@ import {isSafari} from './browser.js';
 
 //главная страница - компонент уровня модуля: объявленный внутри Main, он был бы новым типом на каждый рендер Main
 //(сворачивание меню и т.п.), и React каждый раз перемонтировал бы страницу заново
-const Home=({showSidebar})=>(
+export const Home=({showSidebar,children})=>(
   <section className="messenger-home">
     <div className={(isSafari)?'messenger-home__lips lips-soft-shimmer':'messenger-home__lips'} aria-hidden="true"/>
     <div className="messenger-home__intro">
       <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
       <p>{tx('description')}</p>
-      <Link to="/videochatgen" className="messenger-home__contacts" onClick={()=>{
+      {children || <Link to="/videochatgen" className="messenger-home__contacts" onClick={()=>{
         useStoreChat.getState().setMenuType('videoChat');
         showSidebar();
       }}>
         {tx('contacts')} <FiArrowRight aria-hidden="true"/>
-      </Link>
+      </Link>}
     </div>
   </section>
 );

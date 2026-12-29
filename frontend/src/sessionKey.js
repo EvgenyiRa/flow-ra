@@ -57,8 +57,7 @@ export const generateSessionKeyPair=async ()=>{
   };
 };
 
-//Сохранение неэкспортируемого закрытого ключа в IndexedDB с привязкой к keyAuth;
-//старые ключи предыдущих сессий этого профиля удаляются
+// Сохраняем неэкспортируемый закрытый ключ под идентификатором сессии.
 export const saveSessionPrivateKey=async (keyAuth,privateKey)=>{
   if ((typeof keyAuth!=='string') || (keyAuth.length===0) || (!privateKey)) {
     throw new Error('Некорректные параметры ключа сессии');
@@ -68,7 +67,6 @@ export const saveSessionPrivateKey=async (keyAuth,privateKey)=>{
     await new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE_NAME,'readwrite');
       const store=tx.objectStore(STORE_NAME);
-      store.clear();
       store.put({id:keyAuth,privateKey,createdAt:Date.now()});
       tx.oncomplete=()=>resolve();
       tx.onerror=()=>reject(tx.error || new Error('Ошибка записи ключа сессии'));
@@ -83,27 +81,25 @@ export const getSessionPrivateKey=async (keyAuth)=>{
   if ((typeof keyAuth!=='string') || (keyAuth.length===0) || (!isSessionCryptoSupported())) {
     return null;
   }
+  const db=await openDb();
   try {
-    const db=await openDb();
-    try {
-      return await new Promise((resolve,reject)=>{
-        const tx=db.transaction(STORE_NAME,'readonly');
-        const req=tx.objectStore(STORE_NAME).get(keyAuth);
-        req.onsuccess=()=>resolve(req.result?.privateKey || null);
-        req.onerror=()=>reject(req.error);
-      });
-    } finally {
-      db.close();
-    }
-  } catch (err) {
-    console.warn('Не удалось прочитать ключ сессии из IndexedDB',err);
-    return null;
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE_NAME,'readonly');
+      const req=tx.objectStore(STORE_NAME).get(keyAuth);
+      tx.oncomplete=()=>resolve(req.result?.privateKey || null);
+      tx.onabort=()=>reject(tx.error || new Error('Чтение ключа сессии отменено'));
+      req.onerror=()=>reject(req.error);
+    });
+  } finally {
+    db.close();
   }
 };
 
-export const hasSessionPrivateKey=async (keyAuth)=>Boolean(await getSessionPrivateKey(keyAuth));
-
-export const clearSessionKeys=async ()=>{
+// Удаление из старой вкладки не должно затронуть новый вход.
+export const deleteSessionKey=async (keyAuth)=>{
+  if (!keyAuth) {
+    return;
+  }
   if (typeof window?.indexedDB==='undefined') {
     return;
   }
@@ -112,7 +108,7 @@ export const clearSessionKeys=async ()=>{
     try {
       await new Promise((resolve,reject)=>{
         const tx=db.transaction(STORE_NAME,'readwrite');
-        tx.objectStore(STORE_NAME).clear();
+        tx.objectStore(STORE_NAME).delete(keyAuth);
         tx.oncomplete=()=>resolve();
         tx.onerror=()=>reject(tx.error);
         tx.onabort=()=>resolve();
@@ -121,7 +117,7 @@ export const clearSessionKeys=async ()=>{
       db.close();
     }
   } catch (err) {
-    console.warn('Не удалось очистить ключи сессии в IndexedDB',err);
+    console.warn('Не удалось удалить ключ сессии из IndexedDB',err);
   }
 };
 
@@ -137,13 +133,7 @@ export const signRestoreChallenge=async (keyAuth,challenge)=>{
   if (!privateKey) {
     return null;
   }
-  try {
-    const payload=buildRestoreChallengePayload(challenge);
-    const data=new TextEncoder().encode(payload);
-    const sigBuf=await window.crypto.subtle.sign(SIGN_ALGO,privateKey,data);
-    return bytesToBase64Url(new Uint8Array(sigBuf));
-  } catch (err) {
-    console.warn('Ошибка подписания запроса восстановления сессии',err);
-    return null;
-  }
+  const data=new TextEncoder().encode(buildRestoreChallengePayload(challenge));
+  const sigBuf=await window.crypto.subtle.sign(SIGN_ALGO,privateKey,data);
+  return bytesToBase64Url(new Uint8Array(sigBuf));
 };

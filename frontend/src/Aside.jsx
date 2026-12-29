@@ -1717,6 +1717,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       refSyncContacts=useRef(null);
 
   const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
+  const syncedSeq=useRef(reconnectSeq);
       
   var setCurrentChat = useStoreChat((state) => state.setCurrentChat);    
   var clearCurrentChat = useStoreChat((state) => state.clearCurrentChat);
@@ -2607,7 +2608,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       console.error('Ошибка синхронизации контактов после переподключения:',err);
       return;
     }
-    if ((!Array.isArray(res)) || (!refTableContacts.current) || (refTableContacts.current._unmounted)) {
+    if ((!Array.isArray(res)) || (refTableContacts.current!==thisT) || (thisT._unmounted)
+        || (useConnectionStore.getState().reconnectSeq!==reconnectSeq)) {
       return;
     }
     for (const el of res) {
@@ -2640,8 +2642,14 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       const curStore=useStoreChat.getState();
       if (curStore.currentChat) {
         const updated=res.find(el=>el.chat_groups_id===curStore.currentChat.chat_groups_id);
-        if (updated) {
+        if ([1,6].includes(updated?.chat_groups_status)) {
           curStore.setCurrentChat(updated);
+        }
+        else {
+          clearCurrentChat();
+          if (window.location.hash==='#/chat/'+curStore.currentChat.chat_groups_id) {
+            setRowTableContacts(undefined,undefined,curTable);
+          }
         }
       }
       else if ((!hadRows) && (window.location.hash.startsWith('#/chat/'))) {
@@ -2660,7 +2668,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
   };
 
   useEffect(()=>{
-    if (reconnectSeq>0) {
+    if (syncedSeq.current!==reconnectSeq) {
+      syncedSeq.current=reconnectSeq;
       refSyncContacts.current?.();
     }
   },[reconnectSeq]);

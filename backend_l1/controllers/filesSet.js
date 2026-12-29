@@ -3,6 +3,7 @@ const {randomBytes}=require('node:crypto'),
       configs=require('../configs/configs'),
       api=require('../services/apiRelay.js').api,
       {decode}=require('msgpackr'),
+      {getFilesKey}=require('../services/common.js'),
       multipart=require('../services/multipart.js');
 
 // Белый список расширений -> MIME-тип
@@ -89,7 +90,7 @@ module.exports.post=async (req,res)=>{
         groupId=Number(req.headers.groupid),
         paths=[];
   try {
-    if ((typeof token!=='string') || (!token) || (token.length>=90) || (!Number.isSafeInteger(groupId))
+    if ((typeof token!=='string') || (!token) || (getFilesKey(req)!==token) || (!Number.isSafeInteger(groupId))
         || (groupId<=0) || (!['a','v','o'].includes(type))
         || (result(await api.chat.checkMember(groupId,token))!==1)) {
       throw new Error('Нет доступа к загрузке');

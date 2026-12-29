@@ -2,6 +2,7 @@
 const {decode}=require('msgpackr'),
       redis=require('../services/redis.js'),
       api=require('../services/apiRelay.js').api,
+      {getFilesKey}=require('../services/common.js'),
       multipart=require('../services/multipart.js');
 
 const result=(raw)=>(raw instanceof Uint8Array)?decode(raw).data:null;
@@ -10,7 +11,7 @@ module.exports=(group)=>async (req,res)=>{
         groupId=Number(groupid);
   let id;
   try {
-    if ((typeof token!=='string') || (!token) || (token.length>=90)
+    if ((typeof token!=='string') || (!token) || (getFilesKey(req)!==token)
         || ((group) && ((!Number.isSafeInteger(groupId)) || (groupId<=0)))) {
       throw new Error('Некорректный запрос');
     }

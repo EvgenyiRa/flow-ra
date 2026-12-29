@@ -98,6 +98,7 @@ interface GatewayHarnessOptions {
   blockOnError?:boolean;
   ipBlocked?:boolean;
   expired?:boolean;
+  now?:()=>number;
   h264Off?:boolean;
 }
 
@@ -115,6 +116,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     'node:stream':stream,
     '../configs/configs.js':{redis:{ex:900},auth:{countSecondBlock:10},rtc:{h264Off:opts.h264Off}},
     './common.js':{
+      issueFilesKey:(key:string)=>key+'.signed',
       getIP:()=>'10.0.0.5',
       isGatewayPeer:(req:any)=>req?.isPeer===true,
       normLang:(l:any)=>((typeof l==='string')?l:null),
@@ -144,6 +146,9 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     },
     './pwaPush.js':{sendPushNotification:async ()=>true}
   },{
+    Date:class extends Date {
+      static now(){return opts.now?.() ?? Date.now();}
+    },
     setInterval:(fn:()=>Promise<void>,ms:number)=>{
       intervals.set(ms,fn);
       return {unref:noop};
@@ -546,6 +551,7 @@ test.describe('Изолированные модульные тесты безо
       await harness.intervals.get(1800000)!();
       expect(harness.expires).toEqual((expired)?[['usr_active',900]]:[['usr_active',900],['sessions:42',900]]);
       expect(touched).toEqual((expired)?[]:[[7]]);
+      expect(client.getClosedReason()).toBe((expired)?'Auth revoked':null);
     }
   });
 
@@ -592,21 +598,16 @@ test.describe('Изолированные модульные тесты безо
     expect(realCrypto.verifySignature(defaultTestKeyPair.pubKey,buildRestorePayload(ch1),sig1)).toBe(true);
     expect(realCrypto.verifySignature(defaultTestKeyPair.pubKey,buildRestorePayload(ch2),sig1)).toBe(false);
 
-    //5. Истёкший challenge (>30 с) возвращает srv.authChallengeExpired (клиент не сбрасывает сессию)
-    const origNow=Date.now;
+    //5. Истёкший challenge (≥30 с) возвращает srv.authChallengeExpired (клиент не сбрасывает сессию)
     let fakeNow=1_700_000_000_000;
-    Date.now=()=>fakeNow;
-    try {
-      const expSock=await harness.openClient('exp_sock');
-      const chExp=await expSock.requestChallenge('sessExp');
-      const sigExp=defaultTestKeyPair.sign(buildRestorePayload(chExp));
-      fakeNow+=31_000;
-      await expSock.send('auth,'+JSON.stringify({login:'sessExp',pwd:true,signature:sigExp,visContacts:true,pwaEndpoint:null}));
-      expect(expSock.replies[0]?.data).toMatchObject({auth:false,message:'srv.authChallengeExpired'});
-      expect(harness.getCheckErrCalls()).toBe(0);
-    } finally {
-      Date.now=origNow;
-    }
+    const timed=createGatewayHarness({now:()=>fakeNow});
+    const expSock=await timed.openClient('exp_sock');
+    const chExp=await expSock.requestChallenge('sessExp');
+    const sigExp=defaultTestKeyPair.sign(buildRestorePayload(chExp));
+    fakeNow+=30_000;
+    await expSock.send('auth,'+JSON.stringify({login:'sessExp',pwd:true,signature:sigExp,visContacts:true,pwaEndpoint:null}));
+    expect(expSock.replies[0]?.data).toMatchObject({auth:false,message:'srv.authChallengeExpired'});
+    expect(timed.getCheckErrCalls()).toBe(0);
 
     //6. ping/pong отвечает только авторизованному сокету
     const unauth=await harness.openClient('ping_unauth');
@@ -697,7 +698,9 @@ test.describe('Изолированные модульные тесты безо
       getUserRedis:async (k:string)=>(k==='k_cur')?{json:JSON.stringify({id:42,authId:10,ip:'10.0.0.1'})}:false,
       isRevoked:()=>false,
       sessionRedis:async (fn:any)=>fn({
-        mGet:async (keys:string[])=>keys.map(k=>(k==='usr_k_expired')?null:'{"id":42}'),
+        mGet:async (keys:string[])=>keys.map(k=>(k==='usr_k_expired')?null:JSON.stringify({
+          id:42,authId:(k==='usr_k_cur')?10:11
+        })),
         get:async (k:string)=>(k==='b1Key')?'b1-sec':null
       })
     };
@@ -1677,12 +1680,25 @@ test.describe('Изолированные модульные тесты безо
     }
   });
 
+  test('L1 принимает для файлов только подтверждение своей сессии, выданное после входа',()=>{
+    const common=runIsolated('backend_l1/services/common.js',{
+      'node:crypto':crypto,'./redis.js':{},'../configs/configs.js':{}
+    },{process:{env:{L1_FILES_SECRET:crypto.randomBytes(32).toString('hex')}}});
+    const read=(cookie:string)=>common.getFilesKey({headers:{cookie:'fkey='+encodeURIComponent(cookie)}});
+    const ticket=common.issueFilesKey('session.1');
+    expect(read(ticket)).toBe('session.1');
+    expect(read('session.1')).toBeNull();
+    expect(read(ticket.replace('session.1','session.2'))).toBeNull();
+    expect(read(ticket.slice(0,-1))).toBeNull();
+  });
+
   test('L1 filesSet: прерванная загрузка очищает подготовленные файлы без регистрации билета',async ()=>{
     const saved:string[]=[];
     const removed:string[][]=[];
     let registrations=0;
     const filesSet=runIsolated('backend_l1/controllers/filesSet.js',{
       'node:crypto':crypto,
+      '../services/common.js':{getFilesKey:()=>'key'},
       '../configs/configs':{filesServer:'http://files'},
       '../services/apiRelay.js':{api:{chat:{
         checkMember:async ()=>encodeMock({data:1}),
@@ -1699,6 +1715,12 @@ test.describe('Изолированные модульные тесты безо
         return {ok:true};
       }
     });
+    const denied:number[]=[];
+    await filesSet.post({headers:{token:'other',type:'o',groupid:'123'}},{
+      writeHead:(status:number)=>({end:()=>denied.push(status)})
+    });
+    expect(denied).toEqual([400]);
+    expect(saved).toHaveLength(0);
     for (const destroyed of [false,true]) {
       const responses:number[]=[];
       const res={destroyed,writeHead:(status:number)=>({end:()=>responses.push(status)})};

@@ -1,4 +1,5 @@
-const redis=require('./redis.js'),
+const {createHmac,timingSafeEqual}=require('node:crypto'),
+      redis=require('./redis.js'),
       configs = require('../configs/configs.js');
 
 //адрес без префикса ::ffff: (IPv4, принятый на IPv6-сокете)
@@ -40,7 +41,6 @@ module.exports.isGatewayPeer=(req)=>{
 
 //cookie с ключом сессии для скачивания файлов (/files/get, getphotouser, getphotogroup): <img>/<video>/<a> не передают
 //заголовков, а в адресе ключ попадал в журналы, историю и пересланные ссылки. Ставит фронтенд (system.js setFilesKeyCookie),
-//то же имя - в nginx ($cookie_fkey в ключе кэша фото)
 const filesKeyCookie='fkey';
 
 //значение cookie запроса; null - нет такой cookie
@@ -59,10 +59,22 @@ const getCookie=(req,name)=>{
 }
 module.exports.getCookie=getCookie;
 
-//ключ сессии для скачивания файлов (из cookie fkey); null - нет или неправильный формат
+// Отдельный секрет всех воркеров L1. После рестарта новое подтверждение выдаст authRes.
+// При каждом запросе контроллер дополнительно проверяет действующую сессию и права.
+const filesTag=(key)=>createHmac('sha256',process.env.L1_FILES_SECRET).update(key).digest('base64url');
+module.exports.issueFilesKey=(key)=>key+'.'+filesTag(key);
 module.exports.getFilesKey=(req)=>{
-  const key=getCookie(req,filesKeyCookie);
-  return ((typeof key==='string') && (key.length>0) && (key.length<90))?key:null;
+  const cookie=getCookie(req,filesKeyCookie);
+  if ((!cookie) || (cookie.length>133)) {
+    return null;
+  }
+  const split=cookie.lastIndexOf('.'),
+        key=cookie.slice(0,split),
+        tag=cookie.slice(split+1);
+  if ((split<=0) || (split>=90) || (!/^[A-Za-z0-9_-]{43}$/.test(tag))) {
+    return null;
+  }
+  return (timingSafeEqual(Buffer.from(tag),Buffer.from(filesTag(key))))?key:null;
 }
 
 module.exports.checkRequired=(valueIn)=> {

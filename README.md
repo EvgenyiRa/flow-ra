@@ -53,7 +53,7 @@ Flow-ra ставится на ваш собственный сервер: для
   ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
   │                                 ├─ /             ──► статика docroot (в dev: Vite :3000)
   │                                 ├─ /api, /auth/* ──► backend_l1 :7777 (main)
-  │                                 ├─ /files/*      ──► backend_l1 :7778 (files + кэш фото)
+  │                                 ├─ /files/*      ──► backend_l1 :7778 (files)
   │                                 └─ /export/get   ──► backend_l1 :7779 (export, поток CSV)
   └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► напрямую в backend_l1 (media)
 
@@ -84,7 +84,7 @@ files (:3778) — файловый сервис (Express, кластер CLUSTER
 | `backend_l1/` | шлюз (кластер `main`, `media`, `files`, `export` на Unix-сокетах `apiRelay`): WebSocket, звонки и комнаты, mediasoup (SFU), Web Push, проксирование файлов и потока выгрузки CSV |
 | `backend_l2/` | API (`api/**`), WebSocket-клиент `backend_l1`, воркеры выгрузки переписки, SQL-схема и миграции (`sql/postgres`), работа с PostgreSQL, Redis, SMTP и LDAP / Active Directory |
 | `files/` | файловый сервис (Express-кластер), хранение вложений и фото, почасовая очистка файлов старше `USER_FILES_TTL_DAYS` |
-| `nginx-dev/`, `nginx/` | конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx Proxy для HestiaCP (кэш фото по сессии, маршрутизация `:7777` / `:7778` / `:7779`) |
+| `nginx-dev/`, `nginx/` | конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx Proxy для HestiaCP (проверка сессии в L1, маршрутизация `:7777` / `:7778` / `:7779`) |
 | `ldap-dev/` | контейнер контроллера домена Samba AD для разработки и тестирования входа через LDAP |
 | `playwright/` | E2E-тесты в контейнере (обычный вход и режим LDAP) |
 

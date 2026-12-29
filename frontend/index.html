@@ -2,6 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
+    <script>performance.setResourceTimingBufferSize?.(2000)</script>
 
     <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -620,7 +621,7 @@
   ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
   │                                 ├─ /             ──► статика docroot (в dev: Vite :3000)
   │                                 ├─ /api, /auth/* ──► backend_l1 :7777 (main)
-  │                                 ├─ /files/*      ──► backend_l1 :7778 (files + кэш фото)
+  │                                 ├─ /files/*      ──► backend_l1 :7778 (files)
   │                                 └─ /export/get   ──► backend_l1 :7779 (export, поток CSV)
   └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► напрямую в backend_l1 (media)
 
@@ -653,7 +654,7 @@ files (:3778) — файловый сервис (Express, кластер CLUSTER
                 <tr><td><code>backend_l1/</code></td><td>шлюз (кластер <code>main</code>, <code>media</code>, <code>files</code>, <code>export</code> на Unix-сокетах <code>apiRelay</code>): WebSocket, звонки и комнаты, mediasoup (SFU), Web Push, проксирование файлов и потока выгрузки CSV</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), WebSocket-клиент <code>backend_l1</code>, воркеры выгрузки переписки, SQL-схема и миграции (<code>sql/postgres</code>), работа с PostgreSQL, Redis, SMTP и LDAP / Active Directory</td></tr>
                 <tr><td><code>files/</code></td><td>файловый сервис (Express-кластер), хранение вложений и фото, почасовая очистка файлов старше <code>USER_FILES_TTL_DAYS</code></td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx Proxy для HestiaCP (кэш фото по сессии, маршрутизация <code>:7777</code> / <code>:7778</code> / <code>:7779</code>)</td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>конфигурация контейнера Nginx для разработки и примеры шаблонов Nginx Proxy для HestiaCP (проверка сессии в L1, маршрутизация <code>:7777</code> / <code>:7778</code> / <code>:7779</code>)</td></tr>
                 <tr><td><code>ldap-dev/</code></td><td>контейнер контроллера домена Samba AD для разработки и тестирования входа через LDAP</td></tr>
                 <tr><td><code>playwright/</code></td><td>E2E-тесты в контейнере (обычный вход и режим LDAP)</td></tr>
               </tbody>
@@ -1187,7 +1188,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
   ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
   │                                 ├─ /             ──► docroot static files (dev: Vite :3000)
   │                                 ├─ /api, /auth/* ──► backend_l1 :7777 (main)
-  │                                 ├─ /files/*      ──► backend_l1 :7778 (files + photo cache)
+  │                                 ├─ /files/*      ──► backend_l1 :7778 (files)
   │                                 └─ /export/get   ──► backend_l1 :7779 (export, CSV stream)
   └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► directly to backend_l1 (media)
 
@@ -1220,7 +1221,7 @@ files (:3778) — file service (Express, CLUSTER_COUNT worker cluster)
                 <tr><td><code>backend_l1/</code></td><td>gateway (<code>main</code>, <code>media</code>, <code>files</code>, <code>export</code> cluster over <code>apiRelay</code> Unix sockets): WebSocket, calls and rooms, mediasoup (SFU), Web Push, file and CSV export streaming</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API (<code>api/**</code>), <code>backend_l1</code> WebSocket client, message export workers, SQL schema and migrations (<code>sql/postgres</code>), PostgreSQL, Redis, SMTP, and LDAP / Active Directory integration</td></tr>
                 <tr><td><code>files/</code></td><td>file service (Express cluster), attachment and photo storage, hourly cleanup of files older than <code>USER_FILES_TTL_DAYS</code></td></tr>
-                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>Nginx container configuration for development and example Nginx Proxy templates for HestiaCP (per-session photo cache, <code>:7777</code> / <code>:7778</code> / <code>:7779</code> routing)</td></tr>
+                <tr><td><code>nginx-dev/</code>, <code>nginx/</code></td><td>Nginx container configuration for development and example Nginx Proxy templates for HestiaCP (session checks in L1, <code>:7777</code> / <code>:7778</code> / <code>:7779</code> routing)</td></tr>
                 <tr><td><code>ldap-dev/</code></td><td>Samba AD domain controller container for developing and testing LDAP sign-in</td></tr>
                 <tr><td><code>playwright/</code></td><td>containerized end-to-end tests (regular sign-in and LDAP mode)</td></tr>
               </tbody>
@@ -1752,7 +1753,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
   ├── HTTPS, WebSocket (:443) ──► Nginx (:443)
   │                                 ├─ /             ──► docroot 静态文件（开发：Vite :3000）
   │                                 ├─ /api, /auth/* ──► backend_l1 :7777（main）
-  │                                 ├─ /files/*      ──► backend_l1 :7778（files + 头像缓存）
+  │                                 ├─ /files/*      ──► backend_l1 :7778（files）
   │                                 └─ /export/get   ──► backend_l1 :7779（export，CSV 流）
   └── WebRTC (UDP/TCP RTC_PORT…RTC_PORT+RTC_WORKERS-1) ──► 直连 backend_l1（media）
 
@@ -1785,7 +1786,7 @@ files (:3778) — 文件服务（Express，CLUSTER_COUNT 工作进程集群）
                 <tr><td><code>backend_l1/</code></td><td>网关（基于 <code>apiRelay</code> Unix 套接字的 <code>main</code>、<code>media</code>、<code>files</code>、<code>export</code> 集群）：WebSocket、通话和房间、mediasoup（SFU）、Web 推送、文件与 CSV 导出流转发</td></tr>
                 <tr><td><code>backend_l2/</code></td><td>API（<code>api/**</code>）、<code>backend_l1</code> 的 WebSocket 客户端、消息导出工作线程、SQL 架构与迁移（<code>sql/postgres</code>），以及 PostgreSQL、Redis、SMTP 和 LDAP / Active Directory 集成</td></tr>
                 <tr><td><code>files/</code></td><td>文件服务（Express 集群）、附件与头像存储，以及按 <code>USER_FILES_TTL_DAYS</code> 每小时清理旧文件</td></tr>
-                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发环境的 Nginx 容器配置，以及适用于 HestiaCP 的 Nginx Proxy 示例模板（按会话隔离的头像缓存，<code>:7777</code> / <code>:7778</code> / <code>:7779</code> 路由）</td></tr>
+                <tr><td><code>nginx-dev/</code>、<code>nginx/</code></td><td>开发环境的 Nginx 容器配置，以及适用于 HestiaCP 的 Nginx Proxy 示例模板（由 L1 验证会话，<code>:7777</code> / <code>:7778</code> / <code>:7779</code> 路由）</td></tr>
                 <tr><td><code>ldap-dev/</code></td><td>用于开发和测试 LDAP 登录的 Samba AD 域控制器容器</td></tr>
                 <tr><td><code>playwright/</code></td><td>容器化端到端测试（普通登录与 LDAP 模式）</td></tr>
               </tbody>

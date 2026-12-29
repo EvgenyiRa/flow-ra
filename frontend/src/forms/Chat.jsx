@@ -974,7 +974,8 @@ function Chat(props) {
   }, [markMessageAsRead]);
 
   const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
-  const refSyncMsgs=useRef(null);
+  const refSyncMsgs=useRef(null),
+        syncedSeq=useRef(reconnectSeq);
 
   // Эффект для отслеживания активации вкладки
   useEffect(() => {
@@ -993,7 +994,8 @@ function Chat(props) {
 
   //Автоматическая синхронизация сообщений открытого чата после переподключения WebSocket
   useEffect(()=>{
-    if (reconnectSeq>0) {
+    if (syncedSeq.current!==reconnectSeq) {
+      syncedSeq.current=reconnectSeq;
       refSyncMsgs.current?.();
     }
   },[reconnectSeq]);    
@@ -1772,41 +1774,66 @@ function Chat(props) {
           scrollBox=domTable?.closest('div');
     const wasAtBottom=(!scrollBox) || ((scrollBox.scrollHeight-scrollBox.scrollTop-scrollBox.clientHeight)<=40);
     const prevRows=Array.isArray(table.state?.rows)?table.state.rows:[];
-    const maxKnownId=prevRows.reduce((m,r)=>((r?.id>m)?r.id:m),0);
-    let res;
+    const before=new Map(prevRows.filter(r=>r.id>0).map(r=>[r.id,r]));
+    const active=()=>((refMounted.current) && (isActiveChatTable(table,gid))
+      && (useConnectionStore.getState().reconnectSeq===reconnectSeq));
+    const fetchedRows=[];
+    let hasPrev=false;
     try {
-      res=await api.chat.getMsgs({groupId:gid});
-    } catch (err) {
-      console.error('Ошибка синхронизации сообщений чата:',err);
-      return;
-    }
-    if ((!refMounted.current) || (!isActiveChatTable(table,gid)) || (res?.err) || (!Array.isArray(res?.rows))) {
-      return;
-    }
-    let fetchedRows=[...res.rows];
-    let hasGapBeforeTail=false;
-    if ((maxKnownId>0) && (fetchedRows.length>0) && (fetchedRows[0].id>(maxKnownId+1))) {
-      //Пока соединение отсутствовало, пришло больше 15 сообщений - добираем промежуток до maxKnownId
-      try {
-        const gapRes=await api.chat.getMsgs({groupId:gid,lastId:fetchedRows[0].id,targetId:maxKnownId+1});
-        if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
-          return;
-        }
-        if ((!gapRes?.err) && (Array.isArray(gapRes?.rows)) && (gapRes.rows.length>0)) {
-          hasGapBeforeTail=(gapRes.next===1);
-          if (hasGapBeforeTail) {
-            fetchedRows[0]={...fetchedRows[0],gapBefore:true};
-          }
-          fetchedRows=mergeChatRows(gapRes.rows,fetchedRows);
-        }
-      } catch (err) {
-        console.error('Ошибка добора пропущенных сообщений чата:',err);
+      const tail=await api.chat.getMsgs({groupId:gid});
+      if ((!active()) || (tail?.err) || (!Array.isArray(tail?.rows))) {
+        return;
       }
+      hasPrev=(tail.prev===1);
+      // Обновляем также старые правки, удаления, ответы и реакции. Пропуски между
+      // результатами поиска не загружаем целиком. Последний диапазон доводим до хвоста.
+      const ranges=[];
+      const end=tail.rows[0]?.id;
+      for (const row of before.values()) {
+        if ((!end) || (row.id>=end)) {
+          break;
+        }
+        if ((!ranges.length) || (row.gapBefore)) {
+          ranges.push({start:row.id});
+        }
+        ranges[ranges.length-1].end=row.id+1;
+      }
+      if (ranges.length) {
+        ranges[ranges.length-1].end=end;
+      }
+      for (const range of ranges) {
+        let cursor=range.start;
+        while (cursor<range.end) {
+          const page=await api.chat.getMsgs({groupId:gid,lastId:range.end,targetId:cursor});
+          if ((!active()) || (page?.err) || (!Array.isArray(page?.rows))) {
+            return;
+          }
+          if (!page.rows.length) {
+            break;
+          }
+          if (!fetchedRows.length) {
+            hasPrev=(page.prev===1);
+          }
+          else if (cursor===range.start) {
+            page.rows[0]={...page.rows[0],gapBefore:true};
+          }
+          fetchedRows.push(...page.rows);
+          const last=page.rows[page.rows.length-1].id;
+          if ((page.next!==1) || (last<cursor)) {
+            break;
+          }
+          cursor=last+1;
+        }
+      }
+      fetchedRows.push(...tail.rows);
+    } catch (err) {
+      console.error('Ошибка синхронизации сообщений чата',err);
+      return;
     }
     const members=loadMessageMembers(fetchedRows);
     if (members) {
       await members;
-      if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
+      if (!active()) {
         return;
       }
     }
@@ -1814,37 +1841,30 @@ function Chat(props) {
     if ((undelivered.length>0) && (typeof api.chat?.setMsgsStateUser==='function')) {
       api.chat.setMsgsStateUser(gid,undelivered).catch((err)=>console.error('Ошибка подтверждения доставки при синхронизации:',err));
     }
-    const freshById=new Map(fetchedRows.map((r)=>[r.id,r]));
     table.setState((prev)=>{
-      const existing=Array.isArray(prev.rows)?prev.rows:[];
-      const hasReal=existing.some((r)=>(r?.id>0));
-      if (!hasReal) {
-        const nextRows=[...fetchedRows];
-        if (res.prev===1) {
-          nextRows.unshift({id:-1,txt:'',type:-1});
-        }
-        return {rows:nextRows};
+      if (!active()) {
+        return null;
       }
       const now=Date.now();
-      const updatedExisting=existing.map((row)=>{
-        const fresh=freshById.get(row.id);
-        if (!fresh) {
-          return row;
+      const rows=new Map(fetchedRows.map(row=>[row.id,{...row,_timestamp:now}]));
+      // События WebSocket и прокрутка истории могли изменить таблицу за время запроса.
+      for (const row of prev.rows) {
+        if ((row.id>0) && (before.get(row.id)!==row)) {
+          rows.set(row.id,row);
         }
-        const changed=(row.txt!==fresh.txt) || (row.stage!==fresh.stage) || (row.state!==fresh.state)
-          || (JSON.stringify(row.reacts || null)!==JSON.stringify(fresh.reacts || null));
-        return (changed)?{...row,...fresh,_timestamp:now}:row;
-      });
-      const existingIds=new Set(updatedExisting.map((r)=>r.id));
-      const added=fetchedRows.filter((r)=>!existingIds.has(r.id));
-      return {rows:mergeChatRows(updatedExisting,added)};
+      }
+      const next=[...rows.values()].sort((a,b)=>a.id-b.id);
+      if ((hasPrev) && (next.length)) {
+        next.unshift({id:-1,txt:'',type:-1});
+      }
+      return {rows:next};
     },()=>{
-      if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
+      if (!active()) {
         return;
       }
       refLoadedGroupId.current=gid;
       setTimeout(()=>markVisibleMessages(),0);
-      if ((wasAtBottom) || (maxKnownId===0)) {
+      if ((wasAtBottom) || (before.size===0)) {
         setEndChat();
       }
     });

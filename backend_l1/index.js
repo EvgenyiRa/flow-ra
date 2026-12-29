@@ -37,6 +37,7 @@ if (cluster.isPrimary) {
   //каналы между процессами (services/apiRelay.js): общая часть имён абстрактных Unix-сокетов (своя у каждого запуска)
   //и ключ доступа к ним - одни на все процессы и их перезапуски
   const relayEnv={
+    L1_FILES_SECRET:require('crypto').randomBytes(32).toString('hex'),
     L1_RELAY_NAME:`flow-ra-l1-relay-${process.pid}`,
     L1_RELAY_TOKEN:require('crypto').randomBytes(32).toString('hex')
   };

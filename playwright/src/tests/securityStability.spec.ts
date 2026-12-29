@@ -1453,7 +1453,9 @@ test.describe('Безопасность, сессии, приватность и
       await loadGen(page);
       await logIn(page,USERS[2]);
       const key=await page.evaluate(()=>localStorage.getItem('keyAuth'));
-      expect((await ctx.cookies()).find(c=>c.name==='fkey')?.value).toBe(key);
+      const ticket=(await ctx.cookies()).find(c=>c.name==='fkey')?.value;
+      expect(ticket).toBeTruthy();
+      expect(ticket).not.toBe(key);
       // До ответа на автоматическое восстановление не вызываем RPC. Вызов сам мог бы открыть соединение.
       let receivedAuth=false;
       page.on('websocket',socket=>{
@@ -1531,7 +1533,7 @@ test.describe('Безопасность, сессии, приватность и
         const mainKey=await page1.evaluate(()=>localStorage.getItem('keyAuth'));
         expect(mainKey).toBeTruthy();
         expect(mainKey).not.toBe(key1b);
-        expect(fkeyBefore?.value).toBe(key1b);
+        expect(fkeyBefore?.value).not.toBe(key1b);
         const devices=async ()=>query.find0({
           sql:`SELECT a.key_socket, p.endpoint FROM rep_users_auth a
                JOIN rep_users_pwa_subscriptions p ON p.user_id=a.user_id AND p.endpoint=a.pwa_endpoint
@@ -1846,7 +1848,8 @@ test.describe('Безопасность, сессии, приватность и
         expect(new Set(keys).size).toBe(2);
         for (let i=0;i<pages.length;i++) {
           const fkey=(await pages[i].context().cookies()).find(c=>c.name==='fkey');
-          expect(fkey?.value).toBe(keys[i]);
+          expect(fkey?.value).toBeTruthy();
+          expect(fkey?.value).not.toBe(keys[i]);
         }
         const sessions=await query.find0({
           sql:`SELECT a.id FROM rep_users_auth a

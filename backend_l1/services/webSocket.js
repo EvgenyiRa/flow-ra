@@ -3461,6 +3461,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     }
                     const {pubKey:_omitPubKey,...safeUser}=auth.user;
                     result.user=safeUser;
+                    result.filesKey=common.issueFilesKey(request.keySocket);
                     result.rtcH264Off=(configs.rtc?.h264Off===true);
                   }
                   else {
@@ -3588,7 +3589,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                   sendAuthFail('srv.wrongLoginPwd');
                   return;
                 }
-                if (Date.now()>restoreChallenge.exp) {
+                if (Date.now()>=restoreChallenge.exp) {
                   authInProgress=false;
                   sendAuthFail('srv.authChallengeExpired');
                   return;
@@ -3633,6 +3634,14 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
                 if (isRestore) {
                   //проверка подписи одноразового запроса в l2 (привязка к открытому ключу браузера, без привязки к IP)
+                  // За время ожидания блокировки IP одноразовый запрос мог истечь.
+                  if (Date.now()>=restoreChallenge.exp) {
+                    sendAuthFail('srv.authChallengeExpired');
+                    return;
+                  }
+                  if ((socCleaned) || (wsf.readyState!==WebSocket.OPEN)) {
+                    return;
+                  }
                   const res=await withTimeout(api.auth.restoreB1(
                     dataP.login,
                     buildRestoreChallengePayload(restoreChallenge),
@@ -3957,6 +3966,11 @@ setInterval(async () => {
             extendedAuthIds.push(ws._authId);
           }
         }
+        else if (ws._authId>0) {
+          for (const socket of socketsOfKey(key)) {
+            socket._kick?.('Auth revoked');
+          }
+        }
       }  
     } catch (err) {
       console.log(err);
@@ -3964,7 +3978,9 @@ setInterval(async () => {
   }
   if ((extendedAuthIds.length>0) && (typeof api.auth?.touchSessionsB1==='function')) {
     try {
-      await api.auth.touchSessionsB1(extendedAuthIds,redis.getB1Key());
+      for (let i=0;i<extendedAuthIds.length;i+=5000) {
+        await api.auth.touchSessionsB1(extendedAuthIds.slice(i,i+5000),redis.getB1Key());
+      }
     } catch (err) {
       console.log('touchSessionsB1 err',err);
     }

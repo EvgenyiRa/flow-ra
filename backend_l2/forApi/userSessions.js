@@ -91,8 +91,10 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang,ip=null,userAg
   }
   const params=[obj.authId,key,obj.id];
   const [row]=await query.find0({
-    params,
-    sql:`SELECT u.fio,u.login,u.email,u.phone,u.hash,a.lang,a.pub_key,a.ip AS auth_ip,${rightsSql}
+    params:[...params,pwaEndpoint],
+    sql:`SELECT u.fio,u.login,u.email,u.phone,u.hash,a.lang,a.pub_key,a.ip AS auth_ip,${rightsSql},
+                EXISTS(SELECT 1 FROM rep_users_pwa_subscriptions p
+                        WHERE p.user_id=a.user_id AND p.endpoint=$4) AS subscribed
            FROM rep_users_auth a JOIN rep_users u ON u.user_id=a.user_id
           WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3 AND u.status=4
             AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)`
@@ -102,7 +104,7 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang,ip=null,userAg
           nextIp=((typeof ip==='string') && (ip.length>0))?ip:(obj.ip || row.auth_ip),
           ua=cleanUserAgent(userAgent);
     const patch={fio:row.fio,login:row.login,email:row.email,phone:row.phone,ip:nextIp,
-      lang:lang ?? row.lang,...accessPatch(row),pending:undefined};
+      lang:lang ?? row.lang,existPP:row.subscribed,...accessPatch(row),pending:undefined};
     await indexKey(obj.id,key);
     if (!(await common.patchSession(key,patch,ttl))) {
       return false;
@@ -167,6 +169,11 @@ const revokeInTransaction=async (conn,userId,exceptKey=null)=>{
   const {rows}=await conn.query(`SELECT id,key_socket,pwa_endpoint
     FROM rep_users_auth WHERE user_id=$1 AND key_socket IS NOT NULL FOR UPDATE`,[uid]);
   const keep=rows.find(row=>row.key_socket===exceptKey);
+  // После ожидания блокировок инициатор мог быть отозван другой вкладкой.
+  // Откат всей транзакции сохраняет действующие сессии и прежнюю версию прав.
+  if ((exceptKey!==null) && (!keep)) {
+    throw new Error('Сессия инициатора отозвана');
+  }
   await conn.query(`UPDATE rep_users_auth SET state=false,updstate=CURRENT_TIMESTAMP,
       key_socket=NULL,pwa_endpoint=NULL
     WHERE user_id=$1 AND key_socket IS NOT NULL AND key_socket IS DISTINCT FROM $2`,[uid,exceptKey]);

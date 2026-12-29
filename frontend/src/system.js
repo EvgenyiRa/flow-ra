@@ -1,12 +1,11 @@
-import {init,api,wsClose,beginLogout,markOfflineBoot} from './ws.js';
+import {init,reconnect,api,wsClose,beginLogout,markOfflineBoot} from './ws.js';
 import {decode} from 'msgpackr';
 import usePwaInstallButton from './store/pwaInstallButton';
-import useConnectionStore from './store/connection';
-import {hasSessionPrivateKey,clearSessionKeys} from './sessionKey.js';
+import {deleteSessionKey} from './sessionKey.js';
 import {langStorageKey,tx} from './i18n.js';
 
 const dataServer=window.location.protocol+'//'+window.location.host;
-const cachedUserKey='cachedUser';
+
 let userInfo,
     tagExit=false,
     prErrorData=false,
@@ -16,39 +15,11 @@ let userInfo,
 const houreLifeCookies = 24*30;
 export { houreLifeCookies };
 
-//кэш базовых данных профиля для офлайн-загрузки оболочки PWA (без чувствительных токенов и сообщений)
-const saveCachedUser=(user)=>{
-  if ((!user) || (typeof user!=='object') || (!user.id)) {
-    return;
-  }
-  try {
-    localStorage.setItem(cachedUserKey,JSON.stringify({
-      id:user.id,
-      fio:user.fio || '',
-      login:user.login || '',
-      rights:user.rights || false,
-      last_menu:user.last_menu || ''
-    }));
-  } catch (err) {}
-};
-
-const loadCachedUser=()=>{
-  try {
-    const raw=localStorage.getItem(cachedUserKey);
-    if (!raw) {
-      return null;
-    }
-    const parsed=JSON.parse(raw);
-    return ((parsed) && (typeof parsed==='object') && (parsed.id))?parsed:null;
-  } catch (err) {
-    return null;
-  }
-};
-
+// Данные пользователя и права доступны только после успешного ответа сервера.
 export function syncAuthUser(user) {
   if ((user) && (typeof user==='object') && (user.id)) {
     userInfo=user;
-    saveCachedUser(user);
+    authorization=1;
   }
 }
 
@@ -136,12 +107,8 @@ export function setAuth2fa(token,code) {
   return init(undefined,undefined,{token2fa:token,code2fa:code}).then(applyAuthRes);
 }
 
-//ключ сессии для скачивания файлов. Для кода он берётся из localStorage (keyAuth), а запросы <img>/<video>/<a download>
-//к /files заголовков не передают - туда ключ уходит в cookie, а не в адресе: в адресе он попадал в журналы сервера,
-//историю и в пересланные ссылки (по ним получатель скачивал вложения из всех чатов отправителя).
-//Path=/files - только для скачивания файлов, SameSite=Strict - чужие сайты не получат файлы с этой cookie,
-//без срока - до закрытия браузера (ставится заново при каждом успешном входе, ws.js authRes).
-//Имя - как в backend_l1 (services/common.js filesKeyCookie) и nginx ($cookie_fkey)
+// Подписанная cookie для /files выдаётся заново при каждом authRes.
+// При загрузке на сервер дополнительно проверяется совпадение с заголовком token.
 const filesKeyCookie='fkey';
 
 const filesKeyCookieAttrs=()=>`; Path=/files; SameSite=Strict${(window.location.protocol==='https:')?'; Secure':''}`;
@@ -157,6 +124,7 @@ export function delFilesKeyCookie() {
 //очистка localStorage с сохранением настроек устройства (список камер/микрофонов и выбранные источники аудио/видео, язык интерфейса),
 //cookie ключа для файлов и неэкспортируемого закрытого ключа сессии из IndexedDB (выход, недействительный ключ)
 const clearLocalStorageKeepMedia=()=>{
+  const keyAuth=localStorage.getItem('keyAuth');
   const keep={};
   for (const key of ['userMediaDevices','mediaSettings',langStorageKey]) {
     keep[key]=localStorage.getItem(key);
@@ -168,69 +136,35 @@ const clearLocalStorageKeepMedia=()=>{
     }
   }
   delFilesKeyCookie();
-  clearSessionKeys().catch(()=>{});
+  return deleteSessionKey(keyAuth);
 }
 
-export function getAuthorization() {
-  return new Promise(async (resolve) => {
-    if (typeof authorization!=='number') {
-       authorization=0;
-       const keyAuth=localStorage.getItem('keyAuth');
-       if (keyAuth!==null) {
-         const hasKey=await hasSessionPrivateKey(keyAuth);
-         if (!hasKey) {
-           if (localStorage.getItem('keyAuth')===keyAuth) {
-             clearLocalStorageKeepMedia();
-           }
-           resolve(0);
-           return;
-         }
-         const cached=loadCachedUser();
-         //при офлайн-открытии PWA с сохранённой сессией и ключом открываем оболочку приложения с индикатором «Нет соединения»
-         if ((typeof navigator!=='undefined') && (navigator.onLine===false) && (cached)) {
-           authorization=1;
-           userInfo=cached;
-           markOfflineBoot();
-           useConnectionStore.getState().setStatus('offline');
-           resolve(1);
-           return;
-         }
-         init(keyAuth,true).then((resWsCon) => {
-            if ((resWsCon.auth) && (localStorage.getItem('keyAuth')===keyAuth)) {
-                authorization=1;
-                syncAuthUser(resWsCon.user);
-            }
-            else if ((resWsCon.invalidSession) && (localStorage.getItem('keyAuth')===keyAuth)) {
-                authorization=0;
-                clearLocalStorageKeepMedia();
-            }
-            else if ((cached) && (localStorage.getItem('keyAuth')===keyAuth)) {
-                //сеть/сервер временно недоступны (сессия не отозвана) - загружаем интерфейс PWA в офлайн-режиме
-                authorization=1;
-                userInfo=cached;
-                markOfflineBoot();
-                useConnectionStore.getState().setStatus('offline');
-            }
-            else {
-                authorization=0;
-            }
-            resolve(authorization);
-         });
-       }
-       else {
-          resolve(authorization);
-       }
-    }
-    else {
-        resolve(authorization);
-    }
-  });
+// При холодном запуске показываем только оболочку до подтверждения сессии сервером.
+export const offlineBoot=2;
+export async function getAuthorization() {
+  if (typeof authorization==='number') {
+    return authorization;
+  }
+  localStorage.removeItem('cachedUser');
+  const keyAuth=localStorage.getItem('keyAuth');
+  if (!keyAuth) {
+    return 0;
+  }
+  const res=await reconnect();
+  if (res.auth) {
+    return 1;
+  }
+  if ((res.invalidSession) || (localStorage.getItem('keyAuth')!==keyAuth)) {
+    return 0;
+  }
+  markOfflineBoot();
+  return offlineBoot;
 }
 
 export function delAuth() {
   const connected=beginLogout();
   //сразу синхронно очищаем локальный ключ сессии и cookie fkey (даже при обрыве сети или закрытии вкладки сессия в браузере уже сброшена)
-  clearLocalStorageKeepMedia();
+  const removed=clearLocalStorageKeepMedia();
   authorization=0;
   userInfo=undefined;
   const finishExit=()=>{
@@ -239,7 +173,7 @@ export function delAuth() {
   };
   const waitTasks=[
     Promise.race([
-      clearSessionKeys().catch(()=>{}),
+      removed.catch(()=>{}),
       new Promise((resolve)=>setTimeout(resolve,500))
     ])
   ];

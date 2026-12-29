@@ -112,10 +112,14 @@ module.exports=async (subscriptionsIn,authKey)=> {
           const userObj=JSON.parse(user.json);
           const context = {
             params:[subscriptions.endpoint,subscriptions,userObj.authId,authKey],
-            sql:`INSERT INTO rep_users_pwa_subscriptions (endpoint, user_id, subscription)
-                 SELECT $1,a.user_id,$2 FROM rep_users_auth a
-                   WHERE a.id=$3 AND a.key_socket=$4 AND a.user_id=${userObj.id}
-                   FOR SHARE
+            sql:`WITH active AS (
+                     UPDATE rep_users_auth a SET pwa_endpoint=$1
+                      WHERE a.id=$3 AND a.key_socket=$4 AND a.user_id=${userObj.id}
+                        AND a.expires_at>CURRENT_TIMESTAMP
+                      RETURNING a.user_id,a.pwa_endpoint
+                   )
+                   INSERT INTO rep_users_pwa_subscriptions (endpoint, user_id, subscription)
+                   SELECT pwa_endpoint,user_id,$2 FROM active
                      ON CONFLICT (endpoint)
                      DO UPDATE SET subscription = $2, user_id=${userObj.id}, updated_at = CURRENT_TIMESTAMP RETURNING user_id`
           };
