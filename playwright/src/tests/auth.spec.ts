@@ -494,7 +494,13 @@ test.describe.serial('Сценарии взаимодействия пользо
       expect(user2Events(), 'контактам не должно рассылаться событие доступности').toEqual(expected);
     };
 
-    // оттенок строки контакта (по событию сервера - без перезагрузки, или после загрузки списка)
+    // Индикатор на аватаре должен оставаться видимым и у выбранного контакта.
+    const hasOnlineDot = (page: Page, fio: string) => contactRow(page, fio).locator('.userIco').evaluate((avatar) => {
+      const dot = getComputedStyle(avatar, '::after');
+      return (dot.content !== 'none') && (parseFloat(dot.width) > 0) && (parseFloat(dot.height) > 0);
+    });
+
+    // Статус после события сервера или загрузки списка
     const expectPresence = async (page: Page, fio: string, online: boolean) => {
       await goToContacts(page);
       const row = contactRow(page, fio);
@@ -503,6 +509,8 @@ test.describe.serial('Сценарии взаимодействия пользо
       await expect(row).not.toHaveClass(online ? /\bcontact-offline\b/ : /\bcontact-online\b/);
       // оттенок действительно применён: онлайн - зелёный градиент, офлайн - серый фон без градиента
       const cell = row.locator('td').first();
+      await expect(cell).toHaveAttribute('title', online ? 'В сети' : 'Не в сети');
+      expect(await hasOnlineDot(page, fio)).toBe(online);
       if (online) {
         await expect(cell).toHaveCSS('background-image', /linear-gradient/);
       } else {
@@ -548,6 +556,14 @@ test.describe.serial('Сценарии взаимодействия пользо
         // список User2 загружен при входе, когда у User1 уже было активное соединение
         await waitActiveSessions(user1Id, 1);
         await expectPresence(page2, USERS[1].fio, true);
+        const selected = contactRow(page2, USERS[1].fio);
+        const cell = selected.locator('td').first();
+        const onlineBackground = await cell.evaluate((el) => getComputedStyle(el).backgroundImage);
+        await selected.locator('.name').click();
+        await expect(selected).toHaveClass(/\bchecked\b/);
+        await expect(cell).toHaveCSS('background-image', /linear-gradient/);
+        await expect(cell).not.toHaveCSS('background-image', onlineBackground);
+        expect(await hasOnlineDot(page2, USERS[1].fio)).toBe(true);
       });
 
       await test.step('User2 перезагружает страницу -> "офлайн" сглажен задержкой, контактам ничего не приходит', async () => {

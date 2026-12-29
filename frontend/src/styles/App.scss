@@ -719,6 +719,61 @@ table#aside-contacts thead th {
   box-shadow: none;
 }
 
+table#aside-contacts tbody {
+  $online: #60ffae;
+
+  td {
+    padding: 0.2rem 0.1rem 0.2rem 0.5rem;
+    color: white;
+  }
+
+  .userIco {
+    flex-shrink: 0;
+    margin-right: 0.55rem;
+  }
+
+  // Зелёный в списке обозначает доступность, поэтому фон инициалов нейтральный.
+  .userPhoto {
+    background: #334761;
+    border-color: #7488a1;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  tr.contact-online:not(.checked) > td {
+    background: linear-gradient(105deg, #0b7053, #0d5d4d 46%, #163e46);
+    box-shadow: inset 3px 0 $online;
+  }
+
+  // Точка видна поверх фото и инициалов, в том числе у выбранного контакта.
+  tr.contact-online .userIco::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    right: -3px;
+    width: 13px;
+    height: 13px;
+    border: 2px solid #0e2330;
+    border-radius: 50%;
+    background: $online;
+    pointer-events: none;
+  }
+
+  tr.contact-offline:not(.checked) > td {
+    background: rgba(120, 130, 155, 0.18);
+    box-shadow: inset 3px 0 rgba(165, 175, 195, 0.55);
+  }
+
+  tr.contact-offline:not(.checked) .userIco {
+    filter: grayscale(0.6);
+  }
+
+  tr.checked > td {
+    background: linear-gradient(105deg, #6b51b4, #514887 46%, #29395d);
+    box-shadow: inset 3px 0 #d6cbff;
+  }
+}
+
 div.react-bootstrap-table table.minPadding {
   td,th {
     padding:0.3rem;

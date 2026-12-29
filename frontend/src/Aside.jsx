@@ -90,6 +90,9 @@ function setTableContactsRef(refIn) {
 //ответ chat.getContacts мог быть сформирован раньше события - перекрываем им загруженные строки (beforeSetRes)
 const contactsPresenceDuringLoad=new Map();
 
+// У групп, заявок и контактов без данных о доступности статус не показываем.
+const hasContactPresence=(row)=>(row.chat_groups_type===1) && (row.chat_groups_status===1) && (typeof row.is_online==='boolean');
+
 //новая доступность личного контакта userId: обновить его строку в списке контактов
 function applyContactPresence(userId,online) {
   contactsPresenceDuringLoad.set(userId,online);
@@ -2596,6 +2599,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
     keyField:'chat_groups_id',
     columns:[
       {dataField:'fio',text:'',headerAttrs: (column, colIndex) => ({ 'width': `auto`}),headerStyle:{height: '2.6rem'},
+        title:(cell,row)=>(hasContactPresence(row))?tx((row.is_online)?'aside.online':'aside.offline'):undefined,
         filter: textFilter({
           delay: 1000,
           placeholder: '...',
@@ -2642,14 +2646,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       }
       return style;
     },
-    //доступность подтверждённого личного контакта (is_online из chat.getContacts):
-    //онлайн - космический зелёный, офлайн - приглушённый серый; неизвестно (группы, заявки) - без оттенка
-    rowClasses:(row)=>{
-      if ((row.chat_groups_type!==1) || (row.chat_groups_status!==1) || (typeof row.is_online!=='boolean')) {
-        return undefined;
-      }
-      return (row.is_online)?'contact-online':'contact-offline';
-    },
+    rowClasses:(row)=>(hasContactPresence(row))?((row.is_online)?'contact-online':'contact-offline'):undefined,
     //события доступности учитываем только пришедшие во время загрузки (более ранние уже есть в ответе chat.getContacts)
     beforeGetAPI:()=>{
       contactsPresenceDuringLoad.clear();
@@ -3453,31 +3450,6 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
             color: #fff;
             background: rgba(255,255,255,.15);
             border-color: rgba(255,255,255,.35) rgba(255,255,255,.35) transparent;
-          }
-          table#aside-contacts {
-            tbody {
-              /*доступность контакта (выбранная строка .checked сохраняет свой цвет)*/
-              tr.contact-online:not(.checked) > td {
-                background: linear-gradient(90deg, rgba(66,206,182,.24), rgba(66,206,182,.05));
-                box-shadow: inset 3px 0 #76e3ca;
-              }
-              tr.contact-offline:not(.checked) > td {
-                /*офлайн: приглушённый холодный серый*/
-                background: rgba(120,130,155,.18);
-                box-shadow: inset 3px 0 0 rgba(165,175,195,.55);
-              }
-              tr.contact-offline:not(.checked) .userIco {
-                filter: grayscale(.6);
-              }
-              tr.checked > td {
-                background-color: #514887;
-                box-shadow: inset 3px 0 #d6cbff;
-              }
-              td {
-                padding: 0.1rem;
-                color: white;
-              }               
-            }    
           }
         `}</style>
         <Tabs defaultActiveKey="0"
