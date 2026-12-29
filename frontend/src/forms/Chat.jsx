@@ -45,6 +45,7 @@ import useStoreChat from '../store/chat';
 import useStoreVideoCall from '../store/videoCall';
 import useStoreMediaSettings,{getUserMediaSettings} from '../store/mediaSettings';
 import usePwaInstallButton from '../store/pwaInstallButton';
+import useConnectionStore from '../store/connection';
 import {tx,txs,getLangTag} from '../i18n.js';
 
 let refTabMsgsGlob=null;
@@ -972,6 +973,9 @@ function Chat(props) {
     setTimeout(observeMessages, 0);
   }, [markMessageAsRead]);
 
+  const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
+  const refSyncMsgs=useRef(null);
+
   // Эффект для отслеживания активации вкладки
   useEffect(() => {
       const handleVisibilityChange = () => {
@@ -985,7 +989,14 @@ function Chat(props) {
       return () => {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }  
-  }, [markVisibleMessages]); // markVisibleMessages должен быть стабильным (useCallback)*/    
+  }, [markVisibleMessages]); // markVisibleMessages должен быть стабильным (useCallback)*/
+
+  //Автоматическая синхронизация сообщений открытого чата после переподключения WebSocket
+  useEffect(()=>{
+    if (reconnectSeq>0) {
+      refSyncMsgs.current?.();
+    }
+  },[reconnectSeq]);    
 
   // Функция для обновления ориентации
   var updateOrientation = () => {
@@ -1747,6 +1758,96 @@ function Chat(props) {
         }
       }).catch(err=>console.error('Ошибка загрузки участников чата:',err));
     }
+  };
+
+  //Синхронизация сообщений активного чата после переподключения: подгружает новые сообщения,
+  //обновляет редактирования/удаления/реакции и статусы без потери черновика и прокрутки
+  refSyncMsgs.current=async ()=>{
+    const table=refTabMsgs.current,
+          gid=groupInfo?.chat_groups_id;
+    if ((!refMounted.current) || (!isActiveChatTable(table,gid)) || (typeof api.chat?.getMsgs!=='function')) {
+      return;
+    }
+    const domTable=document.getElementById('chatMessages'),
+          scrollBox=domTable?.closest('div');
+    const wasAtBottom=(!scrollBox) || ((scrollBox.scrollHeight-scrollBox.scrollTop-scrollBox.clientHeight)<=40);
+    const prevRows=Array.isArray(table.state?.rows)?table.state.rows:[];
+    const maxKnownId=prevRows.reduce((m,r)=>((r?.id>m)?r.id:m),0);
+    let res;
+    try {
+      res=await api.chat.getMsgs({groupId:gid});
+    } catch (err) {
+      console.error('Ошибка синхронизации сообщений чата:',err);
+      return;
+    }
+    if ((!refMounted.current) || (!isActiveChatTable(table,gid)) || (res?.err) || (!Array.isArray(res?.rows))) {
+      return;
+    }
+    let fetchedRows=[...res.rows];
+    let hasGapBeforeTail=false;
+    if ((maxKnownId>0) && (fetchedRows.length>0) && (fetchedRows[0].id>(maxKnownId+1))) {
+      //Пока соединение отсутствовало, пришло больше 15 сообщений - добираем промежуток до maxKnownId
+      try {
+        const gapRes=await api.chat.getMsgs({groupId:gid,lastId:fetchedRows[0].id,targetId:maxKnownId+1});
+        if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
+          return;
+        }
+        if ((!gapRes?.err) && (Array.isArray(gapRes?.rows)) && (gapRes.rows.length>0)) {
+          hasGapBeforeTail=(gapRes.next===1);
+          if (hasGapBeforeTail) {
+            fetchedRows[0]={...fetchedRows[0],gapBefore:true};
+          }
+          fetchedRows=mergeChatRows(gapRes.rows,fetchedRows);
+        }
+      } catch (err) {
+        console.error('Ошибка добора пропущенных сообщений чата:',err);
+      }
+    }
+    const members=loadMessageMembers(fetchedRows);
+    if (members) {
+      await members;
+      if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
+        return;
+      }
+    }
+    const undelivered=fetchedRows.filter((r)=>((r?.id>0) && (r.state===1))).map((r)=>r.id);
+    if ((undelivered.length>0) && (typeof api.chat?.setMsgsStateUser==='function')) {
+      api.chat.setMsgsStateUser(gid,undelivered).catch((err)=>console.error('Ошибка подтверждения доставки при синхронизации:',err));
+    }
+    const freshById=new Map(fetchedRows.map((r)=>[r.id,r]));
+    table.setState((prev)=>{
+      const existing=Array.isArray(prev.rows)?prev.rows:[];
+      const hasReal=existing.some((r)=>(r?.id>0));
+      if (!hasReal) {
+        const nextRows=[...fetchedRows];
+        if (res.prev===1) {
+          nextRows.unshift({id:-1,txt:'',type:-1});
+        }
+        return {rows:nextRows};
+      }
+      const now=Date.now();
+      const updatedExisting=existing.map((row)=>{
+        const fresh=freshById.get(row.id);
+        if (!fresh) {
+          return row;
+        }
+        const changed=(row.txt!==fresh.txt) || (row.stage!==fresh.stage) || (row.state!==fresh.state)
+          || (JSON.stringify(row.reacts || null)!==JSON.stringify(fresh.reacts || null));
+        return (changed)?{...row,...fresh,_timestamp:now}:row;
+      });
+      const existingIds=new Set(updatedExisting.map((r)=>r.id));
+      const added=fetchedRows.filter((r)=>!existingIds.has(r.id));
+      return {rows:mergeChatRows(updatedExisting,added)};
+    },()=>{
+      if ((!refMounted.current) || (!isActiveChatTable(table,gid))) {
+        return;
+      }
+      refLoadedGroupId.current=gid;
+      setTimeout(()=>markVisibleMessages(),0);
+      if ((wasAtBottom) || (maxKnownId===0)) {
+        setEndChat();
+      }
+    });
   };
 
   //объект для таблицы с данными из БД

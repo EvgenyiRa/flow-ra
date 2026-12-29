@@ -500,15 +500,16 @@ test.describe('Безопасность, сессии, приватность и
     }
   });
 
-  test('Миграции PostgreSQL 09–13: уникальность активных логинов/email, схема сессий и триггеры отзыва',async ()=>{
+  test('Миграции PostgreSQL 09–14: уникальность активных логинов/email, схема сессий, криптопривязка 30д и триггеры отзыва',async ()=>{
     await ensureAllConnections();
 
-    await test.step('Проверка настроек пула соединений PostgreSQL (configs.database.pool)',async ()=>{
+    await test.step('Проверка настроек пула соединений PostgreSQL и 30-дневного TTL сессий',async ()=>{
       expect(configs.database.pool.max).toBe(Math.max(1,Number(process.env.PG_POOL_MAX ?? 40)));
       expect(configs.database.pool.idleTimeoutMillis).toBe(Number(process.env.PG_POOL_IDLE_TIMEOUT_MS ?? 300000));
+      expect(configs.redis.ex).toBe(Math.max(60,Number(process.env.SESSION_TTL_SEC ?? 2592000)));
     });
 
-    await test.step('Проверка индексов ui_rep_users_active_login/email, новых таблиц и триггеров',async ()=>{
+    await test.step('Проверка индексов ui_rep_users_active_login/email, колонок миграции 14, новых таблиц и триггеров',async ()=>{
       const idxRows=await query.find0({
         sql:`SELECT c.relname,i.indisvalid,i.indisunique
                FROM pg_index i
@@ -528,10 +529,18 @@ test.describe('Безопасность, сессии, приватность и
               WHERE (table_name='rep_users' AND column_name='rights_version')
                  OR (table_name='rep_users_email' AND column_name IN ('purpose','auth_id','used_at'))
                  OR (table_name='chat_pending_uploads' AND column_name='ticket')
-                 OR (table_name='rep_session_sync' AND column_name='revoked_keys')`,
+                 OR (table_name='rep_session_sync' AND column_name='revoked_keys')
+                 OR (table_name='rep_users_auth' AND column_name IN ('pub_key','user_agent','last_active','expires_at'))`,
         params:[]
       });
-      expect(cols.length).toBe(6);
+      expect(cols.length).toBe(10);
+
+      const authIdx=await query.find0({
+        sql:`SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+              WHERE c.relname='i_rep_users_auth_user_key' AND i.indisvalid`,
+        params:[]
+      });
+      expect(authIdx.length,'Индекс i_rep_users_auth_user_key должен существовать').toBe(1);
 
       const trgs=await query.find0({
         sql:`SELECT tgname FROM pg_trigger

@@ -5,6 +5,7 @@ const crypto=require('crypto'),
       configs=require('../configs/configs.js'),
       {sessionRedis}=require('../services/common.js'),
       {activateSession}=require('./userSessions.js'),
+      {parsePubKey,cleanUserAgent}=require('./sessionCrypto.js'),
       sendAuthCodeEmail=require('./sendAuthCodeEmail.js'),
       {msg}=require('./i18n.js');
 
@@ -107,8 +108,13 @@ const check=async (token,code)=>{
 }
 
 //код подтверждён: авторизация (запись в rep_users_auth, данные пользователя в redis usr_<keySocket>)
-//lang - язык интерфейса (null - не передан); false - пользователь не найден/не активен
-const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
+//pubKey - открытый ключ браузера ECDSA P-256 (SPKI DER base64), привязывается к сессии;
+//lang - язык интерфейса (null - не передан); false - пользователь не найден/не активен/неверный ключ
+const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version,pubKey,userAgent)=>{
+  const parsedKey=parsePubKey(pubKey);
+  if (!parsedKey) {
+    return false;
+  }
   const rows=await query.find0({
     params:[pwaEndpoint,userId],
     sql:`${userSelectSql}
@@ -118,11 +124,13 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   if (rows.length===0) {
     return false;
   }
+  const ttl=Math.max(60,+configs.redis.ex || 2592000),
+        ua=cleanUserAgent(userAgent);
   const user=await database.authUser(rows,{ip});
   const resAuthLog=await query.find0({
-    params:[ip,visContacts,pwaEndpoint,keySocket,rows[0]['USER_ID'],lang,version || rows[0]['USER_HASH']],
-    sql:`INSERT INTO rep_users_auth (user_id, insdate, ip, vis_contacts, pwa_endpoint, key_socket, lang, state)
-              SELECT user_id,CURRENT_TIMESTAMP,$1,$2,$3,$4,$6,false FROM rep_users
+    params:[ip,visContacts,pwaEndpoint,keySocket,rows[0]['USER_ID'],lang,version || rows[0]['USER_HASH'],parsedKey.normalized,ua,ttl],
+    sql:`INSERT INTO rep_users_auth (user_id, insdate, ip, vis_contacts, pwa_endpoint, key_socket, lang, state, pub_key, user_agent, last_active, expires_at)
+              SELECT user_id,CURRENT_TIMESTAMP,$1,$2,$3,$4,$6,false,$8,$9,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP+($10*INTERVAL '1 second') FROM rep_users
                WHERE user_id=$5 AND status=4 AND hash=$7 FOR SHARE
             RETURNING id`
   });
@@ -131,16 +139,17 @@ const finish=async (userId,ip,visContacts,pwaEndpoint,lang,keySocket,version)=>{
   }
   user.authId=resAuthLog[0].id;
   user.keyu=keySocket;
+  user.pubKey=parsedKey.normalized;
   //язык сессии: письма пользователю из настроек (смена email/пароля)
   user.lang=lang;
   // Черновик не даёт доступа. Если за время записи ключ отозвали, повторная
   // проверка строки входа и CAS не позволят активировать его заново.
   const draft={...user,pending:true,rights:false};
-  const created=await sessionRedis(client=>client.set('usr_'+keySocket,JSON.stringify(draft),{EX:configs.redis.ex,NX:true}));
+  const created=await sessionRedis(client=>client.set('usr_'+keySocket,JSON.stringify(draft),{EX:ttl,NX:true}));
   if (!created) {
     return false;
   }
-  return activateSession(keySocket,user,visContacts,pwaEndpoint,lang);
+  return activateSession(keySocket,user,visContacts,pwaEndpoint,lang,ip,ua);
 }
 
 module.exports={

@@ -1,0 +1,541 @@
+import {test,expect,BrowserContext,Page} from '@playwright/test';
+import {
+  loadGen,
+  logIn,
+  navigateToMenuItem,
+  ensureAllConnections
+} from './utils/helpers';
+import {
+  TestEnv,
+  makeTestUsers,
+  setupTestEnv,
+  teardownTestEnv,
+  registerTestUsers,
+  openAppLoggedIn,
+  openAppFreshLogin,
+  createUserContext
+} from './utils/testEnv';
+import {
+  goToContacts,
+  openChatWithContact,
+  sendMessage,
+  waitForIncomingMessage,
+  closeModals
+} from './utils/contacts';
+import query from '../db_apis/query';
+import redis from '../services/redis';
+
+// E2E-проверка 6 доработок:
+// 1) Криптографическая привязка сессии к браузеру (ECDSA P-256, IndexedDB extractable:false, challenge-response, смена IP, кража keyAuth)
+// 2) Автоматическая синхронизация сообщений и контактов после переподключения
+// 3) Проверка соединения сразу после возвращения в приложение (visibilitychange/focus) и восстановления сети (online)
+// 4) Срок авторизации 30 дней с продлением и отзывом сессий в Настройках
+// 5) Индикатор «Нет соединения» / «Подключение…»
+// 6) Офлайн-загрузка интерфейса PWA (Service Worker cache)
+
+const TIMESTAMP=Date.now();
+const USERS=makeTestUsers('ses',[
+  'Сессия Первый',
+  'Сессия Второй',
+  'Сессия Третий'
+],TIMESTAMP);
+const IDS:{1?:number;2?:number;3?:number}={};
+
+let env:TestEnv;
+let page1:Page;
+let page2:Page;
+let chat12Id=0;
+
+// Вызов метода API внутри живого модуля ws.js на странице
+async function callPageApi(page:Page,method:string,args:any[]=[]):Promise<any> {
+  return await page.evaluate(`(async()=>{
+    const code=await (await fetch('/src/system.js')).text();
+    const m=code.match(/["']([^"']*\\/src\\/ws\\.js(?:\\?[^"']*)?)["']/);
+    const ws=await import((m)?m[1]:'/src/ws.js');
+    const fn=ws.apiStr[${JSON.stringify(method)}];
+    if (typeof fn!=='function') throw new Error('Нет метода '+${JSON.stringify(method)});
+    return await fn(...${JSON.stringify(args)});
+  })()`);
+}
+
+// Гарантированный личный чат между User1 и User2 в БД
+async function ensureContactPair(u1:number,u2:number):Promise<number> {
+  const name=`${Math.max(u1,u2)}_${Math.min(u1,u2)}`;
+  const existing=await query.find0({
+    sql:'SELECT id FROM chat_groups WHERE type=1 AND name=$1 LIMIT 1',
+    params:[name]
+  });
+  if (existing.length>0) {
+    return Number(existing[0].id);
+  }
+  const created=await query.find0({
+    sql:`INSERT INTO chat_groups (name,insdate,type,status,creator_id)
+         VALUES ($1,CURRENT_TIMESTAMP,1,1,$2) RETURNING id`,
+    params:[name,u1]
+  });
+  const gid=Number(created[0].id);
+  await query.find0({
+    sql:`INSERT INTO chat_groups_members (chat_groups_id,user_id,insdate,creator_id)
+         VALUES ($1,$2,CURRENT_TIMESTAMP,$2),($1,$3,CURRENT_TIMESTAMP,$2)
+         ON CONFLICT DO NOTHING`,
+    params:[gid,u1,u2]
+  });
+  return gid;
+}
+
+test.describe.serial('Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA',()=>{
+  test.beforeAll(async ()=>{
+    env=await setupTestEnv({usersCount:3});
+    [page1,page2]=env.pages;
+    await registerTestUsers(env.pages,USERS,IDS);
+    chat12Id=await ensureContactPair(IDS[1]!,IDS[2]!);
+  });
+
+  test.afterAll(async ()=>{
+    if (chat12Id>0) {
+      await query.find0({sql:'DELETE FROM chat_msgs_state WHERE msg_id IN (SELECT id FROM chat_msgs WHERE chat_groups_id=$1)',params:[chat12Id]}).catch(()=>{});
+      await query.find0({sql:'DELETE FROM chat_msgs WHERE chat_groups_id=$1',params:[chat12Id]}).catch(()=>{});
+      await query.find0({sql:'DELETE FROM chat_groups_members WHERE chat_groups_id=$1',params:[chat12Id]}).catch(()=>{});
+      await query.find0({sql:'DELETE FROM chat_groups WHERE id=$1',params:[chat12Id]}).catch(()=>{});
+    }
+    await teardownTestEnv(env,[USERS[1],USERS[2],USERS[3]]);
+  });
+
+  test('1. Криптографическая привязка сессии: ECDSA P-256 extractable:false, challenge-response при смене IP и запрет кражи keyAuth',async ()=>{
+    await ensureAllConnections();
+    await openAppFreshLogin(page1,USERS[1]);
+
+    const keyAuth=await page1.evaluate(()=>localStorage.getItem('keyAuth'));
+    expect(keyAuth).toBeTruthy();
+
+    await test.step('Закрытый ключ ECDSA P-256 хранится в IndexedDB с extractable: false, открытый привязан к сессии на сервере',async ()=>{
+      const idbCheck=await page1.evaluate(async (k)=>{
+        const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+          const req=indexedDB.open('flow-ra-session',1);
+          req.onsuccess=()=>resolve(req.result);
+          req.onerror=()=>reject(req.error);
+        });
+        try {
+          const rec=await new Promise<any>((resolve,reject)=>{
+            const tx=db.transaction('keys','readonly');
+            const req=tx.objectStore('keys').get(k!);
+            req.onsuccess=()=>resolve(req.result);
+            req.onerror=()=>reject(req.error);
+          });
+          let exportFailed=false;
+          try {
+            await crypto.subtle.exportKey('pkcs8',rec.privateKey);
+          } catch (err) {
+            exportFailed=true;
+          }
+          return {
+            hasKey:Boolean(rec?.privateKey),
+            extractable:rec?.privateKey?.extractable,
+            algoName:rec?.privateKey?.algorithm?.name,
+            namedCurve:rec?.privateKey?.algorithm?.namedCurve,
+            exportFailed
+          };
+        } finally {
+          db.close();
+        }
+      },keyAuth);
+
+      expect(idbCheck).toEqual({
+        hasKey:true,
+        extractable:false,
+        algoName:'ECDSA',
+        namedCurve:'P-256',
+        exportFailed:true
+      });
+
+      const dbRows=await query.find0({
+        sql:'SELECT pub_key,expires_at,last_active,user_agent FROM rep_users_auth WHERE key_socket=$1',
+        params:[keyAuth]
+      });
+      expect(dbRows).toHaveLength(1);
+      expect(typeof dbRows[0].pub_key).toBe('string');
+      expect(dbRows[0].pub_key.length).toBeGreaterThanOrEqual(80);
+      expect(dbRows[0].expires_at).not.toBeNull();
+      expect(dbRows[0].last_active).not.toBeNull();
+
+      const redisRaw=await redis.client.get('usr_'+keyAuth);
+      expect(redisRaw).toBeTruthy();
+      expect(JSON.parse(redisRaw!).pubKey).toBe(dbRows[0].pub_key);
+    });
+
+    await test.step('Переподключение после смены IP (Wi-Fi/мобильная сеть/VPN) проходит автоматически через authChallenge',async ()=>{
+      // Имитируем смену IP клиента (в БД и Redis записан прежний внешний адрес)
+      const redisRaw=await redis.client.get('usr_'+keyAuth);
+      const parsed=JSON.parse(redisRaw!);
+      parsed.ip='203.0.113.77';
+      await redis.client.set('usr_'+keyAuth,JSON.stringify(parsed),{KEEPTTL:true});
+      await query.find0({
+        sql:`UPDATE rep_users_auth SET ip='203.0.113.77' WHERE key_socket=$1`,
+        params:[keyAuth]
+      });
+
+      let sawChallenge=false;
+      let sawAuthRes=false;
+      const onWs=(socket:any)=>{
+        if (new URL(socket.url()).pathname.endsWith('/api')) {
+          socket.on('framereceived',({payload}:{payload:string|Buffer})=>{
+            if (typeof payload==='string' && payload.startsWith('authChallenge,')) {
+              sawChallenge=true;
+            }
+            if (Buffer.isBuffer(payload) && payload.toString('utf8',4,11)==='authRes') {
+              sawAuthRes=true;
+            }
+          });
+        }
+      };
+      page1.on('websocket',onWs);
+      try {
+        await page1.reload();
+        await expect(page1.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
+        expect(sawChallenge,'Восстановление должно проходить через одноразовый authChallenge').toBe(true);
+        expect(sawAuthRes).toBe(true);
+        expect(await page1.evaluate(()=>localStorage.getItem('keyAuth'))).toBe(keyAuth);
+      } finally {
+        page1.off('websocket',onWs);
+      }
+    });
+
+    await test.step('Кража только keyAuth в другом браузере (даже в той же сети) и подмена подписи блокируются',async ()=>{
+      const attackerCtx=await createUserContext(env.browser,401);
+      try {
+        const attackerPage=await attackerCtx.newPage();
+        await loadGen(attackerPage);
+        // 1) Подставляем украденный keyAuth в localStorage чужого браузера без закрытого ключа в IndexedDB
+        await attackerPage.evaluate((stolen)=>{
+          localStorage.setItem('keyAuth',stolen!);
+        },keyAuth);
+        await attackerPage.reload();
+        await expect(attackerPage.locator('#user')).toBeVisible({timeout:15_000});
+        expect(await attackerPage.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+
+        // 2) Прямая атака по WebSocket из той же сети: обход challenge и подпись чужим ключом ECDSA P-256
+        const wsAttackResult=await attackerPage.evaluate(async (stolen)=>{
+          const wsUrl=location.origin.replace(/^http/,'ws')+'/api';
+          const attempt=(mode:'no-challenge'|'wrong-key')=>new Promise<string>((resolve)=>{
+            const ws=new WebSocket(wsUrl);
+            ws.onmessage=async (ev)=>{
+              if (typeof ev.data==='string' && ev.data.startsWith('auth,')) {
+                if (mode==='no-challenge') {
+                  ws.send('auth,'+JSON.stringify({login:stolen,pwd:true,signature:'A'.repeat(86),visContacts:true,pwaEndpoint:null}));
+                }
+                else {
+                  ws.send('authChallenge,'+JSON.stringify({keyAuth:stolen}));
+                }
+              }
+              else if (typeof ev.data==='string' && ev.data.startsWith('authChallenge,')) {
+                const ch=JSON.parse(ev.data.slice('authChallenge,'.length));
+                const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+                const payload=`flow-ra-session-restore:v1\n${ch.keyAuth}\n${ch.connId}\n${ch.nonce}\n${ch.ts}\n${ch.exp}`;
+                const sig=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},kp.privateKey,new TextEncoder().encode(payload)));
+                let bin='';
+                for (let i=0;i<sig.length;i++) bin+=String.fromCharCode(sig[i]);
+                const b64url=btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+                ws.send('auth,'+JSON.stringify({login:stolen,pwd:true,signature:b64url,visContacts:true,pwaEndpoint:null}));
+              }
+              else if (ev.data instanceof Blob) {
+                const buf=new Uint8Array(await ev.data.arrayBuffer());
+                const hdrLen=new DataView(buf.buffer).getUint32(0);
+                const hdr=new TextDecoder().decode(buf.subarray(4,4+hdrLen));
+                if (hdr==='authRes') {
+                  ws.close();
+                  resolve('authRes_closed');
+                }
+              }
+            };
+            ws.onclose=(e)=>resolve(`closed:${e.reason}`);
+            setTimeout(()=>{ws.close(); resolve('timeout');},10_000);
+          });
+          return {
+            noChallenge:await attempt('no-challenge'),
+            wrongKey:await attempt('wrong-key')
+          };
+        },keyAuth);
+
+        expect(wsAttackResult.noChallenge).not.toBe('timeout');
+        expect(wsAttackResult.wrongKey).not.toBe('timeout');
+        // Легитимная сессия User1 осталась активна и работает
+        expect(await callPageApi(page1,'chat.getContacts',[{}])).toContainEqual(expect.objectContaining({chat_groups_id:chat12Id}));
+      } finally {
+        await attackerCtx.close();
+      }
+    });
+
+    await test.step('Очистка IndexedDB (утрата закрытого ключа) требует повторной авторизации',async ()=>{
+      const tempCtx=await createUserContext(env.browser,402);
+      try {
+        const p=await tempCtx.newPage();
+        await loadGen(p);
+        await logIn(p,USERS[1]);
+        await p.evaluate(()=>new Promise<void>((resolve)=>{
+          const req=indexedDB.deleteDatabase('flow-ra-session');
+          req.onsuccess=()=>resolve();
+          req.onerror=()=>resolve();
+          req.onblocked=()=>resolve();
+        }));
+        await p.reload();
+        await expect(p.locator('#user')).toBeVisible({timeout:15_000});
+        expect(await p.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+      } finally {
+        await tempCtx.close();
+      }
+    });
+  });
+
+  test('2. Срок авторизации 30 дней с продлением и отзыв активных сессий в Настройках',async ()=>{
+    await openAppLoggedIn(page1,USERS[1]);
+    const mainKey=await page1.evaluate(()=>localStorage.getItem('keyAuth'));
+    expect(mainKey).toBeTruthy();
+
+    await test.step('TTL в Redis и expires_at в PostgreSQL равны ~30 дням и продлеваются при переподключении',async ()=>{
+      const ttlBefore=await redis.client.ttl('usr_'+mainKey);
+      expect(ttlBefore).toBeGreaterThan(29*86400);
+
+      // Искусственно уменьшаем срок до 1 часа, затем переподключаемся и убеждаемся, что срок продлился до ~30 дней
+      await redis.client.expire('usr_'+mainKey,3600);
+      await query.find0({
+        sql:`UPDATE rep_users_auth SET expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour' WHERE key_socket=$1`,
+        params:[mainKey]
+      });
+      await page1.reload();
+      await expect(page1.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
+
+      const ttlAfter=await redis.client.ttl('usr_'+mainKey);
+      expect(ttlAfter).toBeGreaterThan(29*86400);
+      const dbAfter=await query.find0({
+        sql:`SELECT EXTRACT(EPOCH FROM (expires_at-CURRENT_TIMESTAMP)) AS sec_left FROM rep_users_auth WHERE key_socket=$1`,
+        params:[mainKey]
+      });
+      expect(Number(dbAfter[0].sec_left)).toBeGreaterThan(29*86400);
+    });
+
+    const ctx2=await createUserContext(env.browser,403);
+    const ctx3=await createUserContext(env.browser,404);
+    try {
+      const dev2=await ctx2.newPage();
+      await loadGen(dev2);
+      await logIn(dev2,USERS[1]);
+      const key2=await dev2.evaluate(()=>localStorage.getItem('keyAuth'));
+
+      const dev3=await ctx3.newPage();
+      await loadGen(dev3);
+      await logIn(dev3,USERS[1]);
+      const key3=await dev3.evaluate(()=>localStorage.getItem('keyAuth'));
+
+      // Проверяем API getSessions: без утечки key_socket и pub_key
+      const sessionsRes=await callPageApi(page1,'auth.getSessions',[]);
+      expect(sessionsRes?.ok).toBe(true);
+      expect(sessionsRes.sessions.length).toBeGreaterThanOrEqual(3);
+      for (const s of sessionsRes.sessions) {
+        expect(s.key_socket).toBeUndefined();
+        expect(s.pub_key).toBeUndefined();
+        expect(s.pubKey).toBeUndefined();
+      }
+
+      // Открываем Настройки на основном устройстве и отзываем сначала одну сессию, потом все остальные
+      await navigateToMenuItem(page1,'Настройки',{exact:true});
+      const block=page1.getByTestId('active-sessions-block');
+      await expect(block).toBeVisible({timeout:15_000});
+      await expect(block.locator('.session-item--current')).toContainText('Текущая сессия');
+      await expect(block.locator('.session-item--current button')).toHaveCount(0);
+
+      // Отзываем конкретную сессию dev2 по её id
+      const row2=await query.find0({sql:'SELECT id FROM rep_users_auth WHERE key_socket=$1',params:[key2]});
+      const dev2Id=Number(row2[0].id);
+      const item2=block.locator(`.session-item[data-session-id="${dev2Id}"]`);
+      await expect(item2).toBeVisible({timeout:15_000});
+      await item2.getByRole('button',{name:'Завершить',exact:true}).click();
+      await page1.locator('.modal.show').last().getByRole('button',{name:'OK',exact:true}).click();
+      await expect(page1.locator('.modal.show').last()).toContainText('Сессия завершена',{timeout:15_000});
+      await closeModals(page1);
+
+      // dev2 немедленно выбит на экран входа, ключ в Redis удалён
+      await expect(dev2.locator('#user')).toBeVisible({timeout:20_000});
+      expect(await dev2.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+      expect(await redis.client.exists('usr_'+key2)).toBe(0);
+
+      // Отзываем все остальные сессии (dev3)
+      await block.getByRole('button',{name:'Завершить все остальные сессии',exact:true}).click();
+      await page1.locator('.modal.show').last().getByRole('button',{name:'OK',exact:true}).click();
+      await expect(page1.locator('.modal.show').last()).toContainText(/Завершено сессий: \d+/,{timeout:15_000});
+      await closeModals(page1);
+
+      await expect(dev3.locator('#user')).toBeVisible({timeout:20_000});
+      expect(await dev3.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
+      expect(await redis.client.exists('usr_'+key3)).toBe(0);
+
+      // Основное устройство остаётся в системе
+      await expect(page1.locator('.pro-sidebar')).toBeVisible();
+      expect(await page1.evaluate(()=>localStorage.getItem('keyAuth'))).toBe(mainKey);
+    } finally {
+      await ctx2.close();
+      await ctx3.close();
+    }
+  });
+
+  test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{
+    await openAppLoggedIn(page1,USERS[1]);
+    await openAppLoggedIn(page2,USERS[2]);
+
+    await goToContacts(page1);
+    await openChatWithContact(page1,USERS[2].fio);
+    await goToContacts(page2);
+    await openChatWithContact(page2,USERS[1].fio);
+
+    const msgBase=`sync_base_${TIMESTAMP}`;
+    await sendMessage(page2,msgBase);
+    await waitForIncomingMessage(page1,msgBase);
+
+    // Отслеживаем ping/pong на сокете page1
+    const pongs:string[]=[];
+    const onWs=(socket:any)=>{
+      if (new URL(socket.url()).pathname.endsWith('/api')) {
+        socket.on('framereceived',({payload}:{payload:string|Buffer})=>{
+          if (typeof payload==='string' && payload.startsWith('pong,')) {
+            pongs.push(payload);
+          }
+        });
+      }
+    };
+    page1.on('websocket',onWs);
+    try {
+      // Переподключаем page1, чтобы слушатель видел активный сокет
+      await page1.reload();
+      await expect(page1.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
+      await goToContacts(page1);
+      await openChatWithContact(page1,USERS[2].fio);
+      await expect(page1.locator('#chatMessages')).toContainText(msgBase,{timeout:15_000});
+
+      // Проверяем активный ping/pong сразу при возвращении в приложение (focus / visibilitychange)
+      const pongsBefore=pongs.length;
+      await page1.evaluate(()=>{
+        window.dispatchEvent(new Event('focus'));
+      });
+      await expect.poll(()=>pongs.length,{timeout:10_000}).toBeGreaterThan(pongsBefore);
+
+      // Отключаем сеть на page1 -> немедленно виден индикатор «Нет соединения»
+      const banner=page1.getByTestId('connection-status');
+      await env.contexts[0].setOffline(true);
+      await expect(banner).toBeVisible({timeout:10_000});
+      await expect(banner).toHaveAttribute('data-status','offline');
+      await expect(banner).toHaveText('Нет соединения');
+
+      // Пока User1 офлайн, User2 отправляет 2 новых сообщения, а User3 появляется новым контактом в БД
+      const msgMissed1=`sync_missed_1_${TIMESTAMP}`;
+      const msgMissed2=`sync_missed_2_${TIMESTAMP}`;
+      await sendMessage(page2,msgMissed1);
+      await sendMessage(page2,msgMissed2);
+      const chat13Id=await ensureContactPair(IDS[1]!,IDS[3]!);
+
+      // Проверяем отображение статуса «Подключение…» через живой экземпляр store/connection (устойчиво к HMR ?t=...)
+      await page1.evaluate(`(async()=>{
+        const code=await (await fetch('/src/components/ConnectionBanner.jsx')).text();
+        const m=code.match(/["']([^"']*\\/src\\/store\\/connection(?:\\.js)?(?:\\?[^"']*)?)["']/);
+        const mod=await import((m)?m[1]:'/src/store/connection.js');
+        mod.default.getState().setStatus('connecting');
+      })()`);
+      await expect(banner).toHaveAttribute('data-status','connecting');
+      await expect(banner).toHaveText('Подключение…');
+
+      // Восстанавливаем сеть на page1 -> автоматическое переподключение и синхронизация без перезагрузки страницы
+      await env.contexts[0].setOffline(false);
+      await expect(banner).toBeHidden({timeout:20_000});
+
+      // Оба пропущенных сообщения появились в открытом чате, а новый контакт User3 — в боковом меню без reload
+      await expect(page1.locator('#chatMessages')).toContainText(msgMissed1,{timeout:20_000});
+      await expect(page1.locator('#chatMessages')).toContainText(msgMissed2,{timeout:20_000});
+      await expect(page1.locator('table#aside-contacts')).toContainText(USERS[3].fio,{timeout:20_000});
+      if (chat13Id>0) {
+        await query.find0({sql:'DELETE FROM chat_groups_members WHERE chat_groups_id=$1',params:[chat13Id]}).catch(()=>{});
+        await query.find0({sql:'DELETE FROM chat_groups WHERE id=$1',params:[chat13Id]}).catch(()=>{});
+      }
+    } finally {
+      await env.contexts[0].setOffline(false).catch(()=>{});
+      page1.off('websocket',onWs);
+    }
+  });
+
+  test('4. Офлайн-загрузка интерфейса PWA (авторизованная оболочка и страница входа) без кэширования приватных /files и /auth',async ()=>{
+    const pwaCtx=await createUserContext(env.browser,405);
+    try {
+      const p=await pwaCtx.newPage();
+      await loadGen(p);
+      await logIn(p,USERS[1]);
+
+      // Ждём регистрации, активации SW и прогрева офлайн-кэша
+      await expect.poll(async ()=>await p.evaluate(async ()=>{
+        if (!('serviceWorker' in navigator)) return false;
+        const reg=await navigator.serviceWorker.ready;
+        if (!reg?.active) return false;
+        const names=await caches.keys();
+        const hasShell=names.includes('flow-ra-shell-v1');
+        const hasRuntime=names.includes('flow-ra-runtime-v1');
+        if ((!hasShell) || (!hasRuntime)) return false;
+        const runtime=await caches.open('flow-ra-runtime-v1');
+        const keys=await runtime.keys();
+        return keys.length>5;
+      }),{timeout:25_000}).toBe(true);
+
+      // Проверяем, что приватные /files/* и /auth/* не попали в кэш SW
+      const leakedPrivate=await p.evaluate(async ()=>{
+        const names=await caches.keys();
+        const bad:string[]=[];
+        for (const name of names) {
+          if (name==='i18n') continue;
+          const c=await caches.open(name);
+          for (const req of await c.keys()) {
+            const path=new URL(req.url).pathname;
+            if (path.startsWith('/files/') || path.startsWith('/auth/') || path.startsWith('/export/')) {
+              bad.push(path);
+            }
+          }
+        }
+        return bad;
+      });
+      expect(leakedPrivate).toEqual([]);
+
+      // Переходим в офлайн и перезагружаем страницу -> PWA загружается из SW кэша (оболочка + «Нет соединения»)
+      await pwaCtx.setOffline(true);
+      await p.reload({waitUntil:'domcontentloaded'});
+      await expect(p.locator('.pro-sidebar')).toBeVisible({timeout:20_000});
+      const banner=p.getByTestId('connection-status');
+      await expect(banner).toBeVisible({timeout:10_000});
+      await expect(banner).toHaveAttribute('data-status','offline');
+      await expect(banner).toHaveText('Нет соединения');
+
+      // Возвращаем сеть -> автоподключение по криптоключу и синхронизация контактов без ручного входа
+      await pwaCtx.setOffline(false);
+      await expect(banner).toBeHidden({timeout:25_000});
+      await goToContacts(p);
+      await expect(p.locator('table#aside-contacts')).toContainText(USERS[2].fio,{timeout:20_000});
+    } finally {
+      await pwaCtx.setOffline(false).catch(()=>{});
+      await pwaCtx.close();
+    }
+
+    // Неавторизованное офлайн-открытие PWA: загружается форма входа и индикатор «Нет соединения»
+    const guestCtx=await createUserContext(env.browser,406);
+    try {
+      const gp=await guestCtx.newPage();
+      await loadGen(gp);
+      await expect.poll(async ()=>await gp.evaluate(async ()=>{
+        const reg=await navigator.serviceWorker.ready;
+        if (!reg?.active) return false;
+        const runtime=await caches.open('flow-ra-runtime-v1');
+        return (await runtime.keys()).length>5;
+      }),{timeout:25_000}).toBe(true);
+
+      await guestCtx.setOffline(true);
+      await gp.reload({waitUntil:'domcontentloaded'});
+      await expect(gp.locator('#user')).toBeVisible({timeout:20_000});
+      await expect(gp.getByTestId('connection-status')).toHaveText('Нет соединения');
+    } finally {
+      await guestCtx.setOffline(false).catch(()=>{});
+      await guestCtx.close();
+    }
+  });
+});

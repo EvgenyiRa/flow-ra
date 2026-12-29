@@ -72,9 +72,27 @@ function loadL2Normalized(relUnderL2:string,deps:Record<string,any>,globals:Reco
 // 1. Шлюз L1 (backend_l1/services/webSocket.js): гонки входа, 2FA, kickUser, callL2
 // ═══════════════════════════════════════════════════════════════════════════
 
+//Генерация тестовой пары ключей ECDSA P-256 (SPKI base64 + подпись IEEE P1363 base64url, как в Web Crypto API)
+const makeTestEcKeyPair=()=>{
+  const {publicKey,privateKey}=crypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const pubKey=publicKey.export({format:'der',type:'spki'}).toString('base64');
+  const sign=(payload:string)=>crypto.sign(
+    'sha256',
+    Buffer.from(payload,'utf8'),
+    {key:privateKey,dsaEncoding:'ieee-p1363'}
+  ).toString('base64url');
+  return {publicKey,privateKey,pubKey,sign};
+};
+
+const defaultTestKeyPair=makeTestEcKeyPair();
+const buildRestorePayload=({keyAuth,connId,nonce,ts,exp}:{keyAuth:string;connId:string;nonce:string;ts:number;exp:number})=>
+  `flow-ra-session-restore:v1\n${keyAuth}\n${connId}\n${nonce}\n${ts}\n${exp}`;
+
 interface GatewayHarnessOptions {
   set?:(...args:any[])=>Promise<any>;
   set2faB1?:(...args:any[])=>Promise<any>;
+  restoreB1?:(...args:any[])=>Promise<any>;
+  touchSessionsB1?:(...args:any[])=>Promise<any>;
   setClient?:(...args:any[])=>Promise<any>;
   stateChangeB1?:(...args:any[])=>Promise<any>;
   blockOnError?:boolean;
@@ -138,7 +156,9 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
 
   gateway.api.auth={
     set:opts.set ?? (async ()=>encodeMock({data:{res:true,user:{id:42,authId:7}}})),
+    restoreB1:opts.restoreB1 ?? (async ()=>encodeMock({data:{res:true,user:{id:42,authId:7}}})),
     ...(opts.set2faB1?{set2faB1:opts.set2faB1}:{}),
+    ...(opts.touchSessionsB1?{touchSessionsB1:opts.touchSessionsB1}:{}),
     ...(opts.setClient?{setClient:opts.setClient}:{}),
     stateChangeB1:opts.stateChangeB1 ?? (async (state:boolean,authId:number)=>{
       stateChanges.push({state,authId});
@@ -172,7 +192,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     gateway.keysSockets[keySocket]=ws;
     await gateway.server.listeners('connection')[0](
       ws,
-      {first:'api',keySocket},
+      {first:'api',keySocket,headers:{'user-agent':'Mozilla/5.0 Chrome/120.0'}},
       {destroy:()=>{tcpDestroyed=true;}}
     );
     const onMessage=ws.listeners('message')[0];
@@ -184,21 +204,37 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
       getClosedReason:()=>closedReason,
       isTcpDestroyed:()=>tcpDestroyed,
       send:(frame:string)=>onMessage(frame),
-      loginRestore:(sessionKey='session')=>onMessage('auth,'+JSON.stringify({
-        login:sessionKey,
-        pwd:true,
-        visContacts:true,
-        pwaEndpoint:null
-      })),
-      loginPassword:(login:string,pwd:string)=>onMessage('auth,'+JSON.stringify({
+      requestChallenge:async (sessionKey='session')=>{
+        const before=textFrames.length;
+        await onMessage('authChallenge,'+JSON.stringify({keyAuth:sessionKey}));
+        const frame=textFrames.slice(before).find(f=>f.startsWith('authChallenge,'));
+        return (frame)?JSON.parse(frame.slice('authChallenge,'.length)):null;
+      },
+      loginRestore:async (sessionKey='session',keyPair=defaultTestKeyPair)=>{
+        const before=textFrames.length;
+        await onMessage('authChallenge,'+JSON.stringify({keyAuth:sessionKey}));
+        const frame=textFrames.slice(before).find(f=>f.startsWith('authChallenge,'));
+        const ch=(frame)?JSON.parse(frame.slice('authChallenge,'.length)):null;
+        const signature=(ch)?keyPair.sign(buildRestorePayload(ch)):'A'.repeat(86);
+        return await onMessage('auth,'+JSON.stringify({
+          login:sessionKey,
+          pwd:true,
+          signature,
+          visContacts:true,
+          pwaEndpoint:null
+        }));
+      },
+      loginPassword:(login:string,pwd:string,pubKey:string|undefined=defaultTestKeyPair.pubKey)=>onMessage('auth,'+JSON.stringify({
         login,
         pwd,
+        pubKey,
         visContacts:true,
         pwaEndpoint:null
       })),
-      login2fa:(token2fa:string,code2fa:string)=>onMessage('auth,'+JSON.stringify({
+      login2fa:(token2fa:string,code2fa:string,pubKey:string|undefined=defaultTestKeyPair.pubKey)=>onMessage('auth,'+JSON.stringify({
         token2fa,
         code2fa,
+        ...(pubKey!==undefined?{pubKey}:{}),
         visContacts:true,
         pwaEndpoint:null
       })),
@@ -294,7 +330,7 @@ test.describe('Изолированные модульные тесты безо
     let attempts=0;
 
     const harness=createGatewayHarness({
-      set:()=>{
+      restoreB1:()=>{
         attempts++;
         notifyStarted();
         return response;
@@ -317,7 +353,7 @@ test.describe('Изолированные модульные тесты безо
 
   test('L1 webSocket: отказ восстановления сессии по ключу не блокирует общий IP и возвращает srv.wrongLoginPwd',async ()=>{
     const harness=createGatewayHarness({
-      set:async ()=>encodeMock({data:{res:false}}),
+      restoreB1:async ()=>encodeMock({data:{res:false}}),
       ipBlocked:true
     });
     const client=await harness.openClient('temp3');
@@ -369,8 +405,9 @@ test.describe('Изолированные модульные тесты безо
       },
       del:async (key:string)=>saved.delete(key)
     };
+    const sessionCrypto=loadL2Normalized('forApi/sessionCrypto',{});
     const auth=loadL2Normalized('forApi/auth2fa',{
-      'db_apis/query':{},'services/database':{},'configs/configs':{},userSessions:{},
+      'db_apis/query':{},'services/database':{},'configs/configs':{},userSessions:{},sessionCrypto,
       'services/common':{sessionRedis:(fn:any)=>fn(client)},i18n:{msg:(key:string)=>key},
       sendAuthCodeEmail:async (email:string,code:string,ttl:number,lang:string)=>{
         expect([email,ttl,lang]).toEqual(['user@example.org',180,'ru']);
@@ -408,6 +445,7 @@ test.describe('Изолированные модульные тесты безо
     };
     const configs={redis:{ex:900}};
     const common=loadL2Normalized('services/common',{redis:{client},'configs/configs':configs});
+    const sessionCrypto=loadL2Normalized('forApi/sessionCrypto',{});
     const i18n={normLang:()=>null,msg:(key:string)=>key};
     const auth2fa=loadL2Normalized('forApi/auth2fa',{
       'db_apis/query':{find0:async ({sql}:any)=>sql.startsWith('INSERT')?[{id:7}]:[{USER_ID:42,USER_HASH:'version1'}]},
@@ -415,11 +453,12 @@ test.describe('Изолированные модульные тесты безо
       'configs/configs':configs,
       'services/common':common,
       userSessions:{activateSession:noop},
+      sessionCrypto,
       sendAuthCodeEmail:noop,
       i18n
     });
     const check=loadL2Normalized('api/auth/set2faB1',{
-      'services/common':common,'forApi/auth2fa':auth2fa,'forApi/i18n':i18n
+      'services/common':common,'forApi/auth2fa':auth2fa,'forApi/sessionCrypto':sessionCrypto,'forApi/i18n':i18n
     });
     const harness=createGatewayHarness({
       set2faB1:async (...args:any[])=>encodeMock({data:await check(...args)}),
@@ -459,7 +498,7 @@ test.describe('Изолированные модульные тесты безо
 
   test('L1 webSocket: kickUser закрывает только отозванные ключи (включая uid=0) и шлёт sessionHash на exceptKey',async ()=>{
     const harness=createGatewayHarness({
-      set:async (login:string)=>encodeMock({data:{res:true,user:{id:42,authId:(login==='k_keep')?1:2}}})
+      restoreB1:async (login:string)=>encodeMock({data:{res:true,user:{id:42,authId:(login==='k_keep')?1:2}}})
     });
     const gw=await harness.openGateway();
     const kept=await harness.openClient('init_keep');
@@ -491,15 +530,220 @@ test.describe('Изолированные модульные тесты безо
     expect(anon.getClosedReason()).toBe('Auth revoked');
   });
 
-  test('L1 webSocket: индекс сессий продлевается только вместе с живым ключом',async ()=>{
+  test('L1 webSocket: индекс сессий продлевается только вместе с живым ключом и вызывает touchSessionsB1',async ()=>{
     for (const expired of [false,true]) {
-      const harness=createGatewayHarness({expired});
+      const touched:number[][]=[];
+      const harness=createGatewayHarness({
+        expired,
+        touchSessionsB1:async (ids:number[])=>{
+          touched.push(ids);
+          return encodeMock({data:true});
+        }
+      });
       const client=await harness.openClient();
       await client.loginRestore('active');
       client.ws.isAlive=true;
       await harness.intervals.get(1800000)!();
       expect(harness.expires).toEqual((expired)?[['usr_active',900]]:[['usr_active',900],['sessions:42',900]]);
+      expect(touched).toEqual((expired)?[]:[[7]]);
     }
+  });
+
+  test('L1 webSocket: одноразовый challenge привязан к сессии, соединению и времени, а ping/pong отвечает только авторизованным',async ()=>{
+    const seenCalls:any[]=[];
+    const harness=createGatewayHarness({
+      restoreB1:async (...args:any[])=>{
+        seenCalls.push(args);
+        return encodeMock({data:{res:true,user:{id:42,authId:7}}});
+      }
+    });
+
+    //1. Попытка восстановления без предварительного authChallenge отклоняется
+    const noCh=await harness.openClient('no_ch');
+    await noCh.send('auth,'+JSON.stringify({login:'sessA',pwd:true,signature:'A'.repeat(86),visContacts:true,pwaEndpoint:null}));
+    expect(noCh.replies[0]?.data).toMatchObject({auth:false,message:'srv.wrongLoginPwd'});
+    expect(seenCalls).toHaveLength(0);
+
+    //2. Запрос для sessA нельзя использовать для sessB (привязка к сессии)
+    const wrongSess=await harness.openClient('wrong_sess');
+    const chA=await wrongSess.requestChallenge('sessA');
+    expect(chA?.nonce?.length).toBeGreaterThanOrEqual(32);
+    const sigA=defaultTestKeyPair.sign(buildRestorePayload(chA));
+    await wrongSess.send('auth,'+JSON.stringify({login:'sessB',pwd:true,signature:sigA,visContacts:true,pwaEndpoint:null}));
+    expect(wrongSess.replies[0]?.data).toMatchObject({auth:false,message:'srv.wrongLoginPwd'});
+    expect(seenCalls).toHaveLength(0);
+
+    //3. Повторное использование того же challenge на том же соединении невозможно (одноразовый)
+    const replaySame=await harness.openClient('replay_same');
+    const chSame=await replaySame.requestChallenge('sessR');
+    const sigSame=defaultTestKeyPair.sign(buildRestorePayload(chSame));
+    await replaySame.send('auth,'+JSON.stringify({login:'sessX',pwd:true,signature:sigSame,visContacts:true,pwaEndpoint:null}));
+    expect(replaySame.replies[0]?.data?.auth).toBe(false);
+
+    //4. Перехваченная подпись с сокета 1 не принимается на сокете 2 (разные connId/nonce)
+    const realCrypto=loadL2Normalized('forApi/sessionCrypto',{});
+    const sock1=await harness.openClient('s1');
+    const ch1=await sock1.requestChallenge('sess1');
+    const sig1=defaultTestKeyPair.sign(buildRestorePayload(ch1));
+    const sock2=await harness.openClient('s2');
+    const ch2=await sock2.requestChallenge('sess1');
+    expect(ch2.connId).not.toBe(ch1.connId);
+    expect(ch2.nonce).not.toBe(ch1.nonce);
+    expect(realCrypto.verifySignature(defaultTestKeyPair.pubKey,buildRestorePayload(ch1),sig1)).toBe(true);
+    expect(realCrypto.verifySignature(defaultTestKeyPair.pubKey,buildRestorePayload(ch2),sig1)).toBe(false);
+
+    //5. Истёкший challenge (>30 с) возвращает srv.authChallengeExpired (клиент не сбрасывает сессию)
+    const origNow=Date.now;
+    let fakeNow=1_700_000_000_000;
+    Date.now=()=>fakeNow;
+    try {
+      const expSock=await harness.openClient('exp_sock');
+      const chExp=await expSock.requestChallenge('sessExp');
+      const sigExp=defaultTestKeyPair.sign(buildRestorePayload(chExp));
+      fakeNow+=31_000;
+      await expSock.send('auth,'+JSON.stringify({login:'sessExp',pwd:true,signature:sigExp,visContacts:true,pwaEndpoint:null}));
+      expect(expSock.replies[0]?.data).toMatchObject({auth:false,message:'srv.authChallengeExpired'});
+      expect(harness.getCheckErrCalls()).toBe(0);
+    } finally {
+      Date.now=origNow;
+    }
+
+    //6. ping/pong отвечает только авторизованному сокету
+    const unauth=await harness.openClient('ping_unauth');
+    await unauth.send('ping,abc1');
+    expect(unauth.textFrames.some(f=>f==='pong,abc1')).toBe(false);
+
+    const authed=await harness.openClient('ping_ok');
+    await authed.loginRestore('sessPing');
+    await authed.send('ping,abc2');
+    expect(authed.textFrames).toContain('pong,abc2');
+  });
+
+  test('L2 sessionCrypto и auth.restoreB1: проверка подписи без привязки к IP, защита от кражи keyAuth и подмены ключа',async ()=>{
+    const sessionCrypto=loadL2Normalized('forApi/sessionCrypto',{});
+    const kp1=makeTestEcKeyPair();
+    const kp2=makeTestEcKeyPair();
+    const payload=sessionCrypto.buildRestoreChallengePayload({
+      keyAuth:'sess_1',connId:'c1',nonce:'n1',ts:100,exp:30100
+    });
+    const validSig=kp1.sign(payload);
+    expect(sessionCrypto.parsePubKey(kp1.pubKey)?.normalized).toBe(kp1.pubKey);
+    expect(sessionCrypto.parsePubKey('not-a-valid-key')).toBeNull();
+    expect(sessionCrypto.verifySignature(kp1.pubKey,payload,validSig)).toBe(true);
+    expect(sessionCrypto.verifySignature(kp1.pubKey,payload+'x',validSig)).toBe(false);
+    expect(sessionCrypto.verifySignature(kp2.pubKey,payload,validSig)).toBe(false);
+
+    const savedUser={id:42,authId:7,ip:'192.0.2.10',pubKey:kp1.pubKey,fio:'Тест'};
+    const activated:any[]=[];
+    const common={
+      sessionRedis:async (fn:any)=>fn({get:async (k:string)=>(k==='b1Key')?'b1-ok':null}),
+      getUserRedis:async (k:string)=>(k==='sess_1')?{json:JSON.stringify(savedUser)}:false
+    };
+    const restoreB1=loadL2Normalized('api/auth/restoreB1',{
+      'services/common':common,
+      'forApi/userSessions':{
+        activateSession:async (...args:any[])=>{
+          activated.push(args);
+          return {...savedUser,ip:args[5]};
+        }
+      },
+      'forApi/sessionCrypto':sessionCrypto,
+      'forApi/i18n':{normLang:(l:any)=>l || null}
+    });
+
+    //Смена Wi-Fi / мобильная сеть / VPN (другой IP): подпись верна -> вход успешен, pubKey не отдаётся наружу
+    const okDiffIp=await restoreB1('sess_1',payload,validSig,true,null,'ru','198.51.100.99','Chrome/120','b1-ok');
+    expect(okDiffIp.res).toBe(true);
+    expect(okDiffIp.user.ip).toBe('198.51.100.99');
+    expect(okDiffIp.user.pubKey).toBeUndefined();
+    expect(activated).toHaveLength(1);
+
+    //Кража keyAuth злоумышленником в той же сети (тот же IP, но другой ключ) -> доступ запрещён
+    const stolenSig=kp2.sign(payload);
+    const failSameIp=await restoreB1('sess_1',payload,stolenSig,true,null,'ru','192.0.2.10','Chrome/120','b1-ok');
+    expect(failSameIp).toEqual({res:false});
+
+    //Неверный b1Key -> отказ
+    const failB1=await restoreB1('sess_1',payload,validSig,true,null,'ru','192.0.2.10','Chrome/120','wrong-b1');
+    expect(failB1).toEqual({res:false,authMessage:'srv.authUnavailable'});
+
+    //Старый путь восстановления через auth.set(keyAuth, true, ...) полностью отключён
+    const authSet=loadL2Normalized('api/auth/set',{
+      'db_apis/query':{find0:async ()=>{throw new Error('DB не должен вызываться');}},
+      'forApi/auth2fa':{},'forApi/authLdap':{isOn:()=>false},
+      'forApi/checkPwd':()=>false,'forApi/i18n':{normLang:()=>null}
+    });
+    expect(await authSet('sess_1',true,true,null,'ru','192.0.2.10','temp',null,null)).toEqual({res:false});
+  });
+
+  test('L1/L2 configs: срок сессии по умолчанию 30 дней (2592000 с) и переопределение SESSION_TTL_SEC',()=>{
+    const l1Def=runIsolated('backend_l1/configs/configs.js',{},{process:{env:{}}});
+    const l2Def=runIsolated('backend_l2/configs/configs.js',{},{process:{env:{}}});
+    expect(l1Def.redis.ex).toBe(2592000);
+    expect(l2Def.redis.ex).toBe(2592000);
+    const l1Custom=runIsolated('backend_l1/configs/configs.js',{},{process:{env:{SESSION_TTL_SEC:'86400'}}});
+    const l2Custom=runIsolated('backend_l2/configs/configs.js',{},{process:{env:{SESSION_TTL_SEC:'86400'}}});
+    expect(l1Custom.redis.ex).toBe(86400);
+    expect(l2Custom.redis.ex).toBe(86400);
+  });
+
+  test('L2 auth.getSessions, revokeSession, revokeOtherSessions и touchSessionsB1: права, фильтрация и отзыв',async ()=>{
+    const rows=[
+      {id:10,insdate:'2026-01-01',ip:'10.0.0.1',state:true,last_active:'2026-01-02',expires_at:'2026-02-01',user_agent:'Chrome',key_socket:'k_cur'},
+      {id:11,insdate:'2026-01-01',ip:'10.0.0.2',state:false,last_active:'2026-01-01',expires_at:'2026-02-01',user_agent:'Safari',key_socket:'k_other'},
+      {id:12,insdate:'2026-01-01',ip:'10.0.0.3',state:false,last_active:'2026-01-01',expires_at:'2026-02-01',user_agent:'Old',key_socket:'k_expired'}
+    ];
+    const common={
+      getUserRedis:async (k:string)=>(k==='k_cur')?{json:JSON.stringify({id:42,authId:10,ip:'10.0.0.1'})}:false,
+      isRevoked:()=>false,
+      sessionRedis:async (fn:any)=>fn({
+        mGet:async (keys:string[])=>keys.map(k=>(k==='usr_k_expired')?null:'{"id":42}'),
+        get:async (k:string)=>(k==='b1Key')?'b1-sec':null
+      })
+    };
+    const getSessions=loadL2Normalized('api/auth/getSessions',{
+      'db_apis/query':{find0:async ()=>rows},
+      'services/common':common
+    });
+    const listRes=await getSessions('k_cur');
+    expect(listRes.ok).toBe(true);
+    expect(listRes.sessions).toHaveLength(2);
+    expect(listRes.sessions[0]).toMatchObject({id:10,current:true,online:true});
+    expect(listRes.sessions[1]).toMatchObject({id:11,current:false,online:false});
+    expect((listRes.sessions[0] as any).key_socket).toBeUndefined();
+
+    const revokeCalls:any[]=[];
+    const revokeSession=loadL2Normalized('api/auth/revokeSession',{
+      'services/common':common,
+      'forApi/userSessions':{
+        revokeSessionById:async (uid:number,sid:number,ip:string)=>{
+          revokeCalls.push({uid,sid,ip});
+          return (sid===11)?{ok:true}:{ok:false,err:'srv.sessionNotFound'};
+        }
+      }
+    });
+    expect(await revokeSession(11,'k_cur')).toEqual({ok:true,revokedCurrent:false});
+    expect(await revokeSession(999,'k_cur')).toEqual({ok:false,err:'srv.sessionNotFound'});
+    expect(revokeCalls).toEqual([{uid:42,sid:11,ip:'10.0.0.1'},{uid:42,sid:999,ip:'10.0.0.1'}]);
+
+    const revokeOthers=loadL2Normalized('api/auth/revokeOtherSessions',{
+      'services/common':common,
+      'forApi/userSessions':{
+        revokeOtherSessions:async (uid:number,keepKey:string)=>({ok:true,count:(uid===42 && keepKey==='k_cur')?2:0})
+      }
+    });
+    expect(await revokeOthers('k_cur')).toEqual({ok:true,count:2});
+
+    const sqlCalls:any[]=[];
+    const touchB1=loadL2Normalized('api/auth/touchSessionsB1',{
+      'services/common':common,
+      'db_apis/query':{find0:async (ctx:any)=>{sqlCalls.push(ctx); return [];}},
+      'configs/configs':{redis:{ex:2592000}}
+    });
+    expect(await touchB1([10,11],'wrong')).toBe(false);
+    expect(await touchB1([10,11],'b1-sec')).toBe(true);
+    expect(sqlCalls).toHaveLength(1);
+    expect(sqlCalls[0].params).toEqual([[10,11],2592000]);
   });
 
   test('L1 webSocket: callL2 с AbortSignal не ждёт переподключения L2 и прерывается по abort',async ()=>{
@@ -886,7 +1130,7 @@ test.describe('Изолированные модульные тесты безо
   const adminRights=[{RIGHT_ID:1004,RIGHT_SYSNAME:'Admin'}];
 
   function createSessionSyncFixture(redisGlobals:Record<string,any>={}) {
-    const baseSession={id:42,authId:7,ip:'test',rights:adminRights};
+    const baseSession={id:42,authId:7,ip:'test',pubKey:defaultTestKeyPair.pubKey,rights:adminRights};
     const data=new Map<string,string>(
       ['a','b'].map(key=>['usr_'+key,JSON.stringify({...baseSession,keyu:key})])
     );
@@ -996,7 +1240,9 @@ test.describe('Изолированные модульные тесты безо
           const snapshot={
             hash:'h'+state.version,
             rights_version:state.version,
-            rights:(state.version)?null:adminRights
+            rights:(state.version)?null:adminRights,
+            pub_key:defaultTestKeyPair.pubKey,
+            auth_ip:'test'
           };
           if (sql.includes('rep_users_auth')) {
             await state.onRestore?.();
@@ -1054,13 +1300,15 @@ test.describe('Изолированные модульные тесты безо
     };
 
     const boot=()=>{
+      const sessionCrypto=loadL2Normalized('forApi/sessionCrypto',{});
       const deps={
         redis:{client},
         'services/redis':{client},
-        'configs/configs':{database:{dbtype:'pg'},redis:{ex:28800}},
+        'configs/configs':{database:{dbtype:'pg'},redis:{ex:2592000}},
         'services/database':db,
         'db_apis/query':query,
-        'services/webSocketClient':{wsClient:{gateway}}
+        'services/webSocketClient':{wsClient:{gateway}},
+        sessionCrypto
       };
       let tick:()=>Promise<void>;
       const common=loadL2Normalized('services/common',deps,redisGlobals);

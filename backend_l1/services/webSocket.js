@@ -310,10 +310,19 @@ const withTimeout=(promise,ms,fallback)=>{
   ]);
 }
 
-//вход: ответ l2 (auth.set/set2faB1) ждём не дольше authTimeout мс - проверка пароля в домене (LDAP) занимает до ~35 с,
+//вход: ответ l2 (auth.set/set2faB1/restoreB1) ждём не дольше authTimeout мс - проверка пароля в домене (LDAP) занимает до ~35 с,
 //а пока l2 нет, вызов ждёт его подключения часами (getConBalance)
 const authTimeout=60000,
-      authUnavailableTxt='srv.authUnavailable';
+      authUnavailableTxt='srv.authUnavailable',
+      //срок действия одноразового криптографического запроса восстановления сессии, мс
+      authChallengeTtlMs=30000,
+      authChallengeMaxPerSocket=5;
+
+//каноническая строка подписи одноразового запроса (совпадает с backend_l2/forApi/sessionCrypto.js и frontend/src/sessionKey.js)
+const buildRestoreChallengePayload=({keyAuth,connId,nonce,ts,exp})=>
+  `flow-ra-session-restore:v1\n${keyAuth}\n${connId}\n${nonce}\n${ts}\n${exp}`;
+
+const cleanUserAgent=(ua)=>((typeof ua==='string')?(ua.trim().replace(/[\r\n\t]+/g,' ').substring(0,300) || null):null);
 //причина закрытия WebSocket - не больше 123 байт UTF-8 (по-русски ~60 символов), иначе ws.close бросает RangeError:
 //в socDestroy (async, вызывается без await) это был необработанный отказ - он завершал весь процесс main.
 //Обрезаем по границе символа; полный текст клиент получает в authRes
@@ -876,13 +885,18 @@ const onWsConnection=async (wsf, request, socket)=> {
 
   const ip=common.getIP(request),
         //микросервис l2: /gateway напрямую из внутренней сети (настоящий адрес соединения, а не X-Forwarded-For)
-        isGateway=((request.first==='gateway') && (common.isGatewayPeer(request)));
+        isGateway=((request.first==='gateway') && (common.isGatewayPeer(request))),
+        //уникальный случайный идентификатор соединения для привязки одноразового запроса восстановления сессии
+        connId=randomBytes(16).toString('hex'),
+        userAgent=cleanUserAgent(request.headers?.['user-agent']);
   console.log(`New ${(isGateway)?'microclient':'user'}`,ip);
 
   //console.log('api',Array.from(api.keys()));
   let auth=false,
       authInProgress=false,
       socCleaned=false,
+      pendingChallenge=null,
+      challengeCount=0,
       wsfModuleName,
       keyFowGW,
       prNewModule,
@@ -1099,6 +1113,7 @@ const onWsConnection=async (wsf, request, socket)=> {
         }
       }
     }
+    pendingChallenge=null;
     auth=false;
   }
 
@@ -3368,6 +3383,27 @@ const onWsConnection=async (wsf, request, socket)=> {
         }
         else {
           if ((auth===false) && (!authInProgress)) {
+            if (type==='authChallenge') {
+              //одноразовый случайный запрос для криптографического восстановления сессии (привязан к сессии и соединению)
+              const dataP=JSON.parse(eventData);
+              if ((typeof dataP!=='object') || (dataP===null) || (typeof dataP.keyAuth!=='string')
+                  || (dataP.keyAuth.length===0) || (dataP.keyAuth.length>200) || (challengeCount>=authChallengeMaxPerSocket)) {
+                socDestroy();
+                return;
+              }
+              ++challengeCount;
+              const ts=Date.now(),
+                    exp=ts+authChallengeTtlMs;
+              pendingChallenge={
+                nonce:randomBytes(32).toString('base64url'),
+                connId,
+                keyAuth:dataP.keyAuth,
+                ts,
+                exp
+              };
+              wsf.send(`authChallenge,${JSON.stringify(pendingChallenge)}`);
+              return;
+            }
             if ((type==='auth') || (type==='authClient')) {
               authInProgress=true;
               wsf.typeWs=type;
@@ -3379,6 +3415,9 @@ const onWsConnection=async (wsf, request, socket)=> {
               //второй шаг входа (двухфакторная аутентификация): код из email + token, выданный при проверке пароля
               const isCode2fa=(type==='auth') && (typeof dataP==='object') && (dataP!==null) && (Object.hasOwn(dataP,'code2fa'));
               const isRestore=(type==='auth') && (!isCode2fa) && (dataP?.pwd===true);
+              //одноразовый запрос сразу расходуется на первую попытку восстановления (защита от повтора)
+              const restoreChallenge=(isRestore)?pendingChallenge:null;
+              pendingChallenge=null;
               const setAuth=async ()=>{
                 const result={
                           auth:auth.res
@@ -3398,6 +3437,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     }
                     addKeySocket(request.keySocket,wsf);
                     wsf._uid=auth.id;
+                    wsf._authId=+auth.user?.authId || 0;
                     wsf._keySocket=request.keySocket;
                     wsf._kick=(reason)=>{
                       socDestroy(true,false,reason).catch((err)=>console.log('kick socDestroy err',err));
@@ -3419,7 +3459,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                         syncContactPresence(auth.id);
                       }
                     }
-                    result.user=auth.user;
+                    const {pubKey:_omitPubKey,...safeUser}=auth.user;
+                    result.user=safeUser;
                     result.rtcH264Off=(configs.rtc?.h264Off===true);
                   }
                   else {
@@ -3459,7 +3500,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                     result.message=authUnavailableTxt;
                   }
                   else if (isRestore) {
-                    //отозванный/истёкший ключ сессии или смена IP при переподключении - не перебор пароля:
+                    //отозванный/истёкший ключ сессии или неверная подпись при переподключении - не перебор пароля:
                     //общий IP не блокируем, а клиент сразу очистит недействительный keyAuth
                     result.message=(typeof auth?.authMessage==='string')?auth.authMessage.substring(0,300):'srv.wrongLoginPwd';
                   }
@@ -3505,11 +3546,17 @@ const onWsConnection=async (wsf, request, socket)=> {
               const hasFields=(...fields)=>(dataP!==null) && fields.every(field=>Object.hasOwn(dataP,field));
               let prErrParams=(dataP?.pwd===true) && (!isRestore);
               if (isCode2fa) {
-                prErrParams||=(typeof dataP.token2fa!=='string') || (typeof dataP.code2fa!=='string') || (!hasFields('visContacts','pwaEndpoint'));
+                prErrParams||=(typeof dataP.token2fa!=='string') || (typeof dataP.code2fa!=='string')
+                  || (typeof dataP.pubKey!=='string') || (dataP.pubKey.length<80) || (dataP.pubKey.length>256)
+                  || (!hasFields('visContacts','pwaEndpoint'));
+              }
+              else if (isRestore) {
+                prErrParams||=(!hasFields('login','pwd','visContacts','pwaEndpoint','signature'))
+                  || (typeof dataP.login!=='string') || (dataP.login.length===0) || (dataP.login.length>200)
+                  || (typeof dataP.signature!=='string') || (dataP.signature.length<64) || (dataP.signature.length>200);
               }
               else if (type==='auth') {
-                prErrParams||=(!hasFields('login','pwd','visContacts','pwaEndpoint'))
-                  || ((isRestore) && ((typeof dataP.login!=='string') || (dataP.login.length===0) || (dataP.login.length>200)));
+                prErrParams||=(!hasFields('login','pwd','visContacts','pwaEndpoint'));
               }
               else {
                 prErrParams||=!hasFields('webServerLogin','webServerPwd','login');
@@ -3535,7 +3582,25 @@ const onWsConnection=async (wsf, request, socket)=> {
                 }
                 socDestroy(true,false,message);
               }
-              if ((!api.hasOwnProperty('auth')) || (!api.auth.hasOwnProperty('set'))) {
+              if (isRestore) {
+                if ((!restoreChallenge) || (restoreChallenge.keyAuth!==dataP.login)) {
+                  authInProgress=false;
+                  sendAuthFail('srv.wrongLoginPwd');
+                  return;
+                }
+                if (Date.now()>restoreChallenge.exp) {
+                  authInProgress=false;
+                  sendAuthFail('srv.authChallengeExpired');
+                  return;
+                }
+                if ((!api.hasOwnProperty('auth')) || (!api.auth.hasOwnProperty('restoreB1'))) {
+                  authInProgress=false;
+                  console.log('Отсутствует метод восстановления сессии api.auth.restoreB1');
+                  sendAuthFail(authUnavailableTxt);
+                  return;
+                }
+              }
+              else if ((!api.hasOwnProperty('auth')) || (!api.auth.hasOwnProperty('set'))) {
                 authInProgress=false;
                 console.log('Отсутствует метод для авторизации api.auth.set');
                 sendAuthFail(authUnavailableTxt);
@@ -3543,8 +3608,6 @@ const onWsConnection=async (wsf, request, socket)=> {
               }
               let ipInfo,
                   authServiceErr=false;//l2 не ответил на вход (см. decodeAuthRes) - читает setAuth
-              //проверяем что пользователь авторизован и ip соответствует
-              //или не авторизован но метод auth.set
               //блокируем одновременную отправку с одного ip множественных попыток авторизации
               const blockPrKey='ipinfo_bk_'+ip,
                     blockPrV=await setBlockPr(blockPrKey,500,300,wsf);
@@ -3568,7 +3631,27 @@ const onWsConnection=async (wsf, request, socket)=> {
                     return;
                   }
                 }
-                if (isCode2fa) {
+                if (isRestore) {
+                  //проверка подписи одноразового запроса в l2 (привязка к открытому ключу браузера, без привязки к IP)
+                  const res=await withTimeout(api.auth.restoreB1(
+                    dataP.login,
+                    buildRestoreChallengePayload(restoreChallenge),
+                    dataP.signature,
+                    dataP.visContacts,
+                    dataP.pwaEndpoint,
+                    common.normLang(dataP.lang),
+                    ip,
+                    userAgent,
+                    redis.getB1Key()
+                  ),authTimeout,false);
+                  auth=decodeAuthRes(res);
+                  if (auth===null) {
+                    console.log('Нет ответа l2 на восстановление сессии (auth.restoreB1)',ip);
+                    authServiceErr=true;
+                    auth={res:false};
+                  }
+                }
+                else if (isCode2fa) {
                   //проверка кода из email - привилегированный метод l2 (b1Key), сессия создаётся только при верном коде
                   if (api.auth.hasOwnProperty('set2faB1')) {
                     const res=await withTimeout(api.auth.set2faB1(
@@ -3579,6 +3662,8 @@ const onWsConnection=async (wsf, request, socket)=> {
                       common.normLang(dataP.lang),
                       ip,
                       request.keySocket,
+                      dataP.pubKey,
+                      userAgent,
                       redis.getB1Key()
                     ),authTimeout,false);
                     auth=decodeAuthRes(res);
@@ -3600,7 +3685,9 @@ const onWsConnection=async (wsf, request, socket)=> {
                     dataP.pwaEndpoint,
                     common.normLang(dataP.lang),
                     ip,
-                    request.keySocket
+                    request.keySocket,
+                    (typeof dataP.pubKey==='string')?dataP.pubKey:null,
+                    userAgent
                   ),authTimeout,false);
                   auth=decodeAuthRes(res);
                   if (auth===null) {
@@ -3785,6 +3872,13 @@ const onWsConnection=async (wsf, request, socket)=> {
               delete resolveObj[id];
             }
           }          
+          else if (type==='ping') {
+            //активная проверка соединения клиентом (после возвращения в приложение / восстановления сети)
+            if ((isAuthed()) && (wsf.readyState===WebSocket.OPEN)) {
+              wsf.isAlive=true;
+              wsf.send(`pong,${String(eventData || '').substring(0,32)}`);
+            }
+          }
           else if (type==='clientBeforeUnload') {
             wsf.beforeUnload=true;
             //clearRoomMember(true);
@@ -3848,18 +3942,31 @@ const interval = setInterval(async ()=> {
 );
 
 setInterval(async () => {
+  const extendedAuthIds=[];
   for (const key of Object.keys(keysSockets)) {
     const ws = keysSockets[key];
     try {
       if ((ws.hasOwnProperty('typeWs')) && (ws.typeWs!=='gateway') && (ws.isAlive)) {           
         // Продлеваем индекс вместе с действующей сессией. EXPIRE не создаёт ключ.
         const extended=await redis.client.expire('usr_'+key,configs.redis.ex);
-        if ((extended) && (Number.isInteger(ws._uid)) && (ws._uid>0)) {
-          await redis.client.expire('sessions:'+ws._uid,configs.redis.ex);
+        if (extended) {
+          if ((Number.isInteger(ws._uid)) && (ws._uid>0)) {
+            await redis.client.expire('sessions:'+ws._uid,configs.redis.ex);
+          }
+          if ((Number.isInteger(ws._authId)) && (ws._authId>0)) {
+            extendedAuthIds.push(ws._authId);
+          }
         }
       }  
     } catch (err) {
       console.log(err);
+    }
+  }
+  if ((extendedAuthIds.length>0) && (typeof api.auth?.touchSessionsB1==='function')) {
+    try {
+      await api.auth.touchSessionsB1(extendedAuthIds,redis.getB1Key());
+    } catch (err) {
+      console.log('touchSessionsB1 err',err);
     }
   }
 }, 1800000); // 30 минут

@@ -74,6 +74,7 @@ import {api,apiStr,setCallbackWs,delCallbackWs,setChatBroadcastMsg,setNewMsgCont
 import useStoreChat from './store/chat';
 import usePwaInstallButton from './store/pwaInstallButton';
 import useStoreVideoCall from './store/videoCall';
+import useConnectionStore from './store/connection';
 import {tx,txs,hasKey,getLangTag,getLang} from './i18n.js';
 import {getLangRules} from './langRules.js';
 
@@ -1711,7 +1712,11 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       //окно поиска по сообщениям (ref из WinModalArr.add; null - окно не открыто)
       refSearchMsgsModal=useRef(null),
       //актуальная функция открытия поиска по сообщениям (для обработчика Ctrl+F и кнопки панели контактов)
-      refOpenSearchMsgs=useRef(null);
+      refOpenSearchMsgs=useRef(null),
+      //синхронизация контактов после переподключения WebSocket
+      refSyncContacts=useRef(null);
+
+  const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
       
   var setCurrentChat = useStoreChat((state) => state.setCurrentChat);    
   var clearCurrentChat = useStoreChat((state) => state.clearCurrentChat);
@@ -1755,7 +1760,9 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
         refHash.current=hash;
         var hash2=hash.substring(2);
         currUser.last_menu=hash2;
-        api.auth.setLastMenu(hash2);
+        if (typeof api.auth?.setLastMenu==='function') {
+          api.auth.setLastMenu(hash2);
+        }
         const isLink = localStorage.getItem('isLink');
         if (isLink!==null) {
           if (refTableContacts?.current?.props?.obj?.afterLoadRows) {
@@ -2586,6 +2593,78 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
     });
     return true;
   }
+  //Автоматическая синхронизация списка контактов, групп, каналов, непрочитанных и статусов после переподключения
+  refSyncContacts.current=async ()=>{
+    const thisT=refTableContacts.current;
+    if ((!thisT) || (thisT._unmounted) || (typeof api.chat?.getContacts!=='function')) {
+      return;
+    }
+    contactsPresenceDuringLoad.clear();
+    let res;
+    try {
+      res=await api.chat.getContacts({});
+    } catch (err) {
+      console.error('Ошибка синхронизации контактов после переподключения:',err);
+      return;
+    }
+    if ((!Array.isArray(res)) || (!refTableContacts.current) || (refTableContacts.current._unmounted)) {
+      return;
+    }
+    for (const el of res) {
+      if ((el.chat_groups_type===1) && (el.chat_groups_status===1) && (contactsPresenceDuringLoad.has(el.id))) {
+        el.is_online=contactsPresenceDuringLoad.get(el.id);
+      }
+    }
+    const curTable=refTableContacts.current;
+    const hadRows=(Array.isArray(curTable.state?.rowsTrue)) && (curTable.state.rowsTrue.length>0);
+    curTable.setState((prevState)=>{
+      const tabViewContactsType=+prevState?.tabViewContactsType || 0;
+      const rows=(tabViewContactsType===0)?[...res]:res.filter(el=>(el.chat_groups_type===tabViewContactsType));
+      const prevSelected=prevState.selectRowProp?.selected?.[0];
+      let selectRow=undefined,
+          selected=[];
+      if (prevSelected!==undefined) {
+        const idx=rows.findIndex(el=>el.chat_groups_id===prevSelected);
+        if (idx>-1) {
+          selectRow=idx;
+          selected=[prevSelected];
+        }
+      }
+      return {
+        rowsTrue:[...res],
+        rows,
+        selectRow,
+        selectRowProp:(prevState.selectRowProp)?{...prevState.selectRowProp,selected}:prevState.selectRowProp
+      };
+    },()=>{
+      const curStore=useStoreChat.getState();
+      if (curStore.currentChat) {
+        const updated=res.find(el=>el.chat_groups_id===curStore.currentChat.chat_groups_id);
+        if (updated) {
+          curStore.setCurrentChat(updated);
+        }
+      }
+      else if ((!hadRows) && (window.location.hash.startsWith('#/chat/'))) {
+        //После офлайн-загрузки PWA выбираем открытый по хэшу чат
+        const gid=+window.location.hash.substring('#/chat/'.length);
+        if ((!isNaN(gid)) && (gid>0)) {
+          const idx=res.findIndex(el=>el.chat_groups_id===gid);
+          if (idx>-1) {
+            setRowTableContacts(idx,res[idx],curTable);
+          }
+        }
+      }
+      getContactsAgreement();
+      getGroupMemberAgreement();
+    });
+  };
+
+  useEffect(()=>{
+    if (reconnectSeq>0) {
+      refSyncContacts.current?.();
+    }
+  },[reconnectSeq]);
+
   refOpenSearchMsgs.current=openSearchMsgs;
 
   var tableAPIObj={

@@ -5,7 +5,8 @@ const randomBytes=require('crypto').randomBytes,
       wss=require('../services/webSocketClient.js'),
       database=require('../services/database.js'),
       common=require('../services/common.js'),
-      configs=require('../configs/configs.js');
+      configs=require('../configs/configs.js'),
+      {cleanUserAgent}=require('./sessionCrypto.js');
 
 // Версия и список прав всегда читаются одним снимком PostgreSQL.
 const rightsSql=`u.rights_version,
@@ -82,19 +83,28 @@ const syncUserSessionsRedis=async (uid,patch,extraKey=null)=>{
 
 // Подтверждаем вход и восстановление в одном порядке. При сбое Redis не меняем
 // присутствие, в том числе когда этот ключ уже используется в соседней вкладке.
-const activateSession=async (key,obj,visContacts,pwaEndpoint,lang)=>{
+// При активации продлеваем срок жизни сессии (30 дней) в Redis и PostgreSQL и проверяем pub_key.
+const activateSession=async (key,obj,visContacts,pwaEndpoint,lang,ip=null,userAgent=null)=>{
+  if ((typeof obj?.pubKey!=='string') || (obj.pubKey.length===0)) {
+    await sessionRedis(client=>client.del('usr_'+key));
+    return false;
+  }
   const params=[obj.authId,key,obj.id];
   const [row]=await query.find0({
     params,
-    sql:`SELECT u.fio,u.login,u.email,u.phone,u.hash,a.lang,${rightsSql}
+    sql:`SELECT u.fio,u.login,u.email,u.phone,u.hash,a.lang,a.pub_key,a.ip AS auth_ip,${rightsSql}
            FROM rep_users_auth a JOIN rep_users u ON u.user_id=a.user_id
-          WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3 AND u.status=4`
+          WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3 AND u.status=4
+            AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)`
   });
-  if (row) {
-    const patch={fio:row.fio,login:row.login,email:row.email,phone:row.phone,
+  if ((row) && (typeof row.pub_key==='string') && (row.pub_key===obj.pubKey)) {
+    const ttl=Math.max(60,+configs.redis.ex || 2592000),
+          nextIp=((typeof ip==='string') && (ip.length>0))?ip:(obj.ip || row.auth_ip),
+          ua=cleanUserAgent(userAgent);
+    const patch={fio:row.fio,login:row.login,email:row.email,phone:row.phone,ip:nextIp,
       lang:lang ?? row.lang,...accessPatch(row),pending:undefined};
     await indexKey(obj.id,key);
-    if (!(await common.patchSession(key,patch))) {
+    if (!(await common.patchSession(key,patch,ttl))) {
       return false;
     }
     // Пока PostgreSQL обновляет присутствие, права могли измениться. Проверяем
@@ -103,14 +113,18 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang)=>{
     try {
       const active=await database.transaction(async conn=>{
         const {rows}=await conn.query(`UPDATE rep_users_auth a
-              SET state=true,updstate=CURRENT_TIMESTAMP,is_system=false,
-                  vis_contacts=$4,pwa_endpoint=$5,lang=COALESCE($6,a.lang)
+              SET state=true,updstate=CURRENT_TIMESTAMP,last_active=CURRENT_TIMESTAMP,
+                  expires_at=CURRENT_TIMESTAMP+($7*INTERVAL '1 second'),
+                  ip=COALESCE($8,a.ip),user_agent=COALESCE($9,a.user_agent),
+                  is_system=false,vis_contacts=$4,pwa_endpoint=$5,lang=COALESCE($6,a.lang)
              FROM rep_users u
             WHERE a.id=$1 AND a.key_socket=$2 AND a.user_id=$3
               AND u.user_id=a.user_id AND u.status=4
-        RETURNING a.id`,[...params,visContacts,pwaEndpoint,lang]);
+              AND a.pub_key=$10
+              AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP)
+        RETURNING a.id`,[...params,visContacts,pwaEndpoint,lang,ttl,nextIp || null,ua,obj.pubKey]);
         if (!rows.length) {
-          // Ключ или статус уже изменился. Удалим устаревшую сессию после транзакции.
+          // Ключ, открытый ключ, срок или статус уже изменился. Удалим устаревшую сессию после транзакции.
           return false;
         }
         const current=await common.getUserRedis(key,true);
@@ -118,7 +132,7 @@ const activateSession=async (key,obj,visContacts,pwaEndpoint,lang)=>{
           throw inactive;
         }
         const user=JSON.parse(current.json);
-        if ((user.id!==obj.id) || (user.authId!==obj.authId)) {
+        if ((user.id!==obj.id) || (user.authId!==obj.authId) || (user.pubKey!==obj.pubKey)) {
           throw inactive;
         }
         return user;
@@ -409,5 +423,81 @@ const changeRights=async (rightId,uid,work)=>{
   await finishJobs(jobs);
 };
 
+// Отзыв одной конкретной сессии пользователя (по id записи rep_users_auth).
+const revokeSessionById=async (userId,sessionId,actorIp=null)=>{
+  const uid=+userId,
+        sid=+sessionId;
+  const job=await database.transaction(async conn=>{
+    const {rows}=await conn.query(
+      `SELECT id,key_socket,pwa_endpoint
+         FROM rep_users_auth
+        WHERE id=$1 AND user_id=$2 AND key_socket IS NOT NULL
+          FOR UPDATE`,
+      [sid,uid]
+    );
+    if (!rows.length) {
+      return null;
+    }
+    const row=rows[0];
+    await conn.query(
+      `UPDATE rep_users_auth
+          SET state=false,updstate=CURRENT_TIMESTAMP,key_socket=NULL,pwa_endpoint=NULL
+        WHERE id=$1`,
+      [sid]
+    );
+    if (row.pwa_endpoint) {
+      await conn.query(
+        `DELETE FROM rep_users_pwa_subscriptions
+          WHERE user_id=$1 AND endpoint=$2
+            AND NOT EXISTS (
+              SELECT 1 FROM rep_users_auth
+               WHERE user_id=$1 AND key_socket IS NOT NULL AND pwa_endpoint=$2
+            )`,
+        [uid,row.pwa_endpoint]
+      );
+    }
+    await conn.query(
+      `INSERT INTO rep_users_logs(user_id,action,params_new,ip,user_id_changer,insdate,tab_name)
+            VALUES ($1,'revokeSession',jsonb_build_object('sessionId',$2::numeric),$3,$1,CURRENT_TIMESTAMP,'rep_users_auth')`,
+      [uid,sid,actorIp]
+    );
+    return queueRevocation(conn,uid,[row.key_socket]);
+  });
+  if (!job) {
+    return {ok:false,err:'srv.sessionNotFound'};
+  }
+  await finishRevocation(job);
+  return {ok:true};
+};
+
+// Отзыв всех сессий пользователя, кроме текущей (keepKey).
+const revokeOtherSessions=async (userId,keepKey,actorIp=null)=>{
+  const uid=+userId;
+  const job=await database.transaction(async conn=>{
+    const {rows}=await conn.query(
+      `SELECT id FROM rep_users_auth
+        WHERE user_id=$1 AND key_socket IS NOT NULL AND key_socket IS DISTINCT FROM $2
+        LIMIT 1`,
+      [uid,keepKey]
+    );
+    if (!rows.length) {
+      return null;
+    }
+    const revoked=await revokeInTransaction(conn,uid,keepKey);
+    await conn.query(
+      `INSERT INTO rep_users_logs(user_id,action,params_new,ip,user_id_changer,insdate,tab_name)
+            VALUES ($1,'revokeOtherSessions',jsonb_build_object('count',$2::int),$3,$1,CURRENT_TIMESTAMP,'rep_users_auth')`,
+      [uid,revoked.revoked_keys.length,actorIp]
+    );
+    return revoked;
+  });
+  if (!job) {
+    return {ok:true,count:0};
+  }
+  await finishRevocation(job);
+  return {ok:true,count:job.revoked_keys.length};
+};
+
 module.exports={activateSession,revokeInTransaction,finishRevocation,logout,
+  revokeSessionById,revokeOtherSessions,
   syncUserSessionsRedis,changeRights,startSessionSync};

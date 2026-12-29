@@ -116,11 +116,16 @@ module.exports.getUserRedis=async (keyAuth,throwOnError=false)=>{
 };
 
 //Обновляем только изменённые поля. Не перезаписываем чужие изменения или удалённый ключ.
+//Если задан ttl (>0), одновременно продлеваем срок жизни ключа (при восстановлении сессии).
 const replaceSession=`if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 redis.call('SET',KEYS[1],ARGV[2],'XX','KEEPTTL')
 return 1`;
-module.exports.patchSession=async (key,patch)=>{
-  const name='usr_'+key;
+const replaceSessionEx=`if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
+redis.call('SET',KEYS[1],ARGV[2],'XX','EX',tonumber(ARGV[3]))
+return 1`;
+module.exports.patchSession=async (key,patch,ttl)=>{
+  const name='usr_'+key,
+        extend=((Number.isInteger(ttl)) && (ttl>0));
   for (let i=0;i<5;i++) {
     const raw=await sessionRedis(client=>client.get(name));
     if (!raw) {
@@ -135,7 +140,8 @@ module.exports.patchSession=async (key,patch)=>{
       updated.rightsVersion=current.rightsVersion;
     }
     const next=JSON.stringify(updated);
-    if (await sessionRedis(client=>client.sendCommand(['EVAL',replaceSession,'1',name,raw,next]))) {
+    const cmd=(extend)?['EVAL',replaceSessionEx,'1',name,raw,next,String(ttl)]:['EVAL',replaceSession,'1',name,raw,next];
+    if (await sessionRedis(client=>client.sendCommand(cmd))) {
       return true;
     }
   }

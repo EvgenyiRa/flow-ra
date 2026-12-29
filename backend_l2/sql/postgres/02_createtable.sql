@@ -385,9 +385,14 @@ s3:12 - сообщение для админов группы/канала о з
 		key_socket text NULL,
 		last_menu text NULL,
 		lang varchar(5) NULL,
+		pub_key text NULL,
+		user_agent varchar(300) NULL,
+		last_active timestamp with time zone NULL,
+		expires_at timestamp with time zone NULL,
 		CONSTRAINT pk_rep_users_auth_id PRIMARY KEY (id)
 	)';
 	EXECUTE 'CREATE INDEX i_rep_users_auth_key ON rep_users_auth(key_socket) WHERE key_socket IS NOT NULL';
+	EXECUTE 'CREATE INDEX i_rep_users_auth_user_key ON rep_users_auth(user_id, last_active DESC) WHERE key_socket IS NOT NULL';
 	EXECUTE 'CREATE INDEX i_rep_users_auth_u_s ON rep_users_auth USING btree (user_id, state)';
 	EXECUTE 'CREATE INDEX i_rep_users_auth_pwa_endpoint ON rep_users_auth USING btree (pwa_endpoint)';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.state
@@ -399,13 +404,17 @@ false - веб-сокет отключен''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.id IS ''Идентификатор сессии''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.user_id IS ''Пользователь (rep_users.user_id)''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.insdate IS ''Дата и время входа''';
-	EXECUTE 'COMMENT ON COLUMN rep_users_auth.ip IS ''IP-адрес входа''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_auth.ip IS ''IP-адрес последнего подключения сессии''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.updstate IS ''Дата и время последнего изменения state''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.is_system IS ''true - state сброшен системой (при рассылке у сессии не оказалось открытого веб-сокета), false - сессия восстановлена пользователем''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.group_id IS ''Открытый в сессии чат (chat_groups.id)''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.key_socket IS ''Ключ сессии: данные сессии в redis (usr_<key_socket>), по нему находится веб-сокет сессии для рассылок''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.last_menu IS ''Открытый в сессии раздел интерфейса''';
 	EXECUTE 'COMMENT ON COLUMN rep_users_auth.lang IS ''Язык интерфейса сессии (ru, en, zh): выбор на странице входа/в настройках; язык писем пользователю. NULL - не передан''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_auth.pub_key IS ''Открытый ключ браузера ECDSA P-256 (SPKI DER base64) для криптографической привязки сессии''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_auth.user_agent IS ''User-Agent браузера/устройства (отображается пользователю в списке активных сессий)''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_auth.last_active IS ''Дата и время последней активности или продления сессии''';
+	EXECUTE 'COMMENT ON COLUMN rep_users_auth.expires_at IS ''Срок истечения сессии (30 дней от создания, продлевается при активности)''';
 
 	EXECUTE 'CREATE TABLE rep_users_pwa_subscriptions (
 		endpoint text PRIMARY KEY,

@@ -1,16 +1,56 @@
-import {init,api,wsClose,beginLogout} from './ws.js';
+import {init,api,wsClose,beginLogout,markOfflineBoot} from './ws.js';
 import {decode} from 'msgpackr';
 import usePwaInstallButton from './store/pwaInstallButton';
+import useConnectionStore from './store/connection';
+import {hasSessionPrivateKey,clearSessionKeys} from './sessionKey.js';
 import {langStorageKey,tx} from './i18n.js';
 
 const dataServer=window.location.protocol+'//'+window.location.host;
+const cachedUserKey='cachedUser';
 let userInfo,
     tagExit=false,
     prErrorData=false,
     authorization=undefined;
 
-const houreLifeCookies = 8;
+//срок авторизации увеличен с 8 часов до 30 дней (720 часов)
+const houreLifeCookies = 24*30;
 export { houreLifeCookies };
+
+//кэш базовых данных профиля для офлайн-загрузки оболочки PWA (без чувствительных токенов и сообщений)
+const saveCachedUser=(user)=>{
+  if ((!user) || (typeof user!=='object') || (!user.id)) {
+    return;
+  }
+  try {
+    localStorage.setItem(cachedUserKey,JSON.stringify({
+      id:user.id,
+      fio:user.fio || '',
+      login:user.login || '',
+      rights:user.rights || false,
+      last_menu:user.last_menu || ''
+    }));
+  } catch (err) {}
+};
+
+const loadCachedUser=()=>{
+  try {
+    const raw=localStorage.getItem(cachedUserKey);
+    if (!raw) {
+      return null;
+    }
+    const parsed=JSON.parse(raw);
+    return ((parsed) && (typeof parsed==='object') && (parsed.id))?parsed:null;
+  } catch (err) {
+    return null;
+  }
+};
+
+export function syncAuthUser(user) {
+  if ((user) && (typeof user==='object') && (user.id)) {
+    userInfo=user;
+    saveCachedUser(user);
+  }
+}
 
 export function getDataServer() {
   return dataServer;
@@ -67,7 +107,7 @@ const applyAuthRes=async (resWsCon)=>{
   authorization=0;
   if (resWsCon.auth) {
     localStorage.setItem('keyAuth',resWsCon.keyAuth);
-    userInfo=resWsCon.user;
+    syncAuthUser(resWsCon.user);
     authorization=1;
     if ((userInfo.existPP===false) && (usePwaInstallButton.getState().subscription!==null)) {
       //не сохранили полную инфу о подписке, сохраняем (ошибка не должна мешать входу)
@@ -114,8 +154,8 @@ export function delFilesKeyCookie() {
   document.cookie=`${filesKeyCookie}=; Max-Age=0${filesKeyCookieAttrs()}`;
 }
 
-//очистка localStorage с сохранением настроек устройства (список камер/микрофонов и выбранные источники аудио/видео, язык интерфейса)
-//и cookie ключа для файлов (выход, недействительный ключ)
+//очистка localStorage с сохранением настроек устройства (список камер/микрофонов и выбранные источники аудио/видео, язык интерфейса),
+//cookie ключа для файлов и неэкспортируемого закрытого ключа сессии из IndexedDB (выход, недействительный ключ)
 const clearLocalStorageKeepMedia=()=>{
   const keep={};
   for (const key of ['userMediaDevices','mediaSettings',langStorageKey]) {
@@ -128,28 +168,54 @@ const clearLocalStorageKeepMedia=()=>{
     }
   }
   delFilesKeyCookie();
+  clearSessionKeys().catch(()=>{});
 }
 
 export function getAuthorization() {
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     if (typeof authorization!=='number') {
        authorization=0;
        const keyAuth=localStorage.getItem('keyAuth');
        if (keyAuth!==null) {
-          
+         const hasKey=await hasSessionPrivateKey(keyAuth);
+         if (!hasKey) {
+           if (localStorage.getItem('keyAuth')===keyAuth) {
+             clearLocalStorageKeepMedia();
+           }
+           resolve(0);
+           return;
+         }
+         const cached=loadCachedUser();
+         //при офлайн-открытии PWA с сохранённой сессией и ключом открываем оболочку приложения с индикатором «Нет соединения»
+         if ((typeof navigator!=='undefined') && (navigator.onLine===false) && (cached)) {
+           authorization=1;
+           userInfo=cached;
+           markOfflineBoot();
+           useConnectionStore.getState().setStatus('offline');
+           resolve(1);
+           return;
+         }
          init(keyAuth,true).then((resWsCon) => {
             if ((resWsCon.auth) && (localStorage.getItem('keyAuth')===keyAuth)) {
                 authorization=1;
-                userInfo=resWsCon.user;
+                syncAuthUser(resWsCon.user);
+            }
+            else if ((resWsCon.invalidSession) && (localStorage.getItem('keyAuth')===keyAuth)) {
+                authorization=0;
+                clearLocalStorageKeepMedia();
+            }
+            else if ((cached) && (localStorage.getItem('keyAuth')===keyAuth)) {
+                //сеть/сервер временно недоступны (сессия не отозвана) - загружаем интерфейс PWA в офлайн-режиме
+                authorization=1;
+                userInfo=cached;
+                markOfflineBoot();
+                useConnectionStore.getState().setStatus('offline');
             }
             else {
                 authorization=0;
-                if ((resWsCon.invalidSession) && (localStorage.getItem('keyAuth')===keyAuth)) {
-                  clearLocalStorageKeepMedia();
-                }
             }
             resolve(authorization);
-         })
+         });
        }
        else {
           resolve(authorization);
@@ -171,22 +237,25 @@ export function delAuth() {
     wsClose();
     window.location.reload();
   };
+  const waitTasks=[
+    Promise.race([
+      clearSessionKeys().catch(()=>{}),
+      new Promise((resolve)=>setTimeout(resolve,500))
+    ])
+  ];
   if ((connected) && (typeof api?.auth?.del==='function')) {
     try {
-      Promise.race([
+      waitTasks.push(Promise.race([
         Promise.resolve(api.auth.del()),
         new Promise((resolve)=>setTimeout(resolve,2500))
       ]).catch((err)=>{
         console.log('api.auth.del err',err);
-      }).finally(finishExit);
+      }));
     } catch (err) {
       console.log('api.auth.del err', err);
-      finishExit();
     }
   }
-  else {
-    finishExit();
-  }
+  Promise.all(waitTasks).finally(finishExit);
 }
 
 function delete_cookie( cookie_name ) {

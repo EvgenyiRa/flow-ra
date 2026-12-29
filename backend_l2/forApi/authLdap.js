@@ -4,7 +4,8 @@ const crypto=require('crypto'),
       configs=require('../configs/configs.js'),
       redis=require('../services/redis.js'),
       getHashPwd=require('./getHashPwd.js'),
-      auth2fa=require('./auth2fa.js');
+      auth2fa=require('./auth2fa.js'),
+      {parsePubKey}=require('./sessionCrypto.js');
 
 //вход по корпоративной учетной записи (LDAP / Active Directory) вместо пароля из rep_users.
 //Включается только явно: env backend_l2 (configs.json) LDAP_RUN=1 и заданы LDAP_URL, LDAP_DOMAIN, LDAP_URL_ATTR (база поиска).
@@ -375,11 +376,11 @@ const syncUser=async (u,ip)=>{
 
 //вход по учетной записи домена; результат - как у auth.set: {res:true,user} (сессия создана) |
 //{res:false,authMessage?} - authMessage backend_l1 показывает вместо стандартного "Неправильное сочетание логин/пароль"
-const login=async (loginIn,pwd,visContacts,pwaEndpoint,lang,ip,keySocket)=>{
+const login=async (loginIn,pwd,visContacts,pwaEndpoint,lang,ip,keySocket,pubKey,userAgent)=>{
   const result={res:false},
         cfg=getCfg();
   //пустой пароль: AD принимает такой bind как анонимный ("unauthenticated bind") - это был бы вход без пароля
-  if ((cfg===null) || (typeof loginIn!=='string') || (typeof pwd!=='string') || (pwd.length===0) || (pwd.length>maxPwdLength)) {
+  if ((cfg===null) || (typeof loginIn!=='string') || (typeof pwd!=='string') || (pwd.length===0) || (pwd.length>maxPwdLength) || (!parsePubKey(pubKey))) {
     return result;
   }
   let resLdap;
@@ -421,11 +422,13 @@ const login=async (loginIn,pwd,visContacts,pwaEndpoint,lang,ip,keySocket)=>{
     return result;
   }
   //запись о входе (rep_users_auth) и сессия в redis - как после подтверждения кода 2FA
-  const user=await auth2fa.finish(resSync.userId,ip,visContacts,pwaEndpoint,lang,keySocket);
+  const user=await auth2fa.finish(resSync.userId,ip,visContacts,pwaEndpoint,lang,keySocket,undefined,pubKey,userAgent);
   if (user===false) {
     return result;
   }
-  return {res:true,user};
+  const safeUser={...user};
+  delete safeUser.pubKey;
+  return {res:true,user:safeUser};
 }
 
 module.exports={

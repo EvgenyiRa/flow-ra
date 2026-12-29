@@ -5,6 +5,7 @@ import Layout from './Layout';
 import messages from './messages';
 import './styles/App.scss';
 import Enter from './Enter'
+import ConnectionBanner from './components/ConnectionBanner';
 import {getAuthorization} from './system.js';
 import {useLang,defLang} from './i18n.js';
 
@@ -51,6 +52,7 @@ function App() {
   }
   return (
     <IntlProvider locale={locale} defaultLocale={defLang} messages={messages[locale]}>
+      <ConnectionBanner isAuth={numAuth===1}/>
       {caseStatus(numAuth)}
     </IntlProvider>
   );

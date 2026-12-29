@@ -2,6 +2,7 @@ import React from 'react';
 import BootstrapTable from 'react-bootstrap-table-next';
 import {getParamForAPI,getParamDiff} from '../system.js';
 import {apiStr,waitApiMethod} from '../ws.js';
+import useConnectionStore from '../store/connection';
 import {tx} from '../i18n.js';
 
 import addImg from '../img/add.png';
@@ -357,6 +358,11 @@ class TableAPI extends React.Component {
             getApi();
         }
         else if (typeof thisV.props.obj.apiMethod==='string') {
+          //при офлайн-открытии PWA не блокируем экран ожиданием сети: данные загрузятся после переподключения
+          if (useConnectionStore.getState().status==='offline') {
+            this.props.obj.stateLoadObj?.current?.handleHide?.();
+            return;
+          }
           //метода ещё нет (ждём авторизации) - ожидание прекращается при размонтировании таблицы
           if (await waitApiMethod(thisV.props.obj.apiMethod,this)) {
             getApi();

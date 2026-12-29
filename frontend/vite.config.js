@@ -25,8 +25,20 @@ export default defineConfig({
             injectManifest: {
                 swSrc: 'public/sw.js',        // исходный кастомный файл
                 swDest: 'dist/sw.js',      // куда сохранить после инъекции
-                // Дополнительные настройки Workbox (опционально)
-                // injectionPoint: 'self.__WB_MANIFEST',
+                //Предварительно кэшируем оболочку PWA и статику интерфейса (без многомегабайтных книг и старых дублей)
+                globPatterns: ['**/*.{js,css,html,woff2,svg,webp,png,webmanifest}'],
+                globIgnores: [
+                    'book*.html',
+                    'illustrations/**',
+                    'three/**',
+                    'img/raVideoChat.png',
+                    'img/raVideoChat_old*.png',
+                    'img/raVideoChat_old*.webp',
+                    'favicon.ico',
+                    'favicon_wo.ico',
+                    'космические-губы.png'
+                ],
+                maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
             },
             /*devOptions: {
                 enabled: true
@@ -36,7 +48,11 @@ export default defineConfig({
                 name: 'Flow-Ra',
                 short_name: 'FRa',
                 description: 'Мессенджер нового поколения',
-                theme_color: '#ffffff',
+                start_url: '/',
+                scope: '/',
+                display: 'standalone',
+                theme_color: '#090f29',
+                background_color: '#090f29',
                 icons: [
                 {
                     src: 'web-app-manifest-192x192.png',

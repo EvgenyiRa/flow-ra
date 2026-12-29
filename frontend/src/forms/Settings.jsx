@@ -29,7 +29,8 @@ import {userInputs,userInputsBuild,getModalActivationConfirm} from './admin/User
 import {getTableContactsRef} from '../Aside';
 
 import {api} from '../ws.js';
-import {tx,txs,setLang} from '../i18n.js';
+import useConnectionStore from '../store/connection';
+import {tx,txs,setLang,getLangTag} from '../i18n.js';
 import LangSelect from '../components/LangSelect';
 
 
@@ -489,6 +490,182 @@ function PersonalRoomBlock({refAlertPlus,refConfirmPlus,refWinModal}) {
   );
 }
 
+//Краткое описание устройства и браузера из User-Agent (безопасно, без HTML)
+const formatSessionDevice=(ua)=>{
+  if ((typeof ua!=='string') || (ua.trim()==='')) {
+    return tx('sessions.deviceUnknown');
+  }
+  let browser='';
+  if (/Edg\//i.test(ua)) browser='Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser='Opera';
+  else if (/YaBrowser/i.test(ua)) browser='Yandex Browser';
+  else if (/Firefox\//i.test(ua)) browser='Firefox';
+  else if (/Chrome\/|CriOS\//i.test(ua)) browser='Chrome';
+  else if (/Safari\//i.test(ua)) browser='Safari';
+
+  let os='';
+  if (/iPhone/i.test(ua)) os='iPhone';
+  else if (/iPad/i.test(ua)) os='iPad';
+  else if (/Android/i.test(ua)) os='Android';
+  else if (/Windows/i.test(ua)) os='Windows';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os='macOS';
+  else if (/Linux/i.test(ua)) os='Linux';
+
+  if ((browser) && (os)) {
+    return `${browser} / ${os}`;
+  }
+  return browser || os || ua.slice(0,80);
+};
+
+const formatSessionDate=(val)=>{
+  if (!val) {
+    return '—';
+  }
+  const d=new Date(val);
+  return (isNaN(d.getTime()))?'—':d.toLocaleString(getLangTag(),{dateStyle:'short',timeStyle:'short'});
+};
+
+//Активные сессии пользователя (30 дней с продлением, криптографическая привязка к браузеру, отзыв сессий)
+function ActiveSessionsBlock({refAlertPlus,refConfirmPlus}) {
+  const [sessions,setSessions]=useState([]);
+  const [loading,setLoading]=useState(false);
+  const [busyId,setBusyId]=useState(null);
+  const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
+
+  const loadSessions=async ()=>{
+    if (typeof api.auth?.getSessions!=='function') {
+      return;
+    }
+    setLoading(true);
+    try {
+      const res=await api.auth.getSessions();
+      if ((res?.ok===true) && (Array.isArray(res.sessions))) {
+        setSessions(res.sessions);
+      }
+      else {
+        refAlertPlus.current?.handleShow?.(tx('sessions.loadFailed'));
+      }
+    } catch (err) {
+      console.error('Ошибка загрузки сессий',err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(()=>{
+    loadSessions();
+  },[reconnectSeq]);
+
+  const handleRevoke=(session)=>{
+    refConfirmPlus.current.handleShow(
+      tx('sessions.revokeConfirm'),
+      async (ok)=>{
+        if (!ok) {
+          return;
+        }
+        setBusyId(session.id);
+        try {
+          const res=await api.auth.revokeSession(session.id);
+          if (res?.ok===true) {
+            setSessions((prev)=>prev.filter((el)=>el.id!==session.id));
+            refAlertPlus.current.handleShow(tx('sessions.revoked'));
+          }
+          else {
+            refAlertPlus.current.handleShow(res?.err || tx('srv.sessionRevokeError'));
+          }
+        } catch (err) {
+          refAlertPlus.current.handleShow(tx('srv.sessionRevokeError'));
+        } finally {
+          setBusyId(null);
+        }
+      }
+    );
+  };
+
+  const handleRevokeOthers=()=>{
+    refConfirmPlus.current.handleShow(
+      tx('sessions.revokeOthersConfirm'),
+      async (ok)=>{
+        if (!ok) {
+          return;
+        }
+        setBusyId('others');
+        try {
+          const res=await api.auth.revokeOtherSessions();
+          if (res?.ok===true) {
+            setSessions((prev)=>prev.filter((el)=>el.current));
+            refAlertPlus.current.handleShow(tx('sessions.revokedOthers',{n:+res.count || 0}));
+          }
+          else {
+            refAlertPlus.current.handleShow(res?.err || tx('srv.sessionRevokeError'));
+          }
+        } catch (err) {
+          refAlertPlus.current.handleShow(tx('srv.sessionRevokeError'));
+        } finally {
+          setBusyId(null);
+        }
+      }
+    );
+  };
+
+  const hasOthers=sessions.some((s)=>!s.current);
+
+  return (
+    <div className="sessions-block" data-testid="active-sessions-block">
+      <Row style={{padding:'0 1rem',marginTop:'1rem',fontWeight:600,alignItems:'center',justifyContent:'space-between',gap:'.5rem'}}>
+        <span>{tx('sessions.title')}</span>
+        <div style={{display:'flex',gap:'.5rem',flexWrap:'wrap'}}>
+          <Button size='sm' variant='outline-secondary' disabled={loading} onClick={loadSessions}>
+            {tx('common.refresh')}
+          </Button>
+          {(hasOthers) && (
+            <Button size='sm' variant='danger' disabled={busyId!==null} onClick={handleRevokeOthers}>
+              {tx('sessions.revokeOthers')}
+            </Button>
+          )}
+        </div>
+      </Row>
+      <Row style={{padding:'0 1rem',fontSize:'.85rem',color:'#555',marginBottom:'.5rem'}}>
+        {tx('sessions.desc')}
+      </Row>
+      <div className="sessions-list">
+        {(loading && sessions.length===0)?(
+          <div className="sessions-empty">{tx('common.loading')}</div>
+        ):((sessions.length===0)?(
+          <div className="sessions-empty">{tx('sessions.empty')}</div>
+        ):(
+          sessions.map((s)=>(
+            <div key={s.id} className={`session-item${(s.current)?' session-item--current':''}`} data-session-id={s.id}>
+              <div className="session-item__info">
+                <div className="session-item__header">
+                  <span className="session-item__device">{formatSessionDevice(s.userAgent)}</span>
+                  {(s.current) && <span className="session-badge session-badge--current">{tx('sessions.current')}</span>}
+                  <span className={`session-badge session-badge--${(s.online)?'online':'offline'}`}>
+                    {tx((s.online)?'aside.online':'aside.offline')}
+                  </span>
+                </div>
+                <div className="session-item__meta">
+                  {(s.ip) && <span>{tx('sessions.ip',{ip:s.ip})}</span>}
+                  <span>{tx('sessions.created',{date:formatSessionDate(s.createdAt)})}</span>
+                  <span>{tx('sessions.lastActive',{date:formatSessionDate(s.lastActive)})}</span>
+                  {(s.expiresAt) && <span>{tx('sessions.expires',{date:formatSessionDate(s.expiresAt)})}</span>}
+                </div>
+              </div>
+              {(!s.current) && (
+                <div className="session-item__actions">
+                  <Button size='sm' variant='outline-danger' disabled={busyId!==null} onClick={()=>handleRevoke(s)}>
+                    {tx('sessions.revoke')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Settings() {
   const intl = useIntl();
 
@@ -504,6 +681,9 @@ function Settings() {
   var [loadBlocks, setLoadBlocks] = useState(null);  
     
   useEffect(() => {
+    if (typeof api.forms?.settings?.gen!=='function') {
+      return;
+    }
     //получаем данные для динамических блоков
     const resBlock=[];
     api.forms.settings.gen().then((res)=>{
@@ -821,6 +1001,10 @@ function Settings() {
               refAlertPlus={refAlertPlus}
               refConfirmPlus={refConfirmPlus}
               refWinModal={refWinModal}
+            />
+            <ActiveSessionsBlock
+              refAlertPlus={refAlertPlus}
+              refConfirmPlus={refConfirmPlus}
             />
           </Container>
 

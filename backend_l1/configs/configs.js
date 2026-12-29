@@ -18,7 +18,8 @@ const configs={
     port: process.env.REDISPORT || 6379,
     host: process.env.REDISHOST || 'localhost',
     password:process.env.REDIS_PASSWORD,
-    ex:28800//8часов
+    //срок жизни сессии (30 дней по умолчанию), продлевается при активности и переподключении
+    ex:Math.max(60,parseInt(process.env.SESSION_TTL_SEC,10) || 2592000)
   },
   auth:{
     countSecondBlock:90,

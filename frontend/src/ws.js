@@ -1,11 +1,20 @@
 'use strict';
 import * as mediasoupClient from 'mediasoup-client';
 
-import {getAuth,getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie} from './system.js';
+import {getAuth,getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie,syncAuthUser} from './system.js';
 import {getTableContactsRef} from './Aside';
 import useStoreChat from './store/chat';
 import usePwaInstallButton from './store/pwaInstallButton';
+import useConnectionStore from './store/connection';
 import useStoreMediaSettings,{getUserMediaSettings,applyTorch} from './store/mediaSettings';
+import {
+  isSessionCryptoSupported,
+  generateSessionKeyPair,
+  saveSessionPrivateKey,
+  getSessionPrivateKey,
+  signRestoreChallenge,
+  clearSessionKeys
+} from './sessionKey.js';
 import {getLang,tx,txs} from './i18n.js';
 
 const api={},
@@ -1482,7 +1491,54 @@ const setСhatBroadcastGroupMemberAdminAgreement=(params,refTable)=>{
 let wsCloseCurrent=null,
     manualWsClose=false,
     autoReconnectTimer=null,
-    autoReconnectAttempt=0;
+    autoReconnectAttempt=0,
+    hasEverAuthed=false,
+    needsSyncOnAuth=false,
+    pendingProbe=null,
+    probePromise=null,
+    lastProbeOkAt=0;
+
+const isWsConnected=()=>Boolean((wsStat.auth) && (wsStat.connect) && (wsClient?.readyState===WebSocket.OPEN));
+
+const markOfflineBoot=()=>{
+  needsSyncOnAuth=true;
+  useConnectionStore.getState().setStatus('offline');
+  scheduleAutoReconnect();
+};
+
+const finishPendingProbe=(ok)=>{
+  if (pendingProbe!==null) {
+    const cur=pendingProbe;
+    pendingProbe=null;
+    clearTimeout(cur.timer);
+    cur.resolve(ok);
+  }
+};
+
+const probeWsAlive=(timeoutMs=3500)=>{
+  if (probePromise!==null) {
+    return probePromise;
+  }
+  const ws=wsClient;
+  if ((!wsStat.auth) || (!wsStat.connect) || (!ws) || (ws.readyState!==WebSocket.OPEN)) {
+    return Promise.resolve(false);
+  }
+  probePromise=new Promise((resolve)=>{
+    const id=genRandomString(8);
+    const timer=setTimeout(()=>{
+      finishPendingProbe(false);
+    },timeoutMs);
+    pendingProbe={id,ws,timer,resolve};
+    try {
+      ws.send(`ping,${id}`);
+    } catch (err) {
+      finishPendingProbe(false);
+    }
+  }).finally(()=>{
+    probePromise=null;
+  });
+  return probePromise;
+};
 
 const clearAutoReconnect=()=>{
   if (autoReconnectTimer!==null) {
@@ -1493,20 +1549,39 @@ const clearAutoReconnect=()=>{
 
 const revokeLocalSessionAndReload=()=>{
   clearAutoReconnect();
+  finishPendingProbe(false);
+  hasEverAuthed=false;
+  needsSyncOnAuth=false;
   localStorage.removeItem('keyAuth');
+  localStorage.removeItem('cachedUser');
   delFilesKeyCookie();
-  window.location.reload();
+  Promise.race([
+    clearSessionKeys().catch(()=>{}),
+    new Promise((resolve)=>setTimeout(resolve,500))
+  ]).finally(()=>{
+    window.location.reload();
+  });
 };
 
 const scheduleAutoReconnect=()=>{
   if ((manualWsClose) || (autoReconnectTimer!==null) || (reconnectPromise!==null) || (!localStorage.getItem('keyAuth'))) {
     return;
   }
-  const delay=Math.min(30000,1500*Math.pow(2,Math.min(autoReconnectAttempt,5)));
+  if ((typeof navigator!=='undefined') && (navigator.onLine===false)) {
+    useConnectionStore.getState().setStatus('offline');
+    return;
+  }
+  const delay=(wsStat.message==='srv.authChallengeExpired')
+    ?300
+    :Math.min(30000,1500*Math.pow(2,Math.min(autoReconnectAttempt,5)));
   ++autoReconnectAttempt;
   autoReconnectTimer=setTimeout(()=>{
     autoReconnectTimer=null;
-    if ((manualWsClose) || (!localStorage.getItem('keyAuth')) || ((wsStat.connect) && (wsStat.auth) && (wsClient?.readyState===WebSocket.OPEN))) {
+    if ((manualWsClose) || (!localStorage.getItem('keyAuth')) || (isWsConnected())) {
+      return;
+    }
+    if ((typeof navigator!=='undefined') && (navigator.onLine===false)) {
+      useConnectionStore.getState().setStatus('offline');
       return;
     }
     reconnect().then((resWsCon)=>{
@@ -1518,25 +1593,116 @@ const scheduleAutoReconnect=()=>{
         }
       }
       else if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
+        useConnectionStore.getState().setStatus('offline');
         scheduleAutoReconnect();
       }
     }).catch(()=>{
       if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
+        useConnectionStore.getState().setStatus('offline');
         scheduleAutoReconnect();
       }
     });
   },delay);
 };
 
+//Активная проверка соединения (вызывается сразу после возвращения в приложение и восстановления сети)
+const checkConnection=async (reason='manual')=>{
+  if (manualWsClose) {
+    return false;
+  }
+  const keyAuth=localStorage.getItem('keyAuth');
+  if (!keyAuth) {
+    useConnectionStore.getState().setStatus(((typeof navigator!=='undefined') && (navigator.onLine===false))?'offline':'connected');
+    return false;
+  }
+  if ((typeof navigator!=='undefined') && (navigator.onLine===false)) {
+    clearAutoReconnect();
+    finishPendingProbe(false);
+    useConnectionStore.getState().setStatus('offline');
+    return false;
+  }
+  if (reconnectPromise!==null) {
+    const res=await reconnectPromise;
+    return Boolean(res?.auth);
+  }
+  const reconnectNow=async ()=>{
+    clearAutoReconnect();
+    autoReconnectAttempt=0;
+    useConnectionStore.getState().setStatus('connecting');
+    const resWsCon=await reconnect();
+    if (resWsCon?.auth) {
+      if ((!getAuth()) && (!manualWsClose) && (localStorage.getItem('keyAuth')===resWsCon.keyAuth)) {
+        window.location.reload();
+      }
+      return true;
+    }
+    if ((!manualWsClose) && (localStorage.getItem('keyAuth'))) {
+      useConnectionStore.getState().setStatus('offline');
+      scheduleAutoReconnect();
+    }
+    return false;
+  };
+  if (!isWsConnected()) {
+    return await reconnectNow();
+  }
+  if ((reason!=='online') && (reason!=='force') && ((Date.now()-lastProbeOkAt)<1000)) {
+    return true;
+  }
+  const alive=await probeWsAlive(3500);
+  if (alive) {
+    lastProbeOkAt=Date.now();
+    useConnectionStore.getState().setStatus('connected');
+    return true;
+  }
+  if ((manualWsClose) || (!localStorage.getItem('keyAuth'))) {
+    return false;
+  }
+  //Сокет "подвис" (half-open) - переподключаемся немедленно и синхронизируем данные
+  needsSyncOnAuth=true;
+  return await reconnectNow();
+};
+
+if (typeof window!=='undefined') {
+  window.addEventListener('online',()=>{
+    checkConnection('online');
+  });
+  window.addEventListener('offline',()=>{
+    clearAutoReconnect();
+    finishPendingProbe(false);
+    useConnectionStore.getState().setStatus('offline');
+  });
+  if (typeof document!=='undefined') {
+    document.addEventListener('visibilitychange',()=>{
+      if (document.visibilityState==='visible') {
+        checkConnection('visibility');
+      }
+    });
+  }
+  window.addEventListener('focus',()=>{
+    checkConnection('focus');
+  });
+  window.addEventListener('pageshow',(event)=>{
+    if (event.persisted) {
+      checkConnection('pageshow');
+    }
+  });
+}
+
 //extra - дополнительные поля сообщения auth (второй шаг входа: {token2fa,code2fa} вместо login/pwd)
 const init=(login,pwd,extra)=> {
   return new Promise((resolve) => {
     manualWsClose=false;
     clearAutoReconnect();
+    finishPendingProbe(false);
     if (typeof wsCloseCurrent==='function') {
       wsCloseCurrent();
     }
     Object.assign(wsStat,wsStatDef);
+    const isRestore=(pwd===true);
+    let pendingPrivateKey=null;
+    if ((isRestore) || (hasEverAuthed) || (needsSyncOnAuth)) {
+      useConnectionStore.getState().setStatus('connecting');
+    }
 
     console.log("Подключение к серверу "+getDataServer()+" по WebSocket");
     const urlThis=new URL(getDataServer());
@@ -1565,12 +1731,79 @@ const init=(login,pwd,extra)=> {
       wsThis.onmessage=null;
       wsThis.onclose=null;
       wsThis.onerror=null;
+      if ((pendingProbe) && (pendingProbe.ws===wsThis)) {
+        finishPendingProbe(false);
+      }
       try {
         wsThis.close();
       } catch (err) {}
       resolvePendingFalse(wsThis);
       resolveInit({...wsStatDef,message:'ws.replaced'});
     }
+
+    const waitForPushThen=(fn)=>{
+      if (!usePwaInstallButton.getState().isLoading) {
+        fn();
+        return;
+      }
+      //ждем получения push-подписки, но не дольше authWaitPushMax мс:
+      //сервер закрывает неавторизованный сокет через 90 с, а подписка может не появиться никогда
+      //(нет Service Worker при доступе по ip/самоподписанном сертификате, открыт запрос разрешения на уведомления)
+      const authWaitPushMax=5000,
+            authWaitBeg=Date.now();
+      const waitTick=()=>{
+        setTimeout(()=>{
+          if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
+            return;
+          }
+          if ((!usePwaInstallButton.getState().isLoading) || ((Date.now()-authWaitBeg)>=authWaitPushMax)) {
+            fn();
+          }
+          else {
+            waitTick();
+          }
+        },250);
+      };
+      waitTick();
+    };
+
+    const sendAuthFrame=(payload)=>{
+      if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
+        return;
+      }
+      const visContacts=window.location.hash.startsWith('#/chat/') || window.location.hash==='#/videochatgen';
+      usePwaInstallButton.getState().setVisContacts(visContacts);
+      const subscription=usePwaInstallButton.getState().subscription;
+      const request={
+        message:"it's my, open!",
+        visContacts,
+        pwaEndpoint:subscription?.endpoint || null,
+        //язык интерфейса - сохраняется в сессии (rep_users_auth.lang)
+        lang:getLang(),
+        ...payload
+      };
+      if ((!isRestore) && (typeof extra==='object') && (extra!==null)) {
+        Object.assign(request,extra);
+      }
+      wsSend(`auth,${JSON.stringify(request)}`);
+    };
+
+    const failInvalidRestore=()=>{
+      wsStat.auth=false;
+      wsStat.message='srv.wrongLoginPwd';
+      wsStat.invalidSession=true;
+      wsStat.connect=false;
+      wsThis.onclose=null;
+      wsThis.onerror=null;
+      wsThis.onmessage=null;
+      try {
+        wsThis.close();
+      } catch (err) {}
+      resolveInit(wsStat);
+      if (((hasEverAuthed) || (needsSyncOnAuth)) && (localStorage.getItem('keyAuth')===login)) {
+        revokeLocalSessionAndReload();
+      }
+    };
 
     wsClient.onopen = function() {
         console.log("Соединение установлено");
@@ -1597,82 +1830,129 @@ const init=(login,pwd,extra)=> {
             type=eventData;  
           }          
           if (type==='auth') {
-            const sendAuth=(login,pwd)=>{
-              // посылаем сообщение серверу
-              const visContacts=window.location.hash.startsWith('#/chat/') || window.location.hash==='#/videochatgen';
-              usePwaInstallButton.getState().setVisContacts(visContacts);
-              const subscription = usePwaInstallButton.getState().subscription;                                        
-              const request={
-                message:"it's my, open!",
-                login,
-                pwd,
-                visContacts,
-                pwaEndpoint:subscription?.endpoint || null,
-                //язык интерфейса - сохраняется в сессии (rep_users_auth.lang)
-                lang:getLang()
-              };
-              if ((typeof extra==='object') && (extra!==null)) {
-                Object.assign(request,extra);
+            if (isRestore) {
+              //Восстановление сессии: проверяем наличие закрытого ключа в IndexedDB и запрашиваем одноразовый вызов сервера
+              const privKey=await getSessionPrivateKey(login);
+              if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
+                return;
               }
-              wsSend(`auth,${JSON.stringify(request)}`);
-            }
-            if (!usePwaInstallButton.getState().isLoading) {
-              sendAuth(login,pwd);
+              if (!privKey) {
+                failInvalidRestore();
+                return;
+              }
+              wsSend(`authChallenge,${JSON.stringify({keyAuth:login})}`);
             }
             else {
-              //ждем получения push-подписки, но не дольше authWaitPushMax мс:
-              //сервер закрывает неавторизованный сокет через 90 с, а подписка может не появиться никогда
-              //(нет Service Worker при доступе по ip/самоподписанном сертификате, открыт запрос разрешения на уведомления)
-              const authWaitPushMax=5000,
-                    authWaitBeg=Date.now();
-              const sendAuthTimeout=(login,pwd)=>{
-                setTimeout(()=>{
-                  if (wsThis.readyState!==WebSocket.OPEN) {
-                    //соединение закрыто или заменено новым - авторизоваться уже некуда
-                    return;
-                  }
-                  if ((!usePwaInstallButton.getState().isLoading) || ((Date.now()-authWaitBeg)>=authWaitPushMax)) {
-                    sendAuth(login,pwd);
-                  }
-                  else {
-                    sendAuthTimeout(login,pwd);
-                  }
-                },250);
+              //Первая авторизация: генерируем пару ECDSA P-256 (extractable: false), открытый ключ передаём серверу
+              if (!isSessionCryptoSupported()) {
+                wsStat.message='enter.cryptoUnavailable';
+                wsStat.connect=false;
+                wsThis.onclose=null;
+                wsThis.onerror=null;
+                wsThis.onmessage=null;
+                wsThis.close();
+                resolveInit(wsStat);
+                return;
               }
-              sendAuthTimeout(login,pwd);
-            } 
+              let keyPair;
+              try {
+                keyPair=await generateSessionKeyPair();
+              } catch (err) {
+                console.error('Ошибка генерации ключа сессии',err);
+                wsStat.message='enter.cryptoUnavailable';
+                wsStat.connect=false;
+                wsThis.onclose=null;
+                wsThis.onerror=null;
+                wsThis.onmessage=null;
+                wsThis.close();
+                resolveInit(wsStat);
+                return;
+              }
+              if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
+                return;
+              }
+              pendingPrivateKey=keyPair.privateKey;
+              waitForPushThen(()=>sendAuthFrame({login,pwd,pubKey:keyPair.pubKey}));
+            }
+          }
+          else if (type==='authChallenge') {
+            if ((!isRestore) || (gotAuthRes) || (wsClient!==wsThis)) {
+              return;
+            }
+            const challenge=JSON.parse(eventData);
+            const signature=await signRestoreChallenge(login,challenge);
+            if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
+              return;
+            }
+            if (!signature) {
+              failInvalidRestore();
+              return;
+            }
+            waitForPushThen(()=>sendAuthFrame({login,pwd:true,signature}));
+          }
+          else if (type==='pong') {
+            if ((pendingProbe) && (pendingProbe.ws===wsThis) && (pendingProbe.id===eventData)) {
+              lastProbeOkAt=Date.now();
+              finishPendingProbe(true);
+            }
           }
           else if (type==='authRes') {
             if ((wsClient!==wsThis) || (manualWsClose) || ((resDecode.data.data.auth) && (wsThis.readyState!==WebSocket.OPEN))
-              || ((pwd===true) && (localStorage.getItem('keyAuth')!==login))) {
+              || ((isRestore) && (localStorage.getItem('keyAuth')!==login))) {
               resolveInit(wsStatDef);
               wsThis.close();
               return;
             }
             gotAuthRes=true;
             const dataP=resDecode.data;
-            wsStat.auth=dataP.data.auth;
-            if (wsStat.auth) { 
+            if (dataP.data.auth) {
+              if ((!isRestore) && (pendingPrivateKey)) {
+                try {
+                  await saveSessionPrivateKey(dataP.data.key,pendingPrivateKey);
+                } catch (err) {
+                  console.error('Ошибка сохранения закрытого ключа сессии в IndexedDB',err);
+                  pendingPrivateKey=null;
+                  wsStat.auth=false;
+                  wsStat.message='enter.cryptoUnavailable';
+                  wsThis.close();
+                  resolveInit(wsStat);
+                  return;
+                }
+                pendingPrivateKey=null;
+                if ((wsClient!==wsThis) || (manualWsClose) || (wsThis.readyState!==WebSocket.OPEN)) {
+                  resolveInit(wsStatDef);
+                  wsThis.close();
+                  return;
+                }
+              }
+              wsStat.auth=true;
               wasAuthed=true;
-              autoReconnectAttempt=0; 
-              /*window.addEventListener('beforeunload', function(event) {
-                // Отправляем уведомление на сервер
-                event.preventDefault();
-                wsSend(`clientBeforeUnload,1`);
-              });*/             
+              autoReconnectAttempt=0;
+              lastProbeOkAt=Date.now();
               wsStat.keyAuth=dataP.data.key;
               //ключ для скачивания файлов (/files) - в cookie: ставится до resolveInit, то есть раньше,
               //чем после входа/восстановления сессии отрисуются картинки и видео
               setFilesKeyCookie(dataP.data.key);
               wsStat.user=dataP.data.user;
+              syncAuthUser(dataP.data.user);
               rtcH264Off=(dataP.data.rtcH264Off===true);
               loadMethods(dataP);
-              //console.log('apiStr',apiStr);
+              const shouldSync=(needsSyncOnAuth) || ((hasEverAuthed) && (isRestore));
+              hasEverAuthed=true;
+              needsSyncOnAuth=false;
+              if (shouldSync) {
+                useConnectionStore.getState().markReconnected();
+              }
+              else {
+                useConnectionStore.getState().setStatus('connected');
+              }
               resolveInit(wsStat);
             }
             else {
+              pendingPrivateKey=null;
+              wsStat.auth=false;
               wsStat.message=dataP.data.message;
-              wsStat.invalidSession=((pwd===true) && (wsStat.message==='srv.wrongLoginPwd'));
+              wsStat.invalidSession=((isRestore) && (wsStat.message==='srv.wrongLoginPwd'));
               if ((wsStat.invalidSession) && (wsThis.readyState===WebSocket.CLOSED)) {
                 revokeLocalSessionAndReload();
               }
@@ -1686,6 +1966,9 @@ const init=(login,pwd,extra)=> {
                 wsThis.onerror=null;
                 wsThis.onmessage=null;
                 wsThis.close();
+              }
+              else if ((!wsStat.invalidSession) && ((hasEverAuthed) || (needsSyncOnAuth) || (isRestore))) {
+                useConnectionStore.getState().setStatus('offline');
               }
               resolveInit(wsStat);
             }
@@ -1713,6 +1996,7 @@ const init=(login,pwd,extra)=> {
             if (methodName==='sessionHash') {
               if ((wsClient===wsThis) && (wsStat.user) && (typeof params.hash==='string')) {
                 wsStat.user.hash=params.hash;
+                syncAuthUser(wsStat.user);
               }
             }
             else if (methodName==='webRtcNewProduce') {
@@ -1879,10 +2163,16 @@ const init=(login,pwd,extra)=> {
         }
         console.log('Код: ' + event.code + ' причина: ' + event.reason);
         resolvePendingFalse(wsThis);
+        if ((pendingProbe) && (pendingProbe.ws===wsThis)) {
+          finishPendingProbe(false);
+        }
         //состояние меняем, только если это всё ещё текущее соединение
         if (wsClient===wsThis) {
           wsCloseCurrent=null;
           wsStat.connect=false;
+          if (wasAuthed) {
+            needsSyncOnAuth=true;
+          }
           if (!gotAuthRes) {
             wsStat.message=event.reason;
           }
@@ -1897,11 +2187,12 @@ const init=(login,pwd,extra)=> {
             if ((event.reason==='Auth revoked') && (wsStat.keyAuth) && (localStorage.getItem('keyAuth')===wsStat.keyAuth)) {
               revokeLocalSessionAndReload();
             }
-            else if (((wasAuthed) || (pwd===true)) && (localStorage.getItem('keyAuth')!==null)) {
+            else if (((wasAuthed) || (isRestore) || (needsSyncOnAuth)) && (localStorage.getItem('keyAuth')!==null)) {
               if ((wsStat.invalidSession) && (localStorage.getItem('keyAuth')===login)) {
                 revokeLocalSessionAndReload();
               }
               else {
+                useConnectionStore.getState().setStatus('offline');
                 scheduleAutoReconnect();
               }
             }
@@ -1912,8 +2203,14 @@ const init=(login,pwd,extra)=> {
 
     wsClient.onerror = function(error) {
         console.log("Ошибка " + error.message);
+        if ((pendingProbe) && (pendingProbe.ws===wsThis)) {
+          finishPendingProbe(false);
+        }
         if (wsClient===wsThis) {
           wsStat.connect=false;
+          if ((hasEverAuthed) || (needsSyncOnAuth) || (isRestore)) {
+            useConnectionStore.getState().setStatus('offline');
+          }
         }
         resolveInit(wsStat);
     };
@@ -1929,12 +2226,17 @@ const init=(login,pwd,extra)=> {
 const beginLogout=()=>{
     manualWsClose=true;
     clearAutoReconnect();
-    return ((wsStat.auth) && (wsStat.connect) && (wsClient?.readyState===WebSocket.OPEN) && (reconnectPromise===null));
+    finishPendingProbe(false);
+    const connected=((wsStat.auth) && (wsStat.connect) && (wsClient?.readyState===WebSocket.OPEN) && (reconnectPromise===null));
+    hasEverAuthed=false;
+    needsSyncOnAuth=false;
+    return connected;
 }
 
 const wsClose=()=>{
     manualWsClose=true;
     clearAutoReconnect();
+    finishPendingProbe(false);
     if (!!wsClient) {
       wsClient.close();
     }
@@ -1950,6 +2252,9 @@ export {
   init,
   beginLogout,
   wsClose,
+  markOfflineBoot,
+  checkConnection,
+  isWsConnected,
   api,
   apiStr,
   setCam,
