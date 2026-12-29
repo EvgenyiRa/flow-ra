@@ -12,8 +12,7 @@ import Auth2faModal from './components/Auth2faModal';
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
 import Button from 'react-bootstrap/Button';
-import Modal from 'react-bootstrap/Modal';
-import {FiArrowRight,FiBell,FiChevronDown,FiEye,FiEyeOff,FiLock,FiSend,FiUser} from 'react-icons/fi';
+import {FiArrowRight,FiChevronDown,FiEye,FiEyeOff,FiLock,FiSend,FiUser} from 'react-icons/fi';
 
 import {setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
 import {userCard,getModalActivationConfirm} from './forms/admin/Users';
@@ -21,7 +20,8 @@ import $ from 'jquery';
 import {decode} from 'msgpackr';
 
 import PWAInstallButton from './PWAInstallButton';
-import usePwaInstallButton,{preparePush} from './store/pwaInstallButton';
+import PushPermission from './components/PushPermission';
+import {isSafari} from './browser.js';
 import LangSelect from './components/LangSelect';
 import {tx,txs,useLang,setLang,getLang} from './i18n.js';
 
@@ -59,16 +59,6 @@ function getAuthGen(params) {
 }
 
 const enterContacts=import.meta.env.VITE_CONTACT_LINKS;
-
-// «Не сейчас» действует до закрытия вкладки. Кнопка внизу остаётся доступной.
-const pushPromptKey='pushPromptDismissed';
-const wasPushPromptDismissed=()=>{
-  try {
-    return sessionStorage.getItem(pushPromptKey)==='1';
-  } catch (err) {
-    return false;
-  }
-};
 
 //публичные настройки сервера для страницы входа (backend_l1 /auth/getconfig); null - не получены
 const getEnterConfig=async ()=>{
@@ -109,24 +99,6 @@ function Enter({setIsAuth,showPushPrompt}) {
       active=false;
     };
   },[]);
-
-  const canRequestPush=usePwaInstallButton((state)=>(state.isPushSupported) && (state.permission==='default'));
-  const isLoading=usePwaInstallButton((state)=>state.isLoading);
-  const [pushDismissed,setPushDismissed]=useState(wasPushPromptDismissed);
-
-  const dismissPushPrompt=()=>{
-    setPushDismissed(true);
-    try {
-      sessionStorage.setItem(pushPromptKey,'1');
-    } catch (err) {
-      // При недоступном хранилище запоминаем выбор до перезагрузки страницы.
-    }
-  };
-
-  const requestNotifications=()=>{
-    dismissPushPrompt();
-    preparePush();
-  };
 
   //результат входа по паролю: пароль верен - сервер отправил код на email, открываем окно ввода кода
   const applyLoginRes=(resAuth,login,pwd)=>{
@@ -419,22 +391,6 @@ function Enter({setIsAuth,showPushPrompt}) {
     <div className="sign-in-page">
       <Loading ref={refLoading}/>
       <AlertPlus ref={refAlertPlus}/>
-      <Modal
-        show={(showPushPrompt) && (canRequestPush) && (!pushDismissed)}
-        onHide={dismissPushPrompt}
-        centered
-        aria-labelledby="push-prompt-title"
-        aria-describedby="push-prompt-description"
-      >
-        <Modal.Header closeButton>
-          <Modal.Title id="push-prompt-title">{tx('enter.pushTitle')}</Modal.Title>
-        </Modal.Header>
-        <Modal.Body id="push-prompt-description">{tx('enter.pushPermission')}</Modal.Body>
-        <Modal.Footer>
-          <Button variant="secondary" onClick={dismissPushPrompt}>{tx('enter.notNow')}</Button>
-          <Button onClick={requestNotifications} disabled={isLoading}>{tx('aside.getNotifications')}</Button>
-        </Modal.Footer>
-      </Modal>
       <WinModal ref={refWinModal}/>
       <CustomWaitWindow ref={refCustomWaitWindow}/>
       <Auth2faModal
@@ -447,7 +403,7 @@ function Enter({setIsAuth,showPushPrompt}) {
         <i className="meteor"/><i className="meteor"/>
         <i className="firefly"/><i className="firefly"/><i className="firefly"/>
         <div className="sign-in-horizon">
-          <div className="sign-in-lips"/>
+          <div className={(isSafari)?'sign-in-lips lips-soft-shimmer':'sign-in-lips'}/>
           <div className="sign-in-crests"/>
         </div>
       </div>
@@ -526,11 +482,7 @@ function Enter({setIsAuth,showPushPrompt}) {
           <FiChevronDown aria-hidden="true"/>
         </a>
         <div className="sign-in-actions">
-          {(canRequestPush) && (
-            <button type="button" onClick={requestNotifications} disabled={isLoading} title={tx('enter.pushPermission')}>
-              <FiBell aria-hidden="true"/>{tx('aside.getNotifications')}
-            </button>
-          )}
+          <PushPermission showPushPrompt={showPushPrompt}/>
           <PWAInstallButton/>
         </div>
       </div>

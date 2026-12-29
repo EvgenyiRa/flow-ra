@@ -153,7 +153,7 @@ $lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
     }
 
     @supports (mask: radial-gradient(black, transparent) no-repeat) {
-      &::after {
+      &:not(.lips-soft-shimmer)::after {
         content: "";
         position: absolute;
         top: 50%;
@@ -169,10 +169,27 @@ $lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
         animation: lip-iridescence 4.8s ease-in-out infinite alternate;
       }
     }
+
+    // Safari: перемещаем сам блик. Цвет затухает до прозрачности внутри
+    // каждого эллипса, без анимированной маски и наложения прямоугольного слоя.
+    &.lips-soft-shimmer::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 45%;
+      height: 55%;
+      background:
+        radial-gradient(ellipse 29% 19% at 49% 48%, #fff5ee85, #ffdfed33 42%, transparent 100%),
+        radial-gradient(ellipse 33% 40% at 34% 51%, #85d9ff88, transparent 100%),
+        radial-gradient(ellipse 37% 46% at 51% 50%, #cba1fc70, transparent 100%),
+        radial-gradient(ellipse 31% 38% at 68% 49%, #ffc38980, transparent 100%);
+      animation: lip-shimmer-slide 4.8s ease-in-out infinite alternate;
+    }
   }
 }
 
-.messenger-home__lips::after {
+.messenger-home__lips:not(.lips-soft-shimmer)::after {
   // Вторая маска занимает всю ширину, поэтому при движении блика её края остаются на месте.
   mask-image: $lip-shimmer-mask, linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
   mask-size: 66% 100%, 100% 100%;
@@ -189,6 +206,46 @@ $lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
   from { opacity: 0.22; mask-position: -50% center; }
   22%, 72% { opacity: 0.85; }
   to { opacity: 0.22; mask-position: 150% center; }
+}
+
+@keyframes lip-shimmer-slide {
+  from { opacity: 0.12; transform: translate(-98%, -50%); }
+  22%, 72% { opacity: 0.68; }
+  to { opacity: 0.12; transform: translate(-2%, -50%); }
+}
+
+.pwa-install-dialog {
+  max-width: 27rem;
+  margin-inline: auto;
+  width: calc(100% - 2rem);
+
+  .modal-content {
+    overflow: hidden;
+    border: 0;
+    border-radius: 1.25rem;
+    color: #20253e;
+  }
+  .modal-header {
+    gap: 0.85rem;
+    align-items: center;
+    padding: 1.25rem;
+    color: #fff;
+    background: linear-gradient(120deg, #191f43, #403363);
+    img { border-radius: 0.75rem; }
+    .modal-title { font-size: 1.15rem; font-weight: 600; }
+    small { color: #e2ddff; }
+    .close { color: #fff; text-shadow: none; opacity: 0.9; }
+  }
+  ol {
+    margin: 0;
+    padding: 0.25rem 0.5rem 0.25rem 1.7rem;
+  }
+  li {
+    padding-left: 0.4rem;
+    & + li { margin-top: 0.9rem; }
+    &::marker { color: #594998; font-weight: 700; }
+    svg { color: #3262b0; vertical-align: -0.1em; }
+  }
 }
 
 .messenger-home__contacts {

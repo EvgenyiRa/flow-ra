@@ -34,18 +34,31 @@ test.afterEach(async ()=>{
 });
 
 const prompt=()=>page.getByRole('dialog',{name:'Включить уведомления?'});
-const enable=()=>page.getByRole('button',{name:'Получать уведомления',exact:true});
+const enable=()=>page.locator('.sign-in-actions').getByRole('button',{name:'Получать уведомления',exact:true});
+const confirm=()=>prompt().getByRole('button',{name:'Получать уведомления'}).click();
 const calls=()=>page.evaluate(()=>(window as any).__pushPermissionCalls);
 
 // Подменяем ответ системного окна. Разрешение меняется только по запросу приложения.
-const openFirstVisit=async (answer:NotificationPermission)=>{
-  await page.addInitScript((result:NotificationPermission)=>{
+type Answer=NotificationPermission|'pending'|'error';
+const openFirstVisit=async (answer:Answer)=>{
+  await page.addInitScript((result:Answer)=>{
     let permission:NotificationPermission='default';
     const clicks:boolean[]=[];
     (window as any).__pushPermissionCalls=clicks;
     Object.defineProperty(Notification,'permission',{get:()=>permission});
     Notification.requestPermission=async ()=>{
       clicks.push(navigator.userActivation.isActive);
+      if (result==='pending') {
+        return new Promise<NotificationPermission>((resolve)=>{
+          (window as any).__allowNotifications=()=>{
+            permission='granted';
+            resolve(permission);
+          };
+        });
+      }
+      if (result==='error') {
+        throw new Error('Ошибка запроса');
+      }
       permission=result;
       return result;
     };
@@ -56,7 +69,7 @@ const openFirstVisit=async (answer:NotificationPermission)=>{
   expect(keyRequests).toBe(0);
 };
 
-const checkLogin=async (subscribed:boolean)=>{
+const checkLogin=async (subscribed:boolean,expectedRequests=(subscribed)?1:0)=>{
   await logIn(page,user);
   const session=await page.evaluate(()=>localStorage.getItem('keyAuth'));
   const rows=await query.find0({
@@ -67,16 +80,23 @@ const checkLogin=async (subscribed:boolean)=>{
   });
   const endpoint=(subscribed)?expect.stringMatching(/\/push\/2$/):null;
   expect(rows).toEqual([{pwa_endpoint:endpoint,endpoint}]);
-  expect(keyRequests).toBe((subscribed)?1:0);
+  expect(keyRequests).toBe(expectedRequests);
 };
 
-for (const answer of ['granted','denied','default'] as const) {
+for (const answer of ['granted','denied','default','error'] as const) {
   test('Первый вход и ответ на запрос уведомлений — '+answer,async ()=>{
     await openFirstVisit(answer);
-    await prompt().getByRole('button',{name:'Получать уведомления'}).click();
+    await confirm();
+    if (answer==='denied') {
+      await expect(prompt()).toContainText('Браузер заблокировал уведомления');
+      await prompt().getByRole('button',{name:'Закрыть',exact:true}).click();
+    } else if (answer!=='granted') {
+      await expect(prompt()).toContainText((answer==='default')?'колокольчик':'Не удалось запросить разрешение');
+      await expect(prompt().getByRole('button',{name:'Попробовать снова'})).toBeEnabled();
+      await prompt().getByRole('button',{name:'Не сейчас'}).click();
+    }
     await expect(prompt()).toBeHidden();
-    if (answer==='default') {
-      // Закрыли системное окно без ответа. Новый запрос возможен только вручную.
+    if ((answer==='default') || (answer==='error')) {
       await expect(enable()).toBeEnabled();
     } else {
       await expect(enable()).toHaveCount(0);
@@ -85,6 +105,40 @@ for (const answer of ['granted','denied','default'] as const) {
     expect(await calls()).toEqual([true]);
   });
 }
+
+test('Тихий запрос показывает подсказку и принимает позднее разрешение без второго запроса',async ()=>{
+  await openFirstVisit('pending');
+  await confirm();
+  await expect(prompt()).toContainText('колокольчик');
+  await prompt().getByRole('button',{name:'Не сейчас'}).click();
+  await expect(prompt()).toBeHidden();
+  await enable().click();
+  await expect(prompt()).toContainText('колокольчик');
+  expect(keyRequests).toBe(0);
+  await page.evaluate(()=>(window as any).__allowNotifications());
+  await expect(prompt()).toBeHidden();
+  await checkLogin(true);
+  expect(await calls()).toEqual([true]);
+});
+
+test('Неотвеченный запрос браузера не блокирует вход',async ()=>{
+  await openFirstVisit('pending');
+  await confirm();
+  await prompt().getByRole('button',{name:'Не сейчас'}).click();
+  await checkLogin(false);
+  expect(await calls()).toEqual([true]);
+});
+
+test('После ошибки подписки можно повторить попытку без нового запроса разрешения',async ()=>{
+  await page.route('**/auth/getpwapubkey',route=>route.fulfill({status:502}),{times:1});
+  await openFirstVisit('granted');
+  await confirm();
+  await expect(prompt()).toContainText('подключить уведомления не удалось');
+  await prompt().getByRole('button',{name:'Попробовать снова'}).click();
+  await expect(prompt()).toBeHidden();
+  await checkLogin(true,2);
+  expect(await calls()).toEqual([true]);
+});
 
 test('«Не сейчас» позволяет войти без запроса и подписки',async ()=>{
   await openFirstVisit('granted');

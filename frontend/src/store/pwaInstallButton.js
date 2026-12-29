@@ -5,10 +5,6 @@ const usePushStore = create((set) => ({
   setDeferredPrompt: (deferredPromptIn) => set({
     deferredPrompt:deferredPromptIn
   }),
-  isVisible:false, 
-  setIsVisible: (isVisibleIn) => set({
-    isVisible:isVisibleIn
-  }),
 
   permission:window.Notification?.permission,
   isPushSupported:(typeof window.Notification?.requestPermission==='function') &&
@@ -51,24 +47,15 @@ const urlBase64ToUint8Array=(value)=>{
   return Uint8Array.from(raw,(ch)=>ch.charCodeAt(0));
 };
 
-// ws.js ждёт isLoading перед отправкой pwaEndpoint. Проверяем и создаём подписку
-// в одной операции, чтобы параллельный getSubscription не сбросил этот флаг.
+// ws.js ждёт только подписку. Запрос разрешения в Chrome может оставаться
+// без ответа у адресной строки и не должен задерживать вход.
 const preparePush=async ()=>{
   const {permission,isPushSupported,isLoading,subscription,setSubscription}=usePushStore.getState();
-  if ((!isPushSupported) || (isLoading) || (subscription) ||
-      ((permission!=='default') && (permission!=='granted'))) {
+  if ((!isPushSupported) || (isLoading) || (subscription) || (permission!=='granted')) {
     return;
   }
   usePushStore.setState({isLoading:true});
   try {
-    // При первом посещении сюда попадаем только из обработчика нажатия кнопки.
-    if (permission==='default') {
-      const result=await Notification.requestPermission();
-      usePushStore.setState({permission:result});
-      if (result!=='granted') {
-        return;
-      }
-    }
     // Если Service Worker не зарегистрировался, ready может не завершиться.
     const registration=await Promise.race([
       navigator.serviceWorker.ready,

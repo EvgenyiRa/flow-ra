@@ -45,7 +45,7 @@ AGPL-3.0-only + commercial (CONTRIBUTING.md). Book/translations/original figures
 rep_users(user_id,fio,login,password,email,status,…,hash uniq,room_key uniq DEFAULT gen_room_key() 22ch; uniq lower(login)/lower(email) WHERE status=4, mig 09) | rep_rights/rep_users_rights (Admin=1004) | chat_groups(type 1 contact/2 group/3 channel,status,sysname,creator_id) | chat_groups_members(pk group,user; type 1 status NULL → active filter `g.type=1 OR gm.status IN (1,6)`) | chat_groups_admin(status 1 active/2 invited) | chat_msgs(stage 2=deleted, parent_type 1 reply/2 forward) | rep_users_auth(key_socket,vis_contacts,pwa_endpoint,lang,state=ws open) | chat_logs(user_id=actor,action,params_new/old jsonb,tab_name,auth_id — every INSERT passes ${userObj.authId}) | chat_room_bans(pk owner_id,user_id) | chat_call_bans(target_type 1 user/2 group/3 channel, target_id NULL=all; UNIQUE NULLS NOT DISTINCT; mig 07) | chat_groups_reserved_names(pos,name,sysname; uniq chat_name_norm).
 
 ## Frontend map (frontend/src)
-Enter: push prompt once/tab; click/granted → store/pwaInstallButton.preparePush. Docker FLOW_RA_PUBLIC_CONTACTS: configs.json contactTelegram/contactVk URLs, contactEmail (hide empty).
+Enter: PushPermission once/tab, click → granted → store/pwaInstallButton.preparePush. browser.js: Safari PWAInstallButton guide + lips-soft-shimmer. Docker FLOW_RA_PUBLIC_CONTACTS: configs.json contactTelegram/contactVk URLs, contactEmail (hide empty).
 index.jsx → App(Enter|Layout; keeps hash); Layout(Aside+Main, sidebarHidden). Main: / /videochatgen Home; /videochat; /chat/:group_id Chat; /g|/c/:group_sysname ChatRe; /room/:room_key RoomJoin; lazy settings/block_users/admin; VideoCallWindow. index.html: docs applyLang/hide on auth/HTML download. build-book.cjs: RU + book-translations/*.md → /book{,-en,-zh}.html + *-offline.html + SVGs; lang LS. Prod /book-sitemap.xml.
 - Aside.jsx: ProSidebar; store/chat menuType ('home'|'videoChat', display:none, tables stay mounted). Contacts TableAPI `aside-contacts`, keyField chat_groups_id; type 1 row.id=contact user_id, 2/3 group id; status 1 active, 2 pending. Ctrl+F → <SearchMsgs>. GroupUserSettings pwa_push (default on). store/chat: currentChat.chat_groups_id, no groupId.
 - Chat.jsx: chatBroadcastGroupRole → Aside updates role, remount TableAPI + cards on channel role change. loadMessageMembers (history/WS). markChatRead serial/chat → delMsgsStateUser{cntMsg,cntRead,lastReadId}. getMsgs lastId exclusive, targetId inclusive, asc ≤60, next gapBefore, prev id=-1. Maps on click.
@@ -93,7 +93,7 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - /files GET auth = cookie `fkey` (session key; Path=/files, SameSite=Strict): set on each authRes (setFilesKeyCookie), removed in clearLocalStorageKeepMedia; l1 common.getFilesKey. No keys in URLs. Uploads: `token` header. nginx photo cache key $cookie_fkey.
 - public/sw.js injectManifest needs `self.__precacheManifest=self.__WB_MANIFEST`.
 - Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh (leaf cert/key mounted ro, certs/ excluded). run_pw.sh: CA → playwright/cert.pem.
-- One keyAuth in several tabs: keysSockets[key]=newest socket, all in socketsByKey; sendFrontToUser → all OPEN sockets; chat broadcasts (keysSockets[el.key_socket]) only newest tab.
+- Shared keyAuth: keysSockets[key]=newest (chat broadcasts), socketsByKey=all; sendFrontToUser → all OPEN.
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
@@ -101,6 +101,6 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 
 ## E2E (Playwright 1.60, 1 worker, mismatch warns)
 run_pw.sh: base local/archive/build (jq), noVNC 7900→auto. /output: l2 configs/services/db_apis+repo_src, env. No lock/test → npm ci --include=dev. VS Code Server → ms-playwright.playwright.
-isolatedBackend: utils/isolatedModule.ts VM (await/catch, no .rejects). securityStability: UI/PG/Redis/files. pushPermission: grantPermissions=false.
+isolatedBackend: utils/isolatedModule.ts VM (await/catch, no .rejects). securityStability: UI/PG/Redis/files. pushPermission: no grants. pwaInstall: UA.
 utils/: get2faEntry, LDAP_TEST_*, openAppFreshLogin/openAppLoggedIn. Restore in finally. Mock document.visibilityState only. Modal expect.poll. page.evaluate string + dynamic ws import. goToContacts before badge (opens chat), WS state 2, read -1, mark-all ids [].
 

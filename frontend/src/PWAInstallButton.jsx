@@ -1,74 +1,81 @@
-import { useState, useEffect } from 'react';
+import {useState,useEffect} from 'react';
 import Button from 'react-bootstrap/Button';
+import Modal from 'react-bootstrap/Modal';
+import {FiDownload,FiShare} from 'react-icons/fi';
 import usePwaInstallButton from './store/pwaInstallButton';
+import {isSafari,isAppleMobile} from './browser.js';
 import {tx} from './i18n.js';
 
-const PWAInstallButton = () => {
-  var setDeferredPrompt = usePwaInstallButton((state) => state.setDeferredPrompt);
-  var deferredPrompt = usePwaInstallButton((state) => state.deferredPrompt);
-  var setIsVisible = usePwaInstallButton((state) => state.setIsVisible);
-  var isVisible = usePwaInstallButton((state) => state.isVisible);
+function PWAInstallButton() {
+  const deferredPrompt=usePwaInstallButton((state)=>state.deferredPrompt);
+  const setDeferredPrompt=usePwaInstallButton((state)=>state.setDeferredPrompt);
+  const [showGuide,setShowGuide]=useState(false);
+  const standalone=(navigator.standalone===true) || (window.matchMedia?.('(display-mode: standalone)')?.matches===true);
 
-  useEffect(() => {
-    const handler = (e) => {
-      // Предотвращаем автоматическое отображение подсказки установки
-      e.preventDefault();
-      // Сохраняем событие для использования позже
-      setDeferredPrompt(e);
-      // Показываем кнопку
-      console.log('setIsVisible(true);');
-      setIsVisible(true);  
-    };
-
-    window.addEventListener('beforeinstallprompt', handler);
-
-    // Проверяем, было ли приложение уже установлено
-    //обработчик именованный - снимается при размонтировании (кнопка есть и на форме входа, и в меню)
-    const handlerInstalled = () => {
-      console.log('appinstalled');
-      setIsVisible(false);
-    };
-    window.addEventListener('appinstalled', handlerInstalled);
-
-    console.log('beforeinstallprompt');
-
-
-    return () => {
-      console.log('beforeinstallprompt off');
-      window.removeEventListener('beforeinstallprompt', handler);
-      window.removeEventListener('appinstalled', handlerInstalled);
-    };
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
-    
-    // Показываем подсказку установки
-    deferredPrompt.prompt();
-    
-    // Ждём, пока пользователь примет решение
-    const { outcome } = await deferredPrompt.userChoice;
-    
-    if (outcome === 'accepted') {
-      console.log('Пользователь принял предложение установки');
-      setIsVisible(false);
+  useEffect(()=>{
+    if (standalone) {
+      return;
     }
-    
-    // Очищаем сохранённое событие
+    const onPrompt=(event)=>{
+      event.preventDefault();
+      setDeferredPrompt(event);
+    };
+    const onInstalled=()=>setDeferredPrompt(null);
+    window.addEventListener('beforeinstallprompt',onPrompt);
+    window.addEventListener('appinstalled',onInstalled);
+    return ()=>{
+      window.removeEventListener('beforeinstallprompt',onPrompt);
+      window.removeEventListener('appinstalled',onInstalled);
+    };
+  },[standalone,setDeferredPrompt]);
+
+  if ((standalone) || ((!deferredPrompt) && (!isSafari))) {
+    return null;
+  }
+
+  const install=async ()=>{
+    if (!deferredPrompt) {
+      // Safari позволяет установить сайт только через меню браузера.
+      setShowGuide(true);
+      return;
+    }
+    // Событие Chromium одноразовое, даже если пользователь отменил установку.
     setDeferredPrompt(null);
+    try {
+      await deferredPrompt.prompt();
+    } catch (err) {
+      console.warn('Не удалось открыть окно установки приложения',err);
+    }
   };
 
-  // Не показываем кнопку, если приложение уже установлено или не поддерживается
-  if (!isVisible) return null;
-
+  const close=()=>setShowGuide(false);
   return (
-    <Button 
-      onClick={handleInstallClick}
-      style={{margin:'auto auto 0 auto'}}
-    >
-      {tx('pwa.install')}
-    </Button>
+    <>
+      <Button type="button" onClick={install} style={{margin:'auto auto 0'}}>
+        <FiDownload aria-hidden="true" className="mr-1"/>{tx('pwa.install')}
+      </Button>
+      <Modal show={showGuide} centered onHide={close}
+        dialogClassName="pwa-install-dialog" aria-labelledby="pwa-install-title">
+        <Modal.Header closeButton>
+          <img src="/apple-touch-icon.png" alt="" width="46" height="46"/>
+          <div>
+            <Modal.Title id="pwa-install-title">{tx('pwa.install')}</Modal.Title>
+            <small>Safari · {(isAppleMobile)?'iPhone / iPad':'macOS'}</small>
+          </div>
+        </Modal.Header>
+        <Modal.Body>
+          <ol>
+            <li>{tx((isAppleMobile)?'pwa.shareMobile':'pwa.shareMac')} <FiShare aria-hidden="true"/></li>
+            <li>{tx((isAppleMobile)?'pwa.addHome':'pwa.addDock')}</li>
+            <li>{tx((isAppleMobile)?'pwa.confirmMobile':'pwa.confirmMac')}</li>
+          </ol>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={close}>{tx('common.close')}</Button>
+        </Modal.Footer>
+      </Modal>
+    </>
   );
-};
+}
 
 export default PWAInstallButton;

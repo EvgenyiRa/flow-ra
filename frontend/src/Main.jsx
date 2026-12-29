@@ -16,12 +16,13 @@ const BlockUsers = lazy(() => import('./forms/BlockUsers'));
 
 import {getExistRight} from './system.js';
 import {tx} from './i18n.js';
+import {isSafari} from './browser.js';
 
 //главная страница - компонент уровня модуля: объявленный внутри Main, он был бы новым типом на каждый рендер Main
 //(сворачивание меню и т.п.), и React каждый раз перемонтировал бы страницу заново
 const Home=({showSidebar})=>(
   <section className="messenger-home">
-    <div className="messenger-home__lips" aria-hidden="true"/>
+    <div className={(isSafari)?'messenger-home__lips lips-soft-shimmer':'messenger-home__lips'} aria-hidden="true"/>
     <div className="messenger-home__intro">
       <h1 className="flow-wordmark">Flow<span>-ra</span></h1>
       <p>{tx('description')}</p>
