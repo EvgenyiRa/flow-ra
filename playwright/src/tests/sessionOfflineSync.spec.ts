@@ -445,26 +445,43 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         },()=>true);
         return {before,snapshot};
       };
-      const server=history.map((r,i)=>(i===1)?{...r,stage:2,txt:''}:{...r,reacts:{like:[3]}});
-      const {before,snapshot}=await pages(server,old);
+      const server=history.map((r,i)=>(i===1)?{...r,stage:2,txt:'',state:-1}:{...r,reacts:{like:[3]}});
+      const incomingId=history.at(-1)!.id+3;
+      const serverWithNew=[
+        ...server,
+        {id:incomingId,stage:1,txt:'новое',state:2},
+        {id:incomingId+3,stage:1,txt:'прочитано',state:2}
+      ];
+      const {before,snapshot}=await pages(serverWithNew,old);
       const current=old.slice();
       current[0]={...old[0],reacts:{like:[2]}};
       current[1]={...old[1],reacts:{like:[2]}};
       current[2]={...old[2],state:-1};
+      // Удаление через edit/isDel (state:2) и события по новым сообщениям за время загрузки снимка.
+      current[3]={...old[3],stage:2,txt:'',state:2};
+      current.push(
+        {id:incomingId,stage:2,txt:'',state:-1},
+        {id:incomingId+3,stage:1,txt:'прочитано',state:-1}
+      );
       const merged=mergeChatSnapshot(before,current,snapshot);
       const missed=await pages(history,old.slice(0,15));
       const search=await pages(history,[old[0],{...old.at(-15)!,gapBefore:true},...old.slice(-14)]);
       return {
         count:merged.length,gaps:merged.filter((r:any)=>r.gapBefore).length,
-        edited:merged[0],deleted:merged[1],read:merged[2],
+        edited:merged[0],deleted:merged[1],read:merged[2],deletedWs:merged[3],
+        newDeleted:merged.find((r:any)=>r.id===incomingId),
+        newRead:merged.find((r:any)=>r.id===incomingId+3),
         limited:missed.snapshot.rows.length,
         limitGap:missed.snapshot.rows.at(-15).gapBefore,
         searchCount:search.snapshot.rows.length,searchGap:search.snapshot.rows[1].gapBefore
       };
     });
     expect(result).toMatchObject({
-      count:1050,gaps:0,edited:{txt:'актуальный',reacts:{like:[3,2]}},
-      deleted:{txt:'',stage:2,reacts:null},read:{txt:'актуальный',state:-1},
+      count:1052,gaps:0,edited:{txt:'актуальный',reacts:{like:[3,2]}},
+      deleted:{txt:'',stage:2,reacts:null,state:-1},read:{txt:'актуальный',state:-1},
+      deletedWs:{txt:'',stage:2,reacts:null,state:-1},
+      newDeleted:{txt:'',stage:2,reacts:null,state:-1},
+      newRead:{txt:'прочитано',state:-1},
       limited:915,limitGap:true,searchCount:16,searchGap:true
     });
   });

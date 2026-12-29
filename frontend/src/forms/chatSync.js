@@ -106,8 +106,15 @@ export function mergeChatSnapshot(before,current,snapshot) {
       if (row.id<snapshot.rows[0]?.id) {
         hasPrev=(current[0]?.id===-1);
       }
-      if (!rows.has(row.id)) {
+      const fresh=rows.get(row.id);
+      if (!fresh) {
         rows.set(row.id,row);
+      }
+      else if ((fresh.stage===2) || (row.stage===2)) {
+        Object.assign(fresh,{stage:2,txt:'',reacts:null,state:-1});
+      }
+      else if (row.state===-1) {
+        fresh.state=-1;
       }
       continue;
     }
@@ -124,7 +131,7 @@ export function mergeChatSnapshot(before,current,snapshot) {
     }
     // Удаление окончательно, его не может отменить параллельная реакция или правка.
     if ((fresh.stage===2) || (row.stage===2)) {
-      Object.assign(fresh,{stage:2,txt:'',reacts:null});
+      Object.assign(fresh,{stage:2,txt:'',reacts:null,state:-1});
       continue;
     }
     for (const field of ['txt','insdate','stage']) {
