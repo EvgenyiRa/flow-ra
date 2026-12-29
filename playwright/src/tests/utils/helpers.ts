@@ -614,37 +614,9 @@ export async function gotoSafe(page: Page, url: string): Promise<void> {
 
 export async function loadGen(page: Page) {
   await gotoSafe(page, '/');
-  // Ждём, пока страница полностью загрузится (сеть успокоится)
-  //await page.waitForLoadState('networkidle');если подключается serviceWorker то эта строка ломает все, т.к. никогда не будет завершения
-  // 1. Проверяем, выдано ли уже разрешение на push-уведомления
-  // Если permission === 'granted', модалка с запросом разрешения не появится,
-  // и мы можем сразу продолжить, не тратя 5 секунд на ожидание.
-  const notificationPermission = await page.evaluate(() => {
-    return typeof Notification !== 'undefined' ? Notification.permission : 'default';
-  });
-  console.log(`[loadGen] Notification.permission: ${notificationPermission}`);
-  // 2. Если разрешение уже выдано — пропускаем ожидание модалки
-  if (notificationPermission === 'granted') {
-    console.log('[loadGen] Разрешение на уведомления уже выдано, пропускаем ожидание модалки');
-    // Ждём, пока отрисуется форма логина или сайдбар (страница готова)
-    await expect(
-      page.locator('#user, .pro-sidebar').first()
-    ).toBeVisible({ timeout: 10_000 });
-    return;
-  }
-  // Проверяем, есть ли модальное окно. Если есть — жмём OK, если нет — пропускаем.
-  const modal = page.locator('.modal.show');
-  try {
-    await modal.waitFor({ state: 'visible', timeout: 5_000 });
-    // Модалка появилась — ищем в ней кнопку OK
-    const okButton = modal.getByRole('button', { name: 'OK' });
-    await okButton.waitFor({ state: 'visible', timeout: 3_000 });
-    await okButton.click();
-  } catch {
-    // Модалки нет — ничего страшного, просто продолжаем
-    console.log('Модальное окно не появилось, продолжаем без клика');
-  }
-} 
+  // Выбор в окне уведомлений проверяем отдельно, без автоматических кликов по модальным окнам.
+  await expect(page.locator('#user, .pro-sidebar').first()).toBeVisible({ timeout: 10_000 });
+}
 
 export async function logOut(page: Page) {
   if (page.url() === 'about:blank') {

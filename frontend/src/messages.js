@@ -373,7 +373,9 @@ const messages={
     'emoji.searchDesc':'Поиск по описанию',
     //enter
     'enter.signIn':'Войти',
-    'enter.pushPermission':'Для получения уведомлений о новых сообщениях и других важных событиях необходимо дать свое согласие на "Показ уведомлений"',
+    'enter.pushTitle':'Включить уведомления?',
+    'enter.pushPermission':'Чтобы получать уведомления о новых сообщениях и звонках, разрешите их показ в следующем окне браузера.',
+    'enter.notNow':'Не сейчас',
     'enter.loginFailed':'Не удалось выполнить вход, попробуйте позже',
     'enter.fillLoginPwd':'Заполните поля "Логин" и "Пароль"',
     'enter.restoreAccess':'Восстановление доступа',
@@ -1439,7 +1441,9 @@ const messages={
     'emoji.searchDesc':'Search by description',
     //enter
     'enter.signIn':'Sign in',
-    'enter.pushPermission':'To receive notifications about new messages and other important events, please allow "Show notifications"',
+    'enter.pushTitle':'Turn on notifications?',
+    'enter.pushPermission':'Flow-ra can notify you about new messages and calls. Your browser will ask for permission to show notifications.',
+    'enter.notNow':'Not now',
     'enter.loginFailed':'Sign-in failed, please try again later',
     'enter.fillLoginPwd':'Fill in the "Login" and "Password" fields',
     'enter.restoreAccess':'Access recovery',
@@ -2505,7 +2509,9 @@ const messages={
     'emoji.searchDesc':'按描述搜索',
     //enter
     'enter.signIn':'登录',
-    'enter.pushPermission':'如需接收新消息和其他重要事件的通知，请允许“显示通知”',
+    'enter.pushTitle':'开启通知？',
+    'enter.pushPermission':'Flow-ra 可以在收到新消息或来电时提醒你。浏览器会询问你是否允许显示通知。',
+    'enter.notNow':'暂不开启',
     'enter.loginFailed':'登录失败，请稍后重试',
     'enter.fillLoginPwd':'请填写“登录名”和“密码”',
     'enter.restoreAccess':'恢复访问',

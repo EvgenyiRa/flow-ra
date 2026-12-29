@@ -251,10 +251,14 @@ export async function setupTestEnv(options: TestEnvOptions = {}): Promise<TestEn
  * разрешения, локаль, моки push, слушатели крашей страниц.
  * Отдельно - например, для второго "устройства" пользователя со своим входом.
  */
-export async function createUserContext(browser: Browser, userNum: number): Promise<BrowserContext> {
+export async function createUserContext(
+  browser: Browser,
+  userNum: number,
+  options: { grantPermissions?: boolean } = {}
+): Promise<BrowserContext> {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
-    permissions: ['notifications', 'camera', 'microphone', 'geolocation'],
+    permissions: (options.grantPermissions===false)?undefined:['notifications', 'camera', 'microphone', 'geolocation'],
     geolocation: {
       longitude: 37.6173, // Москва
       latitude: 55.7558

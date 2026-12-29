@@ -10,10 +10,9 @@ const usePushStore = create((set) => ({
     isVisible:isVisibleIn
   }),
 
-  permission:Notification.permission,
-  setPermission: (permissionIn) => set({
-    permission:permissionIn
-  }),
+  permission:window.Notification?.permission,
+  isPushSupported:(typeof window.Notification?.requestPermission==='function') &&
+    (!!navigator.serviceWorker) && (!!window.PushManager),
   visContacts: false,
   groupId:null,
   lastMenu:null,
@@ -30,12 +29,8 @@ const usePushStore = create((set) => ({
     lastMenu
   }),
   subscription: null,          // полный объект подписки
-  isPushSupported: false,      // поддерживает ли браузер Push API
   isSubscribed: false,         // удобный флаг (true если subscription !== null)
-  isLoading: true,             // флаг загрузки (проверка подписки)
-  setIsLoading: (isLoading) => set({
-    isLoading
-  }),
+  isLoading:false,
 
   // Действие для установки подписки
   setSubscription: (subscription) => set({
@@ -50,28 +45,65 @@ const usePushStore = create((set) => ({
   }),
 }));
 
-// Асинхронная инициализация: проверяем существующую подписку
-(async () => {
-    // Проверка поддержки Push API
-    const isSupported = 'serviceWorker' in navigator && 'PushManager' in window;
-    usePushStore.setState({ 
-      isPushSupported: isSupported, 
-      isLoading: false 
-    });
-    if (!isSupported) return;
-    try {
-      // Ждём готовности Service Worker
-      const registration = await navigator.serviceWorker.ready;
-      const existingSubscription = await registration.pushManager.getSubscription();
-      usePushStore.setState({
-        subscription: existingSubscription,
-        isSubscribed: (existingSubscription!==null),
-        isLoading: false
-      })  
-    } catch (error) {
-      console.error('Ошибка при проверке подписки:', error);
-      usePushStore.setState({ isLoading: false });
-    }
-})();
+const urlBase64ToUint8Array=(value)=>{
+  const padding='='.repeat((4-(value.length%4))%4);
+  const raw=window.atob((value+padding).replace(/-/g,'+').replace(/_/g,'/'));
+  return Uint8Array.from(raw,(ch)=>ch.charCodeAt(0));
+};
 
+// ws.js ждёт isLoading перед отправкой pwaEndpoint. Проверяем и создаём подписку
+// в одной операции, чтобы параллельный getSubscription не сбросил этот флаг.
+const preparePush=async ()=>{
+  const {permission,isPushSupported,isLoading,subscription,setSubscription}=usePushStore.getState();
+  if ((!isPushSupported) || (isLoading) || (subscription) ||
+      ((permission!=='default') && (permission!=='granted'))) {
+    return;
+  }
+  usePushStore.setState({isLoading:true});
+  try {
+    // При первом посещении сюда попадаем только из обработчика нажатия кнопки.
+    if (permission==='default') {
+      const result=await Notification.requestPermission();
+      usePushStore.setState({permission:result});
+      if (result!=='granted') {
+        return;
+      }
+    }
+    // Если Service Worker не зарегистрировался, ready может не завершиться.
+    const registration=await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve)=>setTimeout(()=>resolve(null),3000))
+    ]);
+    if (!registration) {
+      console.warn('Service Worker не готов, push-подписка не создана');
+      return;
+    }
+    const existing=await registration.pushManager.getSubscription();
+    if (existing) {
+      setSubscription(existing);
+      return;
+    }
+    const res=await fetch('/auth/getpwapubkey');
+    const key=(res.ok)?await res.text():'';
+    if (!key) {
+      console.warn('Не удалось получить публичный ключ для push-уведомлений');
+      return;
+    }
+    setSubscription(await registration.pushManager.subscribe({
+      userVisibleOnly:true,
+      applicationServerKey:urlBase64ToUint8Array(key)
+    }));
+  } catch (err) {
+    console.error('Ошибка подключения push-уведомлений',err);
+  } finally {
+    usePushStore.setState({isLoading:false});
+  }
+};
+
+// Ранее выданное разрешение действует и при автоматическом входе по ключу.
+if (usePushStore.getState().permission==='granted') {
+  preparePush();
+}
+
+export {preparePush};
 export default usePushStore;

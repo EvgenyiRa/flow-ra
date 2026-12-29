@@ -4,7 +4,6 @@ import './styles/App.scss';
 import './styles/sign-in.css';
 import WinModal from './components/WinModal';
 import AlertPlus from './components/AlertPlus';
-import ConfirmPlus from './components/ConfirmPlus';
 import Loading from './components/Loading';
 import BootstrapInput from './components/BootstrapInput';
 import Captcha from './components/Captcha';
@@ -13,6 +12,7 @@ import Auth2faModal from './components/Auth2faModal';
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
 import Button from 'react-bootstrap/Button';
+import Modal from 'react-bootstrap/Modal';
 import {FiArrowRight,FiBell,FiChevronDown,FiEye,FiEyeOff,FiLock,FiSend,FiUser} from 'react-icons/fi';
 
 import {setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
@@ -21,7 +21,7 @@ import $ from 'jquery';
 import {decode} from 'msgpackr';
 
 import PWAInstallButton from './PWAInstallButton';
-import usePwaInstallButton from './store/pwaInstallButton';
+import usePwaInstallButton,{preparePush} from './store/pwaInstallButton';
 import LangSelect from './components/LangSelect';
 import {tx,txs,useLang,setLang,getLang} from './i18n.js';
 
@@ -60,8 +60,15 @@ function getAuthGen(params) {
 
 const enterContacts=import.meta.env.VITE_CONTACT_LINKS;
 
-//максимальное ожидание готовности Service Worker, мс
-const swReadyTimeout=3000;
+// «Не сейчас» действует до закрытия вкладки. Кнопка внизу остаётся доступной.
+const pushPromptKey='pushPromptDismissed';
+const wasPushPromptDismissed=()=>{
+  try {
+    return sessionStorage.getItem(pushPromptKey)==='1';
+  } catch (err) {
+    return false;
+  }
+};
 
 //публичные настройки сервера для страницы входа (backend_l1 /auth/getconfig); null - не получены
 const getEnterConfig=async ()=>{
@@ -74,23 +81,11 @@ const getEnterConfig=async ()=>{
   }
 }
 
-const urlBase64ToUint8Array = (base64String) => {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
-  for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
-  }
-  return outputArray;
-};
-
-function Enter({setIsAuth}) {
+function Enter({setIsAuth,showPushPrompt}) {
   const refWinModal=useRef(),
         refAlertPlus=useRef(),
         refLoading=useRef(),
-        refCustomWaitWindow=useRef(),
-        refConfirmPlus=useRef();
+        refCustomWaitWindow=useRef();
   //перерисовка формы на выбранном языке
   useLang((state)=>state.lang);
   const [resultAuth,setResultAuth]=useState(null);
@@ -115,89 +110,23 @@ function Enter({setIsAuth}) {
     };
   },[]);
 
-  var permission = usePwaInstallButton((state) => state.permission);
-  var setPermission = usePwaInstallButton((state) => state.setPermission);
-  var subscription = usePwaInstallButton((state) => state.subscription);
-  var setSubscription = usePwaInstallButton((state) => state.setSubscription);
-  var isLoading = usePwaInstallButton((state) => state.isLoading);
-  var setIsLoading = usePwaInstallButton((state) => state.setIsLoading);
-  const pushSupported=usePwaInstallButton((state)=>state.isPushSupported);
-  const refPushSubscriptionAttempt=useRef(false);
+  const canRequestPush=usePwaInstallButton((state)=>(state.isPushSupported) && (state.permission==='default'));
+  const isLoading=usePwaInstallButton((state)=>state.isLoading);
+  const [pushDismissed,setPushDismissed]=useState(wasPushPromptDismissed);
 
-  useEffect(()=>{
-    // До выбора пользователя подписки нет. Не задерживаем вход ожиданием serviceWorker.ready.
-    if (permission==='default') {
-      setIsLoading(false);
-    }
-  },[permission,setIsLoading]);
-
-  const requestNotifications=async()=>{
-    setIsLoading(true);
+  const dismissPushPrompt=()=>{
+    setPushDismissed(true);
     try {
-      setPermission(await Notification.requestPermission());
+      sessionStorage.setItem(pushPromptKey,'1');
     } catch (err) {
-      console.log('Ошибка запроса разрешения на уведомления');
-    } finally {
-      setIsLoading(false);
+      // При недоступном хранилище запоминаем выбор до перезагрузки страницы.
     }
   };
 
-  useEffect(() => {
-    const setSubscriptionThis=async()=>{
-      //Service Worker/Push недоступны (http по ip, самоподписанный сертификат, старый браузер) - подписку не создаем
-      if ((!('serviceWorker' in navigator)) || (!('PushManager' in window))) {
-        setIsLoading(false);
-        return;
-      }
-      setIsLoading(true);
-      try {
-        //получаем публичный ключ с сервера
-        const resSM = await fetch(
-          `/auth/getpwapubkey`,
-          {
-            method: 'GET'
-          }
-        );
-        if (resSM.ok) { // если HTTP-статус в диапазоне 200-299
-          const vapidPublicKey = await resSM.text();
-          if (!vapidPublicKey) {
-              console.error('VAPID public key not set');
-              return;
-          }
-          //navigator.serviceWorker.ready никогда не завершается, если Service Worker не зарегистрировался
-          //(например, при доступе по ip с самоподписанным сертификатом) - ограничиваем ожидание
-          const registration = await Promise.race([
-            navigator.serviceWorker.ready,
-            new Promise((resolve)=>setTimeout(()=>resolve(null),swReadyTimeout))
-          ]);
-          if (registration===null) {
-            console.warn('Service Worker не готов, push-подписка не создана');
-            return;
-          }
-          let subscriptionThis = await registration.pushManager.getSubscription();
-          if (!subscriptionThis) {
-            subscriptionThis = await registration.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-            });
-          }
-          setSubscription(subscriptionThis);
-          // Отправляем подписку на сервер после авторизации
-          //await api.str('subscribePush', subscription);
-        }
-      } catch (err) {
-        console.error('Ошибка создания push-подписки',err);
-      } finally {
-        //без этого при любой ошибке авторизация по websocket ждет бесконечно (см. sendAuthTimeout в ws.js)
-        setIsLoading(false);
-      }
-    }
-    // Одна попытка подписки после разрешения, в том числе выданного при прошлом посещении.
-    if ((permission==='granted') && (!isLoading) && (subscription===null) && (!refPushSubscriptionAttempt.current)) {
-      refPushSubscriptionAttempt.current=true;
-      setSubscriptionThis();
-    }
-  }, [permission,subscription,isLoading]);
+  const requestNotifications=()=>{
+    dismissPushPrompt();
+    preparePush();
+  };
 
   //результат входа по паролю: пароль верен - сервер отправил код на email, открываем окно ввода кода
   const applyLoginRes=(resAuth,login,pwd)=>{
@@ -490,7 +419,22 @@ function Enter({setIsAuth}) {
     <div className="sign-in-page">
       <Loading ref={refLoading}/>
       <AlertPlus ref={refAlertPlus}/>
-      <ConfirmPlus ref={refConfirmPlus}/>
+      <Modal
+        show={(showPushPrompt) && (canRequestPush) && (!pushDismissed)}
+        onHide={dismissPushPrompt}
+        centered
+        aria-labelledby="push-prompt-title"
+        aria-describedby="push-prompt-description"
+      >
+        <Modal.Header closeButton>
+          <Modal.Title id="push-prompt-title">{tx('enter.pushTitle')}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body id="push-prompt-description">{tx('enter.pushPermission')}</Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={dismissPushPrompt}>{tx('enter.notNow')}</Button>
+          <Button onClick={requestNotifications} disabled={isLoading}>{tx('aside.getNotifications')}</Button>
+        </Modal.Footer>
+      </Modal>
       <WinModal ref={refWinModal}/>
       <CustomWaitWindow ref={refCustomWaitWindow}/>
       <Auth2faModal
@@ -582,7 +526,7 @@ function Enter({setIsAuth}) {
           <FiChevronDown aria-hidden="true"/>
         </a>
         <div className="sign-in-actions">
-          {((permission==='default') && (pushSupported)) && (
+          {(canRequestPush) && (
             <button type="button" onClick={requestNotifications} disabled={isLoading} title={tx('enter.pushPermission')}>
               <FiBell aria-hidden="true"/>{tx('aside.getNotifications')}
             </button>

@@ -236,6 +236,8 @@ test.describe.serial('Сценарии взаимодействия пользо
       expect(await userInput.evaluate((el) => (el as any).__enterFormNode === true)).toBe(true);
       await userInput.fill('stable_login');
       await expect(userInput).toHaveValue('stable_login');
+      await expect.poll(()=>pwaKeyRequests).toBe(1);
+      await expect(page1.locator('#push-prompt-title')).toHaveCount(0);
       await page1.waitForTimeout(500);
       expect(pwaKeyRequests, 'Ошибка push-ключа не должна запускать бесконечные повторные запросы').toBe(1);
     } finally {

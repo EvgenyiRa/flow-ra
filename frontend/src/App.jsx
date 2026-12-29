@@ -44,7 +44,7 @@ function App() {
       else {
         return (
           <HashRouter>
-            <Enter setIsAuth={setNumAuth}/>
+            <Enter setIsAuth={setNumAuth} showPushPrompt={numAuthIn===0}/>
           </HashRouter>
         );
       }
