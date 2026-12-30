@@ -1391,7 +1391,7 @@ const setChatBroadcastMsg=async (params,notify=true)=>{
     }
   }
   
-  if ((notify) && ((!active) || (!usePwaInstallButton.getState().visContacts)) && (isGroupPwaPushOn(pGroupId)))
+  if ((notify) && ((!active) || (!usePwaInstallButton.getState().visContacts) || (!isContactsVisible())) && (isGroupPwaPushOn(pGroupId)))
   {
     //массив (пересылка нескольких сообщений) - одно уведомление на всё: текст и id из последнего, "Прочитано" - для всех
     const pwaParams=(isMass)?params[params.length-1]:params;

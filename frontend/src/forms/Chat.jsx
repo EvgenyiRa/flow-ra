@@ -919,12 +919,13 @@ function Chat(props) {
     mutationObserver.current = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
         if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
-          // Проверяем, были ли добавлены новые сообщения
-          const addedMessage = mutation.addedNodes[0]?.querySelector?.('.chat-message[data-msgid]:not([data-msgstate="-1"])');
-          if (addedMessage) {
-            const msgId = addedMessage.getAttribute('data-msgid');
-            if (msgId !== '-1') {
-              observerRef.current.observe(addedMessage);
+          for (const node of mutation.addedNodes) {
+            const addedMessage = node?.querySelector?.('.chat-message[data-msgid]:not([data-msgstate="-1"])');
+            if (addedMessage) {
+              const msgId = addedMessage.getAttribute('data-msgid');
+              if (msgId !== '-1') {
+                observerRef.current?.observe(addedMessage);
+              }
             }
           }
         }
@@ -941,7 +942,10 @@ function Chat(props) {
     }
 
     // При прокрутке контейнера обновляем observer для новых элементов
-    handleScroll.current = () => {      
+    handleScroll.current = () => {
+      if ((document.visibilityState!=='visible') || (!observerRef.current)) {
+        return;
+      }
       // для более точного определения видимости после прокрутки
       const entries = observerRef.current.takeRecords();
       const newMsgIds = [];
