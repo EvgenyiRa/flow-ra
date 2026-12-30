@@ -1,6 +1,8 @@
 import {test,expect,Page} from '@playwright/test';
 import {
   loadGen,
+  blurPage,
+  focusPage,
   logIn,
   navigateToMenuItem,
   ensureAllConnections
@@ -18,6 +20,7 @@ import {
 import {
   goToContacts,
   openChatWithContact,
+  expectBackgroundMessage,
   sendMessage,
   waitForIncomingMessage,
   closeModals
@@ -712,8 +715,20 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         });
         observer.observe(document.body,{subtree:true,attributes:true,childList:true,characterData:true});
       });
-      await env.contexts[0].setOffline(false);
-      await expect(banner).toBeHidden({timeout:20_000});
+      const blank=await blurPage(page1,env.contexts[0]);
+      try {
+        await env.contexts[0].setOffline(false);
+        await expect(banner).toBeHidden({timeout:20_000});
+        // Синхронизация истории в фоне не должна снимать отметку непрочитанного.
+        const missed=page1.locator('#chatMessages .other-message').filter({hasText:msgMissed2});
+        await expect(missed).toHaveAttribute('data-msgstate',/^[12]$/,{timeout:20_000});
+        const live=`sync_hidden_${TIMESTAMP}`;
+        await sendMessage(page2,live);
+        await expectBackgroundMessage(page2,page1,live);
+        await expect(missed).toHaveAttribute('data-msgstate',/^[12]$/);
+      } finally {
+        await focusPage(page1,blank);
+      }
 
       // Оба пропущенных сообщения появились в открытом чате, а новый контакт User3 — в боковом меню без reload
       await expect(page1.locator('body')).toHaveAttribute('data-observed-connecting','Подключение…');

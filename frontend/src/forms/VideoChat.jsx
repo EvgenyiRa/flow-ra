@@ -535,6 +535,7 @@ const CallTimer=({begTime})=>{
 const callWindowStyle=`
   .vcw-overlay { position: fixed; inset: 0; z-index: 1060; background: rgba(12,14,20,.96); display: flex; flex-direction: column; color: #fff; }
   .vcw-overlay.vcw-min { inset: auto; right: 16px; bottom: 16px; width: 340px; height: 260px; border-radius: 12px;
+    max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); --vcw-btn: min(38px, 10vw);
     box-shadow: 0 8px 32px rgba(0,0,0,.5); overflow: hidden; }
   .vcw-header { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: rgba(255,255,255,.05); }
   .vcw-title { flex: 1 1 auto; min-width: 0; }
@@ -542,11 +543,14 @@ const callWindowStyle=`
   .vcw-title .vcw-status { font-size: .8rem; color: #aab; }
   .vcw-hbtn { background: transparent; border: none; color: #fff; font-size: 1.1rem; padding: 4px 8px; }
   .vcw-body { flex: 1 1 auto; min-height: 0; }
-  .vcw-min .vc-controls { padding: 4px; gap: 6px; }
-  .vcw-min .vc-btn { width: 36px; height: 36px; font-size: 1rem; }
+  .vcw-min .rootVC .vc-controls { padding: 6px 8px 10px; gap: 6px; }
+  .vcw-min .rootVC .vc-btn { flex: none; width: var(--vcw-btn); height: var(--vcw-btn); padding: 0; font-size: 1.125rem; }
+  .vcw-min .rootVC .vc-people { bottom: calc(var(--vcw-btn) + 16px); }
   .vcw-min .vc-tile-local { display: none; }
-  .vcw-min .vc-grid { grid-template-columns: 1fr; grid-auto-rows: 1fr; padding: 4px; }
-  .vcw-min .vc-tile { min-height: 0; }
+  .vcw-min .rootVC .vc-grid { grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+    grid-auto-rows: 100%; gap: 4px; padding: 6px 8px; overflow: auto; }
+  .vcw-min .rootVC .vc-tile { min-height: 0; min-width: 0; }
+  .vcw-min .rootVC .vc-avatar { width: 64px; height: 64px; font-size: 1.5rem; }
   .vcw-incoming { position: fixed; z-index: 1061; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 340px; max-width: calc(100vw - 32px);
     background: #1f2229; color: #fff; border-radius: 16px; padding: 24px; text-align: center; box-shadow: 0 12px 48px rgba(0,0,0,.6); }
   .vcw-incoming .vcw-avatar { width: 84px; height: 84px; border-radius: 50%; background: #4a5fc1; margin: 0 auto 12px;

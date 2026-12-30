@@ -89,6 +89,7 @@ const buildRestorePayload=({keyAuth,connId,nonce,ts,exp}:{keyAuth:string;connId:
   `flow-ra-session-restore:v1\n${keyAuth}\n${connId}\n${nonce}\n${ts}\n${exp}`;
 
 interface GatewayHarnessOptions {
+  sendPushNotification?:(...args:any[])=>Promise<boolean>;
   set?:(...args:any[])=>Promise<any>;
   set2faB1?:(...args:any[])=>Promise<any>;
   restoreB1?:(...args:any[])=>Promise<any>;
@@ -144,7 +145,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     './apiRelay.js':{
       connect:()=>({api:{},call:async ()=>false,notify:noop,onClose:noop})
     },
-    './pwaPush.js':{sendPushNotification:async ()=>true}
+    './pwaPush.js':{sendPushNotification:opts.sendPushNotification??(async ()=>true)}
   },{
     Date:class extends Date {
       static now(){return opts.now?.() ?? Date.now();}
@@ -1651,6 +1652,43 @@ test.describe('Изолированные модульные тесты безо
     expect(saved.type).toBe(8);
     expect(saved.txt).toBe('44');
     expect(saved.txt).toBe(String(result.usrNew.id));
+  });
+
+  test('L1: сообщение получают все вкладки, после перехода последнего сокета в CLOSING нужен серверный push',async ()=>{
+    const pushes:number[]=[];
+    const harness=createGatewayHarness({
+      restoreB1:async (key:string)=>encodeMock({data:{res:true,user:(key==='viewer')?{id:43,authId:8}:{id:42,authId:7}}}),
+      sendPushNotification:async (_sub,_title,_body,_actions,data)=>{
+        pushes.push(data.msgId);
+        return true;
+      }
+    });
+    const sender=await harness.openClient('sender0');
+    const first=await harness.openClient('viewer1');
+    const second=await harness.openClient('viewer2');
+    await sender.loginRestore('sender');
+    await first.loginRestore('viewer');
+    await second.loginRestore('viewer');
+    const users=[{user_id:43,rn:1,key_socket:'viewer',subscription:{endpoint:'mock'}}];
+    let msgId=0;
+    harness.gateway.api.chat={setMsgTxt:async ()=>encodeMock({data:{msgId:++msgId,groupType:1,users}})};
+    const send=async ()=>{
+      const params={groupId:1,type:1,edit:0,txt:'Сообщение'};
+      await sender.send(`method,webRtc,${msgId+1},`+JSON.stringify([{type:'chatSendMsgTxt',params}]));
+      await new Promise(setImmediate);
+    };
+    const events=(frames:string[])=>frames.filter(f=>f.startsWith('methodFront,1,chatBroadcastMsg')).map(f=>f.split(',')[2]);
+    await send();
+    expect(events(first.textFrames)).toEqual(['chatBroadcastMsgSync']);
+    expect(events(second.textFrames)).toEqual(['chatBroadcastMsg']);
+    second.ws.readyState=2;
+    await send();
+    expect(events(first.textFrames)).toEqual(['chatBroadcastMsgSync','chatBroadcastMsg']);
+    expect(pushes).toEqual([]);
+    first.ws.readyState=2;
+    await send();
+    expect(pushes).toEqual([3]);
+    expect(events(second.textFrames)).toHaveLength(1);
   });
 
   test('L1 chatBroadcastMsg: у события типа 8 есть ID нового участника, контакты доступны только в группе',async ()=>{

@@ -627,6 +627,27 @@ export async function openChatWithGroup(page: Page, groupName: string): Promise<
     await expect(page.locator('#chat-input').first()).toBeVisible({ timeout: 15_000 });
 }
 
+// Проверяем до возврата фокуса, чтобы подгрузка истории при активации не скрыла потерю события WS.
+export async function expectBackgroundMessage(sender: Page, receiver: Page, text: string): Promise<void> {
+  const msgId=await getMsgIdByText(sender,text);
+  const groupId=Number(new URL(sender.url()).hash.split('/')[2]);
+  expect(groupId).toBeGreaterThan(0);
+  await expect.poll(()=>receiver.evaluate(text=>{
+    const messages=Array.from(document.querySelectorAll('#chatMessages .other-message[data-msgid]'))
+      .filter(el=>el.textContent?.includes(text));
+    const pushes=((window as any).__receivedPushes || []).filter((p: any)=>
+      p.title?.includes('Новое сообщение') && p.options?.body?.includes(text));
+    return {
+      visibility:document.visibilityState,
+      chat:Number(location.hash.split('/')[2]),
+      messages:messages.map(el=>[el.getAttribute('data-msgid'),el.getAttribute('data-msgstate')]),
+      pushes:pushes.map((p: any)=>[p.options.data?.groupId,String(p.options.data?.msgId)])
+    };
+  },text),{timeout:15_000}).toEqual({
+    visibility:'hidden',chat:groupId,messages:[[msgId,'2']],pushes:[[groupId,msgId]]
+  });
+}
+
 export async function sendMsgCheck(
   typeCheck: 'visHid' | 'visVis' | 'pwaPush',
   page1: Page, 
@@ -634,18 +655,8 @@ export async function sendMsgCheck(
   context2: BrowserContext,
   contactName: string
 ): Promise<void> {
-  let blankPage: Page | null=null; // ⬅️ Выносим переменную
-  let msgText = '';
-  if (typeCheck==='visHid') {
-    await test.step('Делаем окно User2 неактивным (эмуляция потери фокуса)', async () => {
-      // 1. Создаем фоновую вкладку и передаем ей фокус (на уровне браузера)
-      blankPage = await blurPage(page2, context2);                                
-      // 4. Финальная проверка состояния
-      const finalState = await page2.evaluate(() => document.visibilityState);
-      expect(finalState, 'document.visibilityState должен быть hidden').toBe('hidden');
-    });
-  }
-  else if (typeCheck==='visVis') {
+  const msgText=`sendMsgCheck: ${typeCheck} test ${Date.now()}`;
+  if (typeCheck==='visVis') {
     await test.step('Убеждаемся, что окно User2 активно', async () => {
       await page2.bringToFront();
       // Ждём реальный visible
@@ -667,30 +678,19 @@ export async function sendMsgCheck(
     clearReceivedPushes(); // Очищаем перед отправкой
   }    
 
-  await test.step('User1 отправляет сообщение', async () => {
-    msgText = `sendMsgCheck: ${typeCheck} test ${Date.now()}`;
-    await sendMessage(page1, msgText);
-    // Даем время на доставку по WS и вызов sendPwaPush -> SW postMessage
-    //await page2.waitForTimeout(3000); 
-  });
-
-  if (typeCheck==='visHid') {
-    await test.step('Проверка: Push-уведомление показано SW', async () => {
-      await page2.waitForFunction(
-        (text) => {
-          const pushes = (window as any).__receivedPushes || [];
-          return pushes.some((p: any) =>
-            p.title?.includes('Новое сообщение') &&
-            p.options?.body?.includes(text)
-          );
-        },
-        msgText,
-        // У скрытой вкладки браузер может приостановить requestAnimationFrame.
-        { timeout: 15_000, polling: 100 }
-      );
-    });
+  const blankPage=(typeCheck==='visHid')?await blurPage(page2,context2):null;
+  try {
+    await test.step('Отправляем сообщение',()=>sendMessage(page1,msgText));
+    if (blankPage) {
+      await test.step('В фоне пришли уведомление и непрочитанное сообщение в тот же чат',
+        ()=>expectBackgroundMessage(page1,page2,msgText));
+    }
+  } finally {
+    if (blankPage) {
+      await focusPage(page2,blankPage);
+    }
   }
-  else if (typeCheck==='visVis') {
+  if (typeCheck==='visVis') {
     await test.step('Проверка: Push-уведомление НЕ показано', async () => {
       // Ждём появления сообщения в чате (значит WS доставил)
       await expect(
@@ -737,10 +737,7 @@ export async function sendMsgCheck(
 
   await test.step('Возвращаем фокус и проверяем авто-прочтение', async () => {
     // Возвращаем фокус странице мессенджера
-    if (typeCheck==='visHid') {
-      await focusPage(page2, blankPage);
-    }
-    else if (typeCheck==='pwaPush') {
+    if (typeCheck==='pwaPush') {
       await page2.goto('/');
       await expect(page2.locator('.pro-sidebar').first()).toBeVisible({ timeout: 10_000 });
       await openChatWithGroup(page2, contactName);
@@ -756,7 +753,9 @@ export async function sendMsgCheck(
       if (div) div.scrollTop = div.scrollHeight;
       if (html) html.scrollTop = html.scrollHeight;
     });
-    await page2.waitForTimeout(1000);
+    const message=page2.locator('#chatMessages .other-message').filter({hasText:msgText});
+    await expect(message).toHaveCount(1);
+    await expect(message).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
     // Проверяем, что бейдж непрочитанных исчез (или msgs_count === 0)
     const contactRow = page2.locator('table#aside-contacts tbody tr').filter({ hasText: contactName }).first();
     const badge = contactRow.locator('.unread-badge');

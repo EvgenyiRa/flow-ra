@@ -287,7 +287,6 @@ function Chat(props) {
         //компонент смонтирован: отложенные действия (таймеры, ответы сервера, запись) после ухода из чата не выполняются
         refMounted = useRef(true),
         pendingReads=useRef(new Map()),
-        pendingObserverInit = useRef(false),
         scrollTableKeyRef = useRef(null),
         //id чата, сообщения которого загружены в таблицу (undefined - идёт загрузка)
         refLoadedGroupId = useRef(undefined),
@@ -805,7 +804,7 @@ function Chat(props) {
 
   const markMessageAsRead=useCallback((msgIdsIn)=>{
     const gid=groupInfo?.chat_groups_id;
-    if ((!gid) || (refLoadedGroupId.current!==gid) || (!Array.isArray(msgIdsIn)) || (msgIdsIn.length===0)) {
+    if ((document.visibilityState!=='visible') || (!gid) || (refLoadedGroupId.current!==gid) || (!msgIdsIn?.length)) {
       return;
     }
     // Объединяем видимые сообщения в один запрос для каждого чата.
@@ -823,20 +822,19 @@ function Chat(props) {
   },[groupInfo?.chat_groups_id]);
     
   // Функция для отметки всех видимых сообщений при загрузке новых сообщений
-  const markVisibleMessages = useCallback(async () => {    
-    if ((!refTabMsgs.current) || (refLoadedGroupId.current!==groupInfo?.chat_groups_id)) return;
+  const markVisibleMessages=useCallback(()=>{
+    if ((document.visibilityState!=='visible') || (!refTabMsgs.current) || (refLoadedGroupId.current!==groupInfo?.chat_groups_id)) return;
     const table = document.querySelector(`table#${refTabMsgs.current?.props?.obj?.tab_id}`);
     if (!table) return;    
+    const container=table.closest('.react-bootstrap-table');
+    const bounds=container?.getBoundingClientRect();
+    const top=Math.max(0,bounds?.top??0),
+          bottom=Math.min(window.innerHeight,bounds?.bottom??window.innerHeight);
     const msgElements = table.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
     const newMsgIds = [];
     for (const el of msgElements) {            
       const rect = el.getBoundingClientRect();
-      const viewportHeight = window.innerHeight;
-      const elementTop = rect.top;
-      const elementBottom = rect.bottom;      
-      // Проверяем, виден ли элемент (хотя бы частично)
-      const isVisible = elementTop < viewportHeight && elementBottom > 0;      
-      if (isVisible) {
+      if ((rect.top<bottom) && (rect.bottom>top) && (rect.height>0)) {
         const msgId = parseInt(el.getAttribute('data-msgid'));
         if (msgId>0) {
           newMsgIds.push(msgId);
@@ -844,7 +842,7 @@ function Chat(props) {
       }
     };
     if (newMsgIds.length>0) {
-      await markMessageAsRead(newMsgIds);  
+      markMessageAsRead(newMsgIds);
     }
           
     // Для сообщений, которые оказались вне области видимости создаем "наблюдатель"
@@ -856,7 +854,6 @@ function Chat(props) {
       mutationObserver.current.disconnect();
       mutationObserver.current=null;
     }
-    const container = table.closest('.react-bootstrap-table');    
     if (handleScroll.current) {
       if (refScrollContainer.current) {
         refScrollContainer.current.removeEventListener('scroll', handleScroll.current);
@@ -868,9 +865,7 @@ function Chat(props) {
     const observer = new IntersectionObserver(
         (entries) => {
           const newMsgIds = [];
-          if (document.visibilityState !== 'visible') {
-            console.log('IntersectionObserver noFocus');            
-            pendingObserverInit.current = true;
+          if ((document.visibilityState!=='visible') || (observerRef.current!==observer)) {
             return;
           }
           for (const entry of entries) {            
@@ -982,27 +977,19 @@ function Chat(props) {
     }
 
     // Наблюдаем за существующими сообщениями
-    setTimeout(observeMessages, 0);
+    observeMessages();
   }, [markMessageAsRead]);
 
   const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
   const refSyncMsgs=useRef(null),
         syncedSeq=useRef(reconnectSeq);
 
-  // Эффект для отслеживания активации вкладки
-  useEffect(() => {
-      const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible' && pendingObserverInit.current) {
-          pendingObserverInit.current = false;
-          // Вызываем markVisibleMessages для инициализации наблюдателей
-          markVisibleMessages();
-        }
-      };
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-      return () => {
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      }  
-  }, [markVisibleMessages]); // markVisibleMessages должен быть стабильным (useCallback)*/
+  // В свёрнутом окне браузер может приостановить IntersectionObserver. При возврате
+  // проверяем видимые строки, даже если в фоне наблюдатель ни разу не сработал.
+  useEffect(()=>{
+    document.addEventListener('visibilitychange',markVisibleMessages);
+    return ()=>document.removeEventListener('visibilitychange',markVisibleMessages);
+  },[markVisibleMessages]);
 
   //Автоматическая синхронизация сообщений открытого чата после переподключения WebSocket
   useEffect(()=>{

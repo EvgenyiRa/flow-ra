@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 
+export const isContactsVisible=()=>{
+  const hash=window.location.hash;
+  return (document.visibilityState==='visible') && ((hash.startsWith('#/chat/')) || (hash==='#/videochatgen'));
+};
+
 const usePushStore = create((set) => ({
   deferredPrompt: null,
   setDeferredPrompt: (deferredPromptIn) => set({

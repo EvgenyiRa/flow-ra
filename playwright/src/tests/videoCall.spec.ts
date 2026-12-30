@@ -10,6 +10,8 @@ import {
   addFoundContact,
   handleContactInvitation,
   goToContacts,
+  openChatWithGroup,
+  sendMsgCheck,
   createGroup,
   addUserToGroup,
   handleGroupInvitation,
@@ -120,6 +122,26 @@ const F1 = USERS[1].fio;
 const F2 = USERS[2].fio;
 const F3 = USERS[3].fio;
 const GROUP_NAME = `Звонки группа ${TIMESTAMP}`;
+
+async function expectCompactControls(page: Page): Promise<void> {
+  const controls=callOverlay(page).locator('.vc-controls');
+  await expect(controls).toBeVisible();
+  const layout=await controls.evaluate(bar=>{
+    const box=bar.getBoundingClientRect();
+    const buttons=Array.from(bar.querySelectorAll<HTMLButtonElement>('button.vc-btn'));
+    const broken=buttons.filter(btn=>{
+      const r=btn.getBoundingClientRect();
+      const icon=btn.querySelector('svg')?.getBoundingClientRect();
+      // На скриншоте плитка закрывала верх кнопок, хотя они считались видимыми.
+      const hit=(y: number)=>document.elementFromPoint(r.left+r.width/2,y)?.closest('button')===btn;
+      return (r.width<32) || (Math.abs(r.width-r.height)>1) || (r.left<box.left) || (r.right>box.right) ||
+        (!icon) || (icon.width<14) || (icon.height<14) || (!hit(r.top+4)) || (!hit(r.bottom-4));
+    });
+    return {count:buttons.length,broken:broken.map(btn=>btn.title)};
+  });
+  expect(layout.count).toBeGreaterThanOrEqual(6);
+  expect(layout.broken,'Круглые кнопки со значками доступны по всей высоте').toEqual([]);
+}
 
 // идентификаторы пользователей и ключи их личных комнат (callId звонков, которые они начинают)
 const IDS: TestUserIds = {};
@@ -524,6 +546,12 @@ test.describe('Форма аудио/видео звонка', () => {
       await expect.poll(isFullscreen).toBe(false);
     });
 
+    await test.step('В свёрнутом окне видео не перекрывает кнопки', async ()=>{
+      await minimizeCall(page2);
+      await expectCompactControls(page2);
+      await expandCall(page2);
+    });
+
     await test.step('Разговор продолжается', async () => {
       await expectCallActive(page2);
       await expectRemoteVideo(page2, F1);
@@ -540,11 +568,30 @@ test.describe('Форма аудио/видео звонка', () => {
       expect(box!.width, 'Свёрнутое окно - маленькое').toBeLessThan(400);
       expect(box!.height).toBeLessThan(320);
       await expect(localTile(page1)).toBeHidden();
+      await expectCompactControls(page1);
+    });
+
+    await test.step('Кнопки помещаются и на узком экране', async ()=>{
+      const viewport=page1.viewportSize()!;
+      try {
+        await page1.setViewportSize({width:320,height:640});
+        await expectCompactControls(page1);
+      } finally {
+        await page1.setViewportSize(viewport);
+      }
     });
 
     await test.step('Под свёрнутым окном доступен список контактов', async () => {
       await goToContacts(page1);
       await expect(contactRow(page1, F3).locator('a[title="Добавить в текущий звонок"]')).toBeVisible();
+      await expectCallActive(page1);
+    });
+
+    await test.step('Во время звонка сообщение группы приходит в фоновый чат и в уведомление', async ()=>{
+      await openChatWithGroup(page1,GROUP_NAME);
+      await openChatWithGroup(page3,GROUP_NAME);
+      await sendMsgCheck('visHid',page3,page1,context1,GROUP_NAME);
+      await expect(callOverlay(page1)).toHaveClass(/vcw-min/);
       await expectCallActive(page1);
     });
 

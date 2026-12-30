@@ -193,8 +193,8 @@ const socketsOfKey=(key)=>{
   return (keysSockets[key])?[keysSockets[key]]:[];
 }
 
-//остался ли у ключа другой открытый сокет (другая вкладка с тем же keyAuth)
-const keyHasOtherOpenSocket=(key,wsfIn)=>socketsOfKey(key).some(s=>((s!==wsfIn) && (s.readyState===WebSocket.OPEN)));
+// При закрытии вкладки её собственный сокет исключаем из проверки.
+const keyHasOpenSocket=(key,except)=>socketsOfKey(key).some(s=>(s!==except) && (s.readyState===WebSocket.OPEN));
 
 //служебные методы l2 - их вызывает только сам l1 (вход, рассылки чата, проверки доступа к файлам, регистрация через /auth/gen):
 //их ответы содержат чужие ключи сессий (key_socket), push-подписки и хэши пользователей, часть из них не проверяет
@@ -262,6 +262,17 @@ const sendFrontNoResolve=(wsfIn,nameMethod,params)=>{
     return false;
   }
 }
+
+// Чат может быть открыт в любой вкладке одной сессии, в том числе в свёрнутом окне.
+// Обновляем все ленты, но уведомление через общий Service Worker поручаем одной вкладке.
+const sendChatToTabs=(key,method,params)=>{
+  const tabs=socketsOfKey(key).filter(socket=>socket.readyState===WebSocket.OPEN);
+  const primary=tabs.at(-1);
+  for (const socket of tabs) {
+    const syncOnly=(socket!==primary) && (method==='chatBroadcastMsg');
+    sendFrontNoResolve(socket,(syncOnly)?'chatBroadcastMsgSync':method,params);
+  }
+};
 
 //отправка уведомления во все сокеты пользователя (пользователь может быть подключен с нескольких устройств и вкладок);
 //except - ключ (строка: все сокеты этого ключа) или сам сокет (только он) не получают уведомление;
@@ -1065,7 +1076,7 @@ const onWsConnection=async (wsf, request, socket)=> {
             if ((isAuthed()) && (socketKeyByUserId.hasOwnProperty(auth.id))) {
               //ключом ещё пользуется другая открытая вкладка - сессия активна (иначе ей перестали бы приходить сообщения чата)
               let stateSaved;//запись состояния сессии в БД (дождётся рассылка контактам)
-              if ((!keyHasOtherOpenSocket(request.keySocket,wsf)) && (typeof api.auth?.stateChangeB1==='function')) {
+              if ((!keyHasOpenSocket(request.keySocket,wsf)) && (typeof api.auth?.stateChangeB1==='function')) {
                 //по id сессии, а не по данным в redis: при выходе (auth.del) они удалены ещё до закрытия сокета
                 stateSaved=api.auth.stateChangeB1(false,+auth.user?.authId,redis.getB1Key());
               }
@@ -1086,7 +1097,7 @@ const onWsConnection=async (wsf, request, socket)=> {
               }
             }      
           }
-          if ((isAuthed()) && (api.hasOwnProperty('auth')) && (flAuthDel) && (!keyHasOtherOpenSocket(request.keySocket,wsf))) {          
+          if ((isAuthed()) && (api.hasOwnProperty('auth')) && (flAuthDel) && (!keyHasOpenSocket(request.keySocket,wsf))) {
             //удаляем инфу о пользователе в микросервисе ответственном за пользователей
             await api.auth.del(request.keySocket);
           }
@@ -1252,12 +1263,12 @@ const onWsConnection=async (wsf, request, socket)=> {
         //Push - только пользователям без открытых сокетов (с сокетом ws.js сам покажет уведомление) и один на подписку
         const sendChatBroadcast=(users,nameMethod,paramsWs,pwa)=>{
           const usersOff={},
-                isOpen=(el)=>((el.rn===1) && (keysSockets.hasOwnProperty(el.key_socket))),
+                isOpen=(el)=>((el.rn===1) && (keyHasOpenSocket(el.key_socket))),
                 usersWs=new Set(users.filter(isOpen).map((el)=>el.user_id)),
                 pushed=new Set();
           for (const el of users) {
             if (isOpen(el)) {
-              getMethodFront(nameMethod,paramsWs(el),true,keysSockets[el.key_socket]);
+              sendChatToTabs(el.key_socket,nameMethod,paramsWs(el));
             }
             else if ((pwa!==null) && (el.subscription!==null) && (!usersWs.has(el.user_id)) && (!pushed.has(el.subscription.endpoint))) {
               pushed.add(el.subscription.endpoint);
@@ -1912,12 +1923,9 @@ const onWsConnection=async (wsf, request, socket)=> {
 
                 let usersOff={};      
                 for (const el of resSendObj.users) {
-                  //всегда отправляем по вебсокету если есть соединение (на стороне фронта делаем имитацию пуш 
-                  //если текущее меню это не контакты или группа текущая не та для которой отправляют сообщение)
-                  //т.е. всегда отправка только по одному из каналов (вебсокет/пва пуш) 
-                  //или совсем нет отправки никуда если нет вебсокета и пользователь не дал разрешение на отправку сообщений
-                  const isWsSend=((el.rn===1) && (keysSockets.hasOwnProperty(el.key_socket))/*((el.last_menu==='chat') || el.last_menu==='videochatgen')*/);
-                  const isPwaPush=((pwaMsg!==null) && (pwaMsg!=='') && (el.subscription!==null)/*((!el.vis_contacts) || (el.group_id!==data.params.groupId))*/);
+                  // Между CLOSING и close ключ ещё есть в keysSockets, но нужен уже серверный push.
+                  const isWsSend=(el.rn===1) && (keyHasOpenSocket(el.key_socket));
+                  const isPwaPush=(pwaMsg!==null) && (pwaMsg!=='') && (el.subscription!==null);
                   if (isWsSend) {                    
                     var cbmObj={
                       ...data.params,
@@ -1943,12 +1951,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                         photo:currUser.photo
                       };
                     }
-                    getMethodFront(
-                      'chatBroadcastMsg',
-                      cbmObj,
-                      true,
-                      keysSockets[el.key_socket]
-                    );                     
+                    sendChatToTabs(el.key_socket,'chatBroadcastMsg',cbmObj);
                   }
                   else if (isPwaPush) {
                     sendPushNotification(
@@ -1974,7 +1977,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                       }
                     );
                   }  
-                  if (!keysSockets.hasOwnProperty(el.key_socket)) {
+                  if ((el.rn===1) && (!keysSockets.hasOwnProperty(el.key_socket))) {
                     usersOff[el.key_socket]=el.user_id;
                   }  
                 }                
@@ -2094,16 +2097,11 @@ const onWsConnection=async (wsf, request, socket)=> {
               const usersOff={};      
               for (const el of resSendObj.users) {
                 if (keysSockets.hasOwnProperty(el.key_socket)) {
-                  getMethodFront(
-                    'chatBroadcastMsgReact',
-                    {
-                      react:data.params.react,
-                      autorId:resSendObj.autorId,
-                      id:data.params.edit
-                    },
-                    true,
-                    keysSockets[el.key_socket]
-                  );
+                  sendChatToTabs(el.key_socket,'chatBroadcastMsgReact',{
+                    react:data.params.react,
+                    autorId:resSendObj.autorId,
+                    id:data.params.edit
+                  });
                 }
                 else {
                   usersOff[el.key_socket]=el.user_id;
@@ -3703,7 +3701,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                 //Ответ L2 может прийти уже после close и очистки сокета.
                 if ((socCleaned) || (wsf.readyState!==WebSocket.OPEN)) {
                   const key=(isRestore)?dataP.login:request.keySocket;
-                  if ((isAuthed()) && (auth.user?.authId) && (!keyHasOtherOpenSocket(key,wsf)) && (typeof api.auth.stateChangeB1==='function')) {
+                  if ((isAuthed()) && (auth.user?.authId) && (!keyHasOpenSocket(key,wsf)) && (typeof api.auth.stateChangeB1==='function')) {
                     await api.auth.stateChangeB1(false,+auth.user.authId,redis.getB1Key());
                   }
                   auth=false;

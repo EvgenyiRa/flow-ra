@@ -652,7 +652,7 @@ test.describe.serial('Сценарии взаимодействия пользо
     }
   });
 
-  test('chatSendMsgTxt: личное сообщение - Push 1 - Окно открыто, но не активно (visibility hidden)', async () => {
+  test('chatSendMsgTxt: в фоне приходят личное сообщение и уведомление', async () => {
     try {      
       await test.step('Авторизация и подготовка', async () => {
         await loadGen(page1);
@@ -2041,7 +2041,7 @@ test.describe.serial('Сценарии взаимодействия пользо
     });
   });
 
-  test('Push сообщение в группе: Окно открыто, но не активно (visibility hidden)', async () => {
+  test('В фоне приходят сообщение в группу и уведомление', async () => {
     await sendMsgCheck(
       'visHid',
       page1, 
@@ -2049,6 +2049,31 @@ test.describe.serial('Сценарии взаимодействия пользо
       context2,
       groupName
     );      
+  });
+
+  test('Группа открыта в фоновой вкладке, вторая вкладка той же сессии показывает другой чат', async ()=>{
+    const sibling=await context2.newPage();
+    let blank: Page|null=null;
+    try {
+      await openAppLoggedIn(sibling,USERS[2]);
+      await openChatWithContact(sibling,USERS[1].fio);
+      expect(sibling.url()).not.toBe(page2.url());
+      blank=await blurPage(page2,context2);
+      const text=`Группа в первой вкладке ${Date.now()}`;
+      await sendMessage(page1,text);
+      const id=await getMsgIdByText(page1,text);
+      const selector=`#chatMessages .other-message[data-msgid="${id}"]`;
+      await expectImitatedPush(sibling,/Новое сообщение/,new RegExp(text));
+      await expect.poll(()=>page2.evaluate(selector=>{
+        const rows=document.querySelectorAll(selector);
+        return [document.visibilityState,rows.length,rows[0]?.getAttribute('data-msgstate')];
+      },selector),{timeout:15_000}).toEqual(['hidden',1,'2']);
+      await expect(sibling.locator(selector)).toHaveCount(0);
+      expect((await getImitatedPushes(page2)).filter(p=>p.options?.body?.includes(text))).toHaveLength(0);
+    } finally {
+      await sibling.close();
+      await focusPage(page2,blank);
+    }
   });
 
   test('Push сообщение в группе: Окно открыто и активно (visibility visible)', async () => {                

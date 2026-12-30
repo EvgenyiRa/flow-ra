@@ -4,7 +4,7 @@ import * as mediasoupClient from 'mediasoup-client';
 import {getDataServer,genRandomString,unpack,setFilesKeyCookie,delFilesKeyCookie,clearInvalidSession,syncAuthUser} from './system.js';
 import {getTableContactsRef} from './Aside';
 import useStoreChat from './store/chat';
-import usePwaInstallButton,{preparePush} from './store/pwaInstallButton';
+import usePwaInstallButton,{isContactsVisible,preparePush} from './store/pwaInstallButton';
 import useConnectionStore from './store/connection';
 import useStoreMediaSettings,{getUserMediaSettings,applyTorch} from './store/mediaSettings';
 import {
@@ -1361,7 +1361,7 @@ const mergeBroadcastRows=(rows,added,edits)=>{
   return next;
 };
 
-const setChatBroadcastMsg=async (params)=>{
+const setChatBroadcastMsg=async (params,notify=true)=>{
   const isMass=Array.isArray(params),
         messages=(isMass)?params:[params],
         pGroupId=messages[0].groupId,
@@ -1391,7 +1391,7 @@ const setChatBroadcastMsg=async (params)=>{
     }
   }
   
-  if (((!active) || (!usePwaInstallButton.getState().visContacts)) && (isGroupPwaPushOn(pGroupId)))
+  if ((notify) && ((!active) || (!usePwaInstallButton.getState().visContacts)) && (isGroupPwaPushOn(pGroupId)))
   {
     //массив (пересылка нескольких сообщений) - одно уведомление на всё: текст и id из последнего, "Прочитано" - для всех
     const pwaParams=(isMass)?params[params.length-1]:params;
@@ -1811,7 +1811,7 @@ const init=(login,pwd,extra)=> {
       if ((wsClient!==wsThis) || (wsThis.readyState!==WebSocket.OPEN)) {
         return;
       }
-      const visContacts=window.location.hash.startsWith('#/chat/') || window.location.hash==='#/videochatgen';
+      const visContacts=isContactsVisible();
       usePwaInstallButton.getState().setVisContacts(visContacts);
       const subscription=usePwaInstallButton.getState().subscription;
       const request={
@@ -2135,8 +2135,8 @@ const init=(login,pwd,extra)=> {
                 }
               }
             }
-            else if (methodName==='chatBroadcastMsg') {
-              setChatBroadcastMsg(params);
+            else if ((methodName==='chatBroadcastMsg') || (methodName==='chatBroadcastMsgSync')) {
+              setChatBroadcastMsg(params,methodName==='chatBroadcastMsg');
             }
             else if (methodName==='chatBroadcastMsgsDel') {
               setChatBroadcastMsgsDel(params);

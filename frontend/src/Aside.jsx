@@ -73,7 +73,7 @@ import {delAuth,getExistRight,getAuth} from './system.js';
 import {api,apiStr,setCallbackWs,delCallbackWs,setChatBroadcastMsg,setNewMsgContacts,sendPwaPush,isScreenShareSupported,isActiveChatTable} from './ws.js';
 
 import useStoreChat from './store/chat';
-import usePwaInstallButton from './store/pwaInstallButton';
+import usePwaInstallButton,{isContactsVisible} from './store/pwaInstallButton';
 import useStoreVideoCall from './store/videoCall';
 import useConnectionStore from './store/connection';
 import {tx,txs,hasKey,getLangTag,getLang} from './i18n.js';
@@ -1677,7 +1677,7 @@ export async function getModalGroupEdit(
 
 const handleVisibilityChange = async () => {
   var hash=window.location.hash;
-  var visContactsThis=(hash.startsWith('#/chat/') || hash==='#/videochatgen') && (document.visibilityState === 'visible');
+  const visContactsThis=isContactsVisible();
   var lastMenu=hash.split('/');  
   var groupId=null;
   if (lastMenu.length>1) {
