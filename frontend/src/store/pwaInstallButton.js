@@ -5,7 +5,8 @@ export const isContactsVisible=(groupId)=>{
   if (document.visibilityState!=='visible') {
     return false;
   }
-  const hash=window.location.hash;
+  // Aside и ChatRe присваивают window.location.hash='chat/…' до нормализации HashRouter в '#/chat/…'.
+  const hash=window.location.hash.replace(/^#\/?/,'#/');
   if (groupId!==undefined) {
     return hash===`#/chat/${groupId}`;
   }
