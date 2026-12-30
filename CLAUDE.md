@@ -55,8 +55,9 @@ index.jsx → App(ConnectionBanner + Enter|offline Home|Layout). Layout(Aside+Ma
 - admin/Users.jsx: search fio/login/email (refSearch→beforeLoadData) + rights multiselect → TableOLAP pageSize 50; reload getDataAPI('preDelete'[,{keepPos:true}]); Export/call-ban btns → ExportMsgsForm/CallBanForm (shared ScopeChooser/openFormModal); unban → callBansClear. l2 getTableOLAP: LOWER LIKE (fio ё=е) ESCAPE '\'.
 - Msg export (CSV): l2 exportMsgs → worker pool services/exportMsgs.js (EXPORT_WORKERS=2, busy→refuse) → exportMsgsWorker.js (keyset→CSV→gzip) → POST caller l1 host:L1_EXPORT_PORT /export/push (ALS getCallContext; redis exportTicket_<key>) → l1 export proc controllers/exportFile.js → browser GET /export/get?key (one-time 60s; HEAD probe X-Export-Ready). Index i_chat_msgs_gid_id (mig 06).
 - TableOLAP (jQuery pivot; l2 forApi/getOlap temp OLAP_*; header rows in tbody): getDataAPI('preDelete'|'onlyDelete',{append,keepPos}); 1 active req, full reload queued. obj.pageSize → server page/sort (str fields); page≥2 appended to DOM; <table key> bumps per full load. stickyHead(def): sticky tds, 90vh, inf scroll.
-- Components: TableAPI (apiMethod, tab_id, keyField, columns, selectRowProp.onSelect, afterLoadRows, rowClasses; reloads only on getParamDiff(paramGroup/parParentID); remote.pagination → (params,page,size,filterObj)→{rows,totalSize}) | WinModal ref.setState({modalShow,header,body,size,nextButtonLabel/Id/Disabled,handleButtonNext}) | WinModalArr.add()→ref, removed ONLY by state.delFromMass() | MultiselectBoot | AlertPlus/ConfirmPlus.handleShow(text[,cb]).
-- styles/{App.scss,sign-in.css}. z-index: modal 1050 < .vcw-overlay 1060 < MediaSettings 1070/1075.
+- TableAPI(apiMethod,tab_id,keyField,columns,selectRowProp.onSelect,afterLoadRows,rowClasses). Reload only on getParamDiff(paramGroup/parParentID). remote.pagination(params,page,size,filterObj)→{rows,totalSize}. MultiselectBoot.
+- WinModal ref.setState({modalShow,header,body,size,nextButtonLabel/Id/Disabled,handleButtonNext}). WinModalArr.add()→ref, remove ONLY via state.delFromMass(). AlertPlus/ConfirmPlus.handleShow(text[,cb]).
+- styles/{App.scss,sign-in.css}: modal 1050 < .vcw-overlay 1060 < MediaSettings 1070/1075.
 
 ## i18n (ru/en/zh; translation ONLY on frontend except emails)
 - New language: frontend/src/langRules.js (label/tag + charset rules, STRICT by UI lang) + same rules backend_l2/forApi/langRules.js (workParams.getParamsCheck(keys,lang); lang = params.lang | user.lang) + messages.js + emailTpl + reserved names rows (chat_groups_reserved_names.lang, PK (pos,lang), check all rows) + EmojiPicker name_<lang>. l1 normLang = format only.
@@ -97,8 +98,8 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
-- Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
-- react-bootstrap v1 Modal (dom-helpers/transitionEnd) can stall exiting on child transitionend → pass `{...modalExitProps}` (`components/modalExitGuard.js`) on every `<Modal>`.
+- API: this._unmounted + waitApiMethod(method,this). Unmount stops non-ws media (recorder/camera), revokes Blob URLs. No components defined in render.
+- Use `<Modal {...modalExitProps}>` (modalExitGuard.js). Child transitionend can stall exit.
 
 ## E2E (Playwright 1.60, 1 worker, mismatch warns)
 run_pw.sh: base local/archive/build (jq), noVNC 7900→auto. /output: l2 configs/services/db_apis+repo_src, env. No lock/test → npm ci --include=dev. VS Code Server → ms-playwright.playwright.

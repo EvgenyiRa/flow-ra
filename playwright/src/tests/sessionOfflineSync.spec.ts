@@ -25,8 +25,7 @@ import {
   openChatWithContact,
   expectBackgroundMessage,
   sendMessage,
-  waitForIncomingMessage,
-  closeModals
+  waitForIncomingMessage
 } from './utils/contacts';
 import query from '../db_apis/query';
 import redis from '../services/redis';
@@ -481,15 +480,38 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await expect(block.locator('.session-item--current')).toContainText('Текущая сессия');
       await expect(block.locator('.session-item--current button')).toHaveCount(0);
 
+      const confirm=page1.locator('.modal.show').filter({hasText:'Подтвердите действие'});
+      const confirmRevoke=async (result:string|RegExp)=>{
+        await confirm.getByRole('button',{name:'OK',exact:true}).click();
+        const notice=page1.locator('.modal.show').filter({hasText:result});
+        await expect(notice).toBeVisible({timeout:15_000});
+        await notice.getByRole('button',{name:'OK',exact:true}).click();
+        // При зависшем закрытии .show уже снят, но диалог всё ещё блокирует настройки.
+        await expect(page1.locator('body.modal-open, #root[aria-hidden="true"], .modal[role="dialog"], .modal-backdrop'))
+          .toHaveCount(0);
+      };
+
       // Отзываем конкретную сессию dev2 по её id
       const row2=await query.find0({sql:'SELECT id FROM rep_users_auth WHERE key_socket=$1',params:[key2]});
       const dev2Id=Number(row2[0].id);
       const item2=block.locator(`.session-item[data-session-id="${dev2Id}"]`);
       await expect(item2).toBeVisible({timeout:15_000});
       await item2.getByRole('button',{name:'Завершить',exact:true}).click();
-      await page1.locator('.modal.show').last().getByRole('button',{name:'OK',exact:true}).click();
-      await expect(page1.locator('.modal.show').last()).toContainText('Сессия завершена',{timeout:15_000});
-      await closeModals(page1);
+      // Воспроизводим гонку react-bootstrap v1 на первом подтверждении.
+      // У окна нет собственного transitionend, а событие дочернего элемента
+      // отключает резервный таймер dom-helpers. Второе окно закрываем штатно.
+      await confirm.evaluate(node=>{
+        const observer=new MutationObserver(()=>{
+          if (node.classList.contains('show')) {
+            return;
+          }
+          observer.disconnect();
+          node.style.transitionProperty='none';
+          node.querySelector('.modal-dialog')!.dispatchEvent(new Event('transitionend',{bubbles:true}));
+        });
+        observer.observe(node,{attributes:true,attributeFilter:['class']});
+      });
+      await confirmRevoke('Сессия завершена');
 
       // dev2 немедленно выбит на экран входа, ключ в Redis удалён
       await expect(dev2.locator('#user')).toBeVisible({timeout:20_000});
@@ -498,9 +520,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
 
       // Отзываем все остальные сессии (dev3)
       await block.getByRole('button',{name:'Завершить все остальные сессии',exact:true}).click();
-      await page1.locator('.modal.show').last().getByRole('button',{name:'OK',exact:true}).click();
-      await expect(page1.locator('.modal.show').last()).toContainText(/Завершено сессий: \d+/,{timeout:15_000});
-      await closeModals(page1);
+      await confirmRevoke(/Завершено сессий: \d+/);
 
       await expect(dev3.locator('#user')).toBeVisible({timeout:20_000});
       expect(await dev3.evaluate(()=>localStorage.getItem('keyAuth'))).toBeNull();
