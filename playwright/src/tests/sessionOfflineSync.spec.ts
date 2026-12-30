@@ -78,14 +78,18 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
     return await page.evaluateHandle(({api,groupId,text})=>{
       const originalRead=api.delMsgsStateUser;
       const reads:number[][]=[];
-      let flush:(()=>void)|undefined;
+      let flush:(()=>unknown)|undefined;
+      let scheduled=0;
       const Observer=window.IntersectionObserver;
       // Держим обёртку до restore(): отложенный markVisibleMessages() после getMsgs/afterLoadRows
       // иначе пересоздал бы нативный IntersectionObserver и потерял перехват таймера.
-      window.IntersectionObserver=class extends Observer {
+      class ReadObserver extends Observer {
         constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit) {
           super((entries,observer)=>{
-            const incoming=(!flush) && entries.some(e=>(e.intersectionRatio>0) && (e.target.textContent?.includes(text)));
+            const incoming=(window.IntersectionObserver===ReadObserver) && entries.some(e=>
+              (e.intersectionRatio>0) && (e.target.matches('#chatMessages .chat-message[data-msgid]')) &&
+              (e.target.textContent?.includes(text))
+            );
             if (!incoming) {
               return callback(entries,observer);
             }
@@ -93,7 +97,10 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
             try {
               window.setTimeout=((fn:TimerHandler,ms:number,...args:any[])=>{
                 if ((ms===1000) && (typeof fn==='function')) {
+                  // Chat отменяет предыдущий таймер и ставит новый при повторном
+                  // появлении строки. Удерживаем только последний обработчик.
                   flush=()=>fn(...args);
+                  scheduled++;
                   return -1;
                 }
                 return schedule(fn,ms,...args);
@@ -104,35 +111,35 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
             }
           },options);
         }
-      };
-      api.delMsgsStateUser=(gid:number,ids:number[])=>{
-        if (gid===groupId) {
-          reads.push(ids);
-        }
-        return originalRead(gid,ids);
-      };
-      try {
-        document.dispatchEvent(new Event('visibilitychange'));
-      } catch (err) {
+      }
+      const restore=()=>{
         window.IntersectionObserver=Observer;
         api.delMsgsStateUser=originalRead;
+      };
+      try {
+        window.IntersectionObserver=ReadObserver;
+        api.delMsgsStateUser=(gid:number,ids:number[])=>{
+          if (gid===groupId) {
+            reads.push(ids);
+          }
+          return originalRead(gid,ids);
+        };
+        document.dispatchEvent(new Event('visibilitychange'));
+      } catch (err) {
+        restore();
         throw err;
       }
       return {
-        ready:()=>!!flush,
+        scheduled:()=>scheduled,
         run:async ()=>{
           if (!flush) {
             throw new Error('Таймер автопрочтения не установлен');
           }
-          flush();
-          // markChatRead ставит вызов API в цепочку промисов для чата.
-          await new Promise(resolve=>setTimeout(resolve,0));
+          // Отправка может ждать ответа на предыдущий запрос этого чата.
+          await flush();
           return reads;
         },
-        restore:()=>{
-          window.IntersectionObserver=Observer;
-          api.delMsgsStateUser=originalRead;
-        }
+        restore
       };
     },{api:chat,groupId,text});
   } finally {
@@ -859,7 +866,12 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await expect(pendingBubble).toBeVisible({timeout:15_000});
       await pendingBubble.scrollIntoViewIfNeeded();
       await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
-      await expect.poll(()=>gate.evaluate(g=>g.ready()),{timeout:10_000}).toBe(true);
+      const scheduled=()=>gate.evaluate(g=>g.scheduled());
+      await expect.poll(scheduled,{timeout:10_000}).toBeGreaterThan(0);
+      // Повторная проверка видимости пересоздаёт наблюдатель и перезапускает таймер.
+      const before=await scheduled();
+      await page1.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await expect.poll(scheduled,{timeout:10_000}).toBeGreaterThan(before);
       await page1.evaluate(gid=>history.replaceState(history.state,'',`#/chat/${gid}`),chat12Id+1);
       expect(await send(pendingEdited,idPending)).toBe(idPending);
       idOther=await send(otherText);

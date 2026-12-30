@@ -808,7 +808,7 @@ function Chat(props) {
       pendingReads.current.delete(gid);
       // Пустой массив означает явную команду «Прочитать всё».
       if (queue.ids.size>0) {
-        markChatRead(gid,[...queue.ids],contacts);
+        return markChatRead(gid,[...queue.ids],contacts);
       }
     },1000);
   },[groupInfo?.chat_groups_id]);
