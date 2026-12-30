@@ -109,6 +109,8 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
   const timers:Array<()=>void>=[];
   const intervals=new Map<number,()=>Promise<void>>();
   const expires:Array<[string,number]>=[];
+  const redisSets:Array<[string,string]>=[];
+  const offAuthUsersKeys:string[][]=[];
   const gateway=runIsolated('backend_l1/services/webSocket.js',{
     ws:{Server:EventEmitter,OPEN:1},
     msgpackr:{encode:encodeMock,decode:decodeMock},
@@ -134,6 +136,10 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
       client:{
         exists:async ()=>(opts.ipBlocked)?1:0,
         get:async ()=>(opts.ipBlocked)?'2':null,
+        set:async (key:string,val:string)=>{
+          redisSets.push([key,val]);
+          return 'OK';
+        },
         del:async ()=>1,
         expire:async (key:string,ex:number)=>{
           expires.push([key,ex]);
@@ -169,7 +175,14 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     stateChangeB1:opts.stateChangeB1 ?? (async (state:boolean,authId:number)=>{
       stateChanges.push({state,authId});
       return encodeMock({data:{ok:true}});
-    })
+    }),
+    offAuthUsers:async (keyR:string)=>{
+      const entry=redisSets.find(([k])=>k===keyR);
+      if (entry) {
+        offAuthUsersKeys.push(JSON.parse(entry[1]));
+      }
+      return encodeMock({data:true});
+    }
   };
 
   const openClient=async (keySocket='temp')=>{
@@ -279,6 +292,7 @@ function createGatewayHarness(opts:GatewayHarnessOptions={}) {
     intervals,
     expires,
     stateChanges,
+    offAuthUsersKeys,
     getCheckErrCalls:()=>checkErrCalls
   };
 }
@@ -1689,6 +1703,78 @@ test.describe('Изолированные модульные тесты безо
     await send();
     expect(pushes).toEqual([3]);
     expect(events(second.textFrames)).toHaveLength(1);
+  });
+
+  test('L1: sendChatToTabs и keyHasOpenSocket для пересылки, удаления, реакций и фильтра rn=1 в offAuthUsers',async ()=>{
+    const pushes:Array<{msgId?:number;msgIds?:number[]}>=[];
+    const harness=createGatewayHarness({
+      restoreB1:async (key:string)=>encodeMock({data:{res:true,user:(key==='viewer')?{id:43,authId:8}:{id:42,authId:7}}}),
+      sendPushNotification:async (_sub,_title,_body,_actions,data)=>{
+        pushes.push({msgId:data?.msgId,msgIds:data?.msgIds});
+        return true;
+      }
+    });
+    const sender=await harness.openClient('sender0');
+    const first=await harness.openClient('viewer1');
+    const second=await harness.openClient('viewer2');
+    await sender.loginRestore('sender');
+    await first.loginRestore('viewer');
+    await second.loginRestore('viewer');
+
+    const viewerRow={user_id:43,rn:1,key_socket:'viewer',user_hash:'h43',subscription:{endpoint:'mock'}};
+    const usersWithOffline=[
+      viewerRow,
+      {user_id:44,rn:1,key_socket:'offPrimary',user_hash:'h44',subscription:null},
+      {user_id:44,rn:2,key_socket:'offSecondary',user_hash:'h44',subscription:null}
+    ];
+    harness.gateway.api.chat={
+      setMsgTxt:async ()=>encodeMock({data:{msgId:100,groupType:1,users:usersWithOffline}}),
+      forwardMsgs:async ()=>encodeMock({data:{
+        ok:true,
+        groupType:1,
+        msgs:[
+          {id:101,txt:'Комментарий',type:1,parentId:null},
+          {id:102,txt:'Копия',type:1,parentId:50,parentType:1,parentAutorId:42,parentFio:'User',parentStage:1}
+        ],
+        users:[viewerRow]
+      }}),
+      delMsgs:async ()=>encodeMock({data:{ok:true,ids:[101,102],unread:{43:1},users:[viewerRow]}}),
+      setMsgReact:async ()=>encodeMock({data:{autorId:42,users:[viewerRow]}})
+    };
+    const send=async (id:number,type:string,params:any)=>{
+      await sender.send(`method,webRtc,${id},`+JSON.stringify([{type,params}]));
+      await new Promise(setImmediate);
+    };
+    const methods=(frames:string[])=>frames.filter(f=>f.startsWith('methodFront,1,chatBroadcast')).map(f=>f.split(',')[2]);
+
+    // В offAuthUsers попадают только записи rn=1 без открытого сокета, а не rn>1.
+    await send(10,'chatSendMsgTxt',{groupId:1,type:1,edit:0,txt:'Текст'});
+    expect(harness.offAuthUsersKeys).toEqual([['offPrimary']]);
+
+    // Пересылка: обе вкладки получают сообщения (Sync + Msg), серверный push не идёт.
+    await send(11,'chatForwardMsgs',{groupId:1,msgIds:[50],txt:'Комментарий'});
+    expect(methods(first.textFrames)).toEqual(['chatBroadcastMsgSync','chatBroadcastMsgSync']);
+    expect(methods(second.textFrames)).toEqual(['chatBroadcastMsg','chatBroadcastMsg']);
+    expect(pushes).toEqual([]);
+
+    // Удаление и реакции доходят до обеих открытых вкладок без подмены имени события и без push.
+    await send(12,'chatDelMsgs',{groupId:1,msgIds:[101,102]});
+    await send(13,'chatSendMsgReact',{groupId:1,edit:100,react:'like'});
+    expect(methods(first.textFrames)).toEqual([
+      'chatBroadcastMsgSync','chatBroadcastMsgSync','chatBroadcastMsgsDel','chatBroadcastMsgReact'
+    ]);
+    expect(methods(second.textFrames)).toEqual([
+      'chatBroadcastMsg','chatBroadcastMsg','chatBroadcastMsgsDel','chatBroadcastMsgReact'
+    ]);
+    expect(pushes).toEqual([]);
+
+    // Если все сокеты ключа перешли в CLOSING, sendChatBroadcast для пересылки отправляет серверный push.
+    first.ws.readyState=2;
+    second.ws.readyState=2;
+    await send(14,'chatForwardMsgs',{groupId:1,msgIds:[50],txt:'В офлайн'});
+    expect(pushes).toEqual([{msgId:102,msgIds:[101,102]}]);
+    expect(methods(first.textFrames)).toHaveLength(4);
+    expect(methods(second.textFrames)).toHaveLength(4);
   });
 
   test('L1 chatBroadcastMsg: у события типа 8 есть ID нового участника, контакты доступны только в группе',async ()=>{

@@ -15,7 +15,9 @@ import {
   registerTestUsers,
   openAppLoggedIn,
   openAppFreshLogin,
+  clearImitatedPushes,
   expectImitatedPush,
+  getImitatedPushes,
   createUserContext
 } from './utils/testEnv';
 import {
@@ -644,6 +646,11 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     await openAppLoggedIn(page1,USERS[1]);
     await page1.bringToFront();
     await openChatWithContact(page1,USERS[2].fio);
+    // Aside.handleHashChange нормализует '#chat/<id>' через getAppHash и не обрезает last_menu до 'hat/<id>'.
+    await expect.poll(async ()=>(await query.find0({
+      sql:'SELECT last_menu FROM rep_users WHERE user_id=$1',
+      params:[IDS[1]]
+    }))[0]?.last_menu,{timeout:10_000}).toBe(`chat/${chat12Id}`);
     const send=async (txt:string,edit=0)=>{
       const result=await callPageApi(page2,'webRtc',[{
         type:'chatSendMsgTxt',params:{groupId:chat12Id,type:1,edit,txt}
@@ -697,6 +704,129 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       },original);
     }
     await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+  });
+
+  test('Отмена отложенного прочтения при правке в фоне, пакетное автопрочтение и разбор хэша',async ()=>{
+    await openAppLoggedIn(page2,USERS[2]);
+    await openAppLoggedIn(page1,USERS[1]);
+    await page1.bringToFront();
+    await openChatWithContact(page1,USERS[2].fio);
+
+    // Проверка нормализации хэша и видимости чата на всех граничных вариантах адреса.
+    const original=page1.url();
+    const hashCheck=await page1.evaluate(async (orig)=>{
+      const source='/src/store/pwaInstallButton.js';
+      const {getAppHash,isContactsVisible}=await import(source);
+      const cases=['','#/','#chat/5','#/chat/5','#videochatgen','#chat/abc','#/settings'];
+      const out:Array<{raw:string;norm:string;vis:boolean;vis5:boolean;vis6:boolean}>=[];
+      try {
+        for (const raw of cases) {
+          const nextUrl=new URL(orig);
+          history.replaceState(history.state,'',nextUrl.pathname+nextUrl.search+raw);
+          out.push({
+            raw,
+            norm:getAppHash(),
+            vis:isContactsVisible(),
+            vis5:isContactsVisible(5),
+            vis6:isContactsVisible(6)
+          });
+        }
+      } finally {
+        history.replaceState(history.state,'',orig);
+      }
+      return out;
+    },original);
+    expect(hashCheck).toEqual([
+      {raw:'',norm:'',vis:false,vis5:false,vis6:false},
+      {raw:'#/',norm:'#/',vis:false,vis5:false,vis6:false},
+      {raw:'#chat/5',norm:'#/chat/5',vis:true,vis5:true,vis6:false},
+      {raw:'#/chat/5',norm:'#/chat/5',vis:true,vis5:true,vis6:false},
+      {raw:'#videochatgen',norm:'#/videochatgen',vis:true,vis5:false,vis6:false},
+      {raw:'#chat/abc',norm:'#/chat/abc',vis:true,vis5:false,vis6:false},
+      {raw:'#/settings',norm:'#/settings',vis:false,vis5:false,vis6:false}
+    ]);
+
+    const send=async (txt:string,edit=0)=>{
+      const result=await callPageApi(page2,'webRtc',[{
+        type:'chatSendMsgTxt',params:{groupId:chat12Id,type:1,edit,txt}
+      }]);
+      expect(result?.id).toBeGreaterThan(0);
+      return Number(result.id);
+    };
+
+    // Сообщение попадает в очередь pendingReads (таймер 1000 мс), затем вкладка
+    // перестаёт быть видимой для этого чата и приходит правка до истечения таймера.
+    // cancelPendingRead отменяет чтение, а опустевшая очередь не должна слать [] («Прочитать всё»).
+    const pendingText=`pending_read_${TIMESTAMP}`;
+    const pendingEdited=`pending_edited_${TIMESTAMP}`;
+    const otherText=`pending_other_${TIMESTAMP}`;
+    const idPending=await send(pendingText);
+    const pendingBubble=page1.locator(`#chatMessages .other-message[data-msgid="${idPending}"]`);
+    await expect(pendingBubble).toBeVisible({timeout:15_000});
+    await pendingBubble.scrollIntoViewIfNeeded();
+    await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
+    // Ждём два кадра рендера, чтобы IntersectionObserver поставил idPending в очередь (до срабатывания 1000 мс).
+    await page1.evaluate(()=>new Promise<void>(resolve=>
+      requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,50)))
+    ));
+
+    let idOther=0;
+    try {
+      await page1.evaluate(gid=>history.replaceState(history.state,'',`#/chat/${gid}`),chat12Id+1);
+      expect(await send(pendingEdited,idPending)).toBe(idPending);
+      idOther=await send(otherText);
+      const otherBubble=page1.locator(`#chatMessages .other-message[data-msgid="${idOther}"]`);
+      await expect(pendingBubble).toContainText(pendingEdited,{timeout:10_000});
+      await expect(otherBubble).toBeAttached({timeout:10_000});
+      await expectImitatedPush(page1,/Новое сообщение/,new RegExp(pendingEdited));
+      // Ждём дольше 1000 мс — исходный таймер pendingReads точно сработал.
+      await page1.waitForTimeout(1500);
+      await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
+      await expect(otherBubble).toHaveAttribute('data-msgstate','2');
+      const unreadRows=await query.find0({
+        sql:'SELECT msg_id FROM chat_msgs_state WHERE msg_id=ANY($1::numeric[]) AND user_id=$2 ORDER BY msg_id',
+        params:[[idPending,idOther],IDS[1]]
+      });
+      expect(unreadRows.map((r:any)=>+r.msg_id)).toEqual([idPending,idOther].sort((a,b)=>a-b));
+    } finally {
+      await page1.evaluate(url=>{
+        history.replaceState(history.state,'',url);
+        document.dispatchEvent(new Event('visibilitychange'));
+      },original);
+    }
+    const otherBubble=page1.locator(`#chatMessages .other-message[data-msgid="${idOther}"]`);
+    await pendingBubble.scrollIntoViewIfNeeded();
+    await otherBubble.scrollIntoViewIfNeeded();
+    await expect(pendingBubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+    await expect(otherBubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+    await expect.poll(()=>query.find0({
+      sql:'SELECT msg_id FROM chat_msgs_state WHERE msg_id=ANY($1::numeric[]) AND user_id=$2',
+      params:[[idPending,idOther],IDS[1]]
+    }),{timeout:10_000}).toHaveLength(0);
+
+    // Пакетная вставка нескольких пересланных сообщений в активный видимый чат:
+    // MutationObserver обрабатывает все добавленные строки без visibilitychange и без push.
+    await clearImitatedPushes(page1);
+    const fwdComment=`fwd_visible_${TIMESTAMP}`;
+    const fwdRes=await callPageApi(page2,'webRtc',[{
+      type:'chatForwardMsgs',
+      params:{groupId:chat12Id,msgIds:[idPending,idOther],txt:fwdComment}
+    }]);
+    expect(Array.isArray(fwdRes?.msgs)).toBe(true);
+    const fwdIds=(fwdRes.msgs as Array<{id:number}>).map(m=>Number(m.id));
+    expect(fwdIds).toHaveLength(3);
+    for (const fid of fwdIds) {
+      const fwdBubble=page1.locator(`#chatMessages .other-message[data-msgid="${fid}"]`);
+      await expect(fwdBubble).toBeAttached({timeout:15_000});
+      await fwdBubble.scrollIntoViewIfNeeded();
+      await expect(fwdBubble).toBeVisible({timeout:10_000});
+      await expect(fwdBubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+    }
+    await expect.poll(()=>query.find0({
+      sql:'SELECT msg_id FROM chat_msgs_state WHERE msg_id=ANY($1::numeric[]) AND user_id=$2',
+      params:[fwdIds,IDS[1]]
+    }),{timeout:10_000}).toHaveLength(0);
+    expect((await getImitatedPushes(page1)).filter(p=>p.options?.body?.includes(fwdComment))).toHaveLength(0);
   });
 
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{

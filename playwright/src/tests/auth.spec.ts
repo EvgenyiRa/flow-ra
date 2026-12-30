@@ -2064,14 +2064,15 @@ test.describe.serial('Сценарии взаимодействия пользо
   test('Группа открыта в фоновой вкладке, вторая вкладка той же сессии показывает другой чат', async ()=>{
     const sibling=await context2.newPage();
     let blank: Page|null=null;
+    const text=`Группа в первой вкладке ${Date.now()}`;
+    let id='';
     try {
       await openAppLoggedIn(sibling,USERS[2]);
       await openChatWithContact(sibling,USERS[1].fio);
       expect(sibling.url()).not.toBe(page2.url());
       blank=await blurPage(page2,context2);
-      const text=`Группа в первой вкладке ${Date.now()}`;
       await sendMessage(page1,text);
-      const id=await getMsgIdByText(page1,text);
+      id=await getMsgIdByText(page1,text);
       const selector=`#chatMessages .other-message[data-msgid="${id}"]`;
       await expectImitatedPush(sibling,/Новое сообщение/,new RegExp(text));
       await expect.poll(()=>page2.evaluate(selector=>{
@@ -2080,9 +2081,34 @@ test.describe.serial('Сценарии взаимодействия пользо
       },selector),{timeout:15_000}).toEqual(['hidden',1,'2']);
       await expect(sibling.locator(selector)).toHaveCount(0);
       expect((await getImitatedPushes(page2)).filter(p=>p.options?.body?.includes(text))).toHaveLength(0);
+
+      // В первую (не primary) фоновую вкладку доходят и реакции (chatBroadcastMsgReact), и удаления (chatBroadcastMsgsDel).
+      await addReactionToMessage(page3,text,EMOJI_TITLE,EMOJI);
+      await expect.poll(()=>page2.evaluate(({selector,emoji})=>{
+        const row=document.querySelector(selector);
+        const block=Array.from(row?.querySelectorAll('div.oneEmojiBlock') || []).find(el=>el.textContent?.includes(emoji));
+        return [document.visibilityState,block?.querySelector('a.maEmojiLength')?.textContent?.trim() ?? null];
+      },{selector,emoji:EMOJI}),{timeout:15_000}).toEqual(['hidden','1']);
+
+      const delText=`Удаление в первой вкладке ${Date.now()}`;
+      await sendMessage(page1,delText);
+      const delId=await getMsgIdByText(page1,delText);
+      const delSelector=`#chatMessages .other-message[data-msgid="${delId}"]`;
+      await expect.poll(()=>page2.evaluate(s=>document.querySelector(s)?.getAttribute('data-msgstate') ?? null,delSelector),{timeout:15_000}).toBe('2');
+      await deleteMessage(page1,delText);
+      await expect.poll(()=>page2.evaluate(s=>[
+        document.visibilityState,
+        /Сообщение удалено/i.test(document.querySelector(s)?.textContent || '')
+      ],delSelector),{timeout:15_000}).toEqual(['hidden',true]);
+      expect((await getImitatedPushes(page2)).filter(p=>p.options?.body?.includes(delText))).toHaveLength(0);
     } finally {
       await sibling.close();
       await focusPage(page2,blank);
+    }
+    if (id) {
+      const bubble=page2.locator(`#chatMessages .other-message[data-msgid="${id}"]`);
+      await bubble.scrollIntoViewIfNeeded();
+      await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
     }
   });
 

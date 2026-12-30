@@ -978,6 +978,23 @@ test.describe('Форма аудио/видео звонка', () => {
       const panel = await openPeoplePanel(page1);
       await expect(panel.locator('.vc-pp-section').filter({ hasText: 'Вызываются' })).toBeVisible();
       await expect(peopleRow(page1, F3).locator('.vc-pp-ringing')).toHaveText('вызов...');
+      await expectCompactControls(page1);
+      const panelLayout=await callOverlay(page1).evaluate(overlay=>{
+        const o=overlay.getBoundingClientRect();
+        const p=overlay.querySelector('.vc-people:not(.vc-chat)')?.getBoundingClientRect();
+        const c=overlay.querySelector('.vc-controls')?.getBoundingClientRect();
+        if ((!p) || (!c)) {
+          return null;
+        }
+        return {
+          insideTop:p.top>=o.top-1,
+          gapToControls:c.top-p.bottom
+        };
+      });
+      expect(panelLayout).not.toBeNull();
+      expect(panelLayout!.insideTop,'Панель участников не выходит за верх свёрнутого окна').toBe(true);
+      expect(panelLayout!.gapToControls,'Панель участников заканчивается прямо над панелью кнопок').toBeGreaterThanOrEqual(-1);
+      expect(panelLayout!.gapToControls).toBeLessThanOrEqual(4);
     });
 
     await test.step('User3 принимает приглашение - разговор втроём', async () => {
@@ -999,6 +1016,26 @@ test.describe('Форма аудио/видео звонка', () => {
       const m = callChatMessage(page3, msgBefore);
       await expect(m).toBeVisible({ timeout: 15_000 });
       await expect(m.locator('.vc-chat-meta b')).toHaveText(F1);
+    });
+
+    await test.step('В свёрнутом групповом аудиозвонке две плитки, аватары 64px и кнопки не перекрываются', async () => {
+      await closePeoplePanel(page1);
+      await expectCompactControls(page1);
+      const gridLayout=await callOverlay(page1).evaluate(overlay=>{
+        const c=overlay.querySelector('.vc-controls')?.getBoundingClientRect();
+        const tiles=Array.from(overlay.querySelectorAll('.vc-grid .vc-tile:not(.vc-tile-local)'));
+        if ((!c) || (tiles.length!==2)) {
+          return null;
+        }
+        const boxes=tiles.map(t=>t.getBoundingClientRect());
+        const avatars=tiles.map(t=>t.querySelector('.vc-avatar')?.getBoundingClientRect());
+        return {
+          sameRow:Math.abs(boxes[0].top-boxes[1].top)<=2,
+          aboveControls:boxes.every(b=>b.bottom<=c.top+1),
+          compactAvatars:avatars.every(a=>(!!a) && (Math.abs(a.width-64)<=1) && (Math.abs(a.height-64)<=1))
+        };
+      });
+      expect(gridLayout).toEqual({sameRow:true,aboveControls:true,compactAvatars:true});
     });
   });
 
