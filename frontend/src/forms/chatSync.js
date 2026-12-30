@@ -193,12 +193,16 @@ function mergeCurrentRows(rows,before,current,load) {
       continue;
     }
     if (!old) {
-      // В двух параллельных ответах истории один id мог попасть в разные версии текста.
-      if ((row.txt!==fresh.txt) && (historyTime.test(row.insdate)) && (historyTime.test(fresh.insdate))
-          && (row.insdate>fresh.insdate)) {
-        fresh.txt=row.txt;
-        fresh.insdate=row.insdate;
-        fresh.state=row.state;
+      // В двух параллельных ответах истории один id мог попасть в разные версии (в т.ч. v1->v2->v1).
+      if ((historyTime.test(row.insdate)) && (historyTime.test(fresh.insdate))) {
+        if (row.insdate>fresh.insdate) {
+          fresh.txt=row.txt;
+          fresh.insdate=row.insdate;
+          fresh.state=row.state;
+        }
+        else if ((row.insdate===fresh.insdate) && (row.state===-1)) {
+          fresh.state=-1;
+        }
       }
       else if ((row.state===-1) && (row.txt===fresh.txt)) {
         fresh.state=-1;

@@ -529,7 +529,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         {id:22,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:21,parent_type:1,stage_p:1,txt_p:'parent'},
         {id:23,stage:1,txt:'v1',insdate:'t1',state:2},
         {id:24,stage:1,txt:'new',insdate:'t1',state:2},
-        outsideReply
+        outsideReply,
+        {id:26,stage:1,txt:'same',insdate:t1,state:-1},
+        {id:27,stage:1,txt:'same',insdate:t2,state:2}
       ],hasPrev:false};
       const during=[
         {id:20,stage:1,txt:'v2',insdate:'t2',state:2},
@@ -557,7 +559,10 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         // Возврат к исходному тексту — новая правка, которая снова требует прочтения.
         {id:23,stage:1,txt:'v1',insdate:'t3',state:2},
         {id:24,stage:1,txt:'newer',insdate:'t2',state:2},
-        {...outsideReply,stage_p:2,txt_p:''}
+        {...outsideReply,stage_p:2,txt_p:''},
+        // Пересечение ответов истории при возврате текста (v1->v2->v1) в обоих порядках версий.
+        {id:26,stage:1,txt:'same',insdate:t2,state:2},
+        {id:27,stage:1,txt:'same',insdate:t1,state:-1}
       ];
       const afterFinish=mergeChatSnapshot(beforeAfterFinish,currentAfterFinish,snapAfterFinish,loadAfterFinish);
       return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0],afterFinish};
@@ -587,7 +592,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       {id:22,stage_p:2,txt_p:''},
       {id:23,txt:'v1',insdate:'t3',state:2},
       {id:24,txt:'newer',insdate:'t2',state:2},
-      {id:25,stage_p:2,txt_p:''}
+      {id:25,stage_p:2,txt_p:''},
+      {id:26,txt:'same',insdate:'2026-01-01 10:00:00.123456+00',state:2},
+      {id:27,txt:'same',insdate:'2026-01-01 10:00:00.123456+00',state:2}
     ]);
   });
 
