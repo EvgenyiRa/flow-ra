@@ -1053,6 +1053,7 @@ test.describe.serial('Сценарии взаимодействия пользо
     const filePath = path.join(os.tmpdir(), fileName);
     const pushTitleRe = new RegExp(`^Новое сообщение от "${USERS[1].fio}"$`);
     const ids = { A: 0, B: 0, C: 0, D: 0, file: 0 };
+    let forwardedIds:number[]=[];
     let groupId = 0;
     let blankPage: Page | null = null;
 
@@ -1234,6 +1235,7 @@ test.describe.serial('Сценарии взаимодействия пользо
             [ids.file, 2, 6],
           ]);
         expect(rows[0].txt).toBe(comment);
+        forwardedIds=rows.map(row=>Number(row.id));
         expect(rows.every((r) => Number(r.autor_id) === IDS[1]), 'Автор копий - пересылающий').toBe(true);
         const fileOrig = await getChatMsgById(ids.file);
         expect(rows[3].txt, 'Копия файла ссылается на те же файлы').toBe(fileOrig?.txt);
@@ -1264,7 +1266,10 @@ test.describe.serial('Сценарии взаимодействия пользо
         const pushes = (await getImitatedPushes(page2)).filter((p: any) => pushTitleRe.test(p.title || ''));
         expect(pushes.length, 'Одно уведомление на комментарий и три копии').toBe(1);
         expect(pushes[0].options?.body).toBe(`${comment}\nПереслано сообщений: 3`);
-        expect(pushes[0].options?.data?.msgIds?.length, 'msgIds: комментарий и три копии').toBe(4);
+        expect(pushes[0].options?.data?.msgIds).toEqual(forwardedIds);
+        await expect.poll(()=>page2.evaluate(ids=>ids.map(id=>
+          document.querySelector(`#chatMessages .other-message[data-msgid="${id}"]`)?.getAttribute('data-msgstate')
+        ),forwardedIds)).toEqual(['2','2','2','2']);
       });
 
       await test.step('User2 видит удалённые A, B и пересланные сообщения', async () => {
@@ -1280,6 +1285,11 @@ test.describe.serial('Сценарии взаимодействия пользо
           page2.locator('.chat-message').filter({ hasText: 'Переслано от' }).filter({ hasText: caption }).last()
             .locator('a.downFileO').first()
         ).toBeVisible();
+        for (const id of forwardedIds) {
+          const bubble=msgBubble(page2,id);
+          await bubble.scrollIntoViewIfNeeded();
+          await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+        }
       });
     } finally {
       if (blankPage) {

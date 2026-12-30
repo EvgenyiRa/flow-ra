@@ -1,8 +1,15 @@
 import { create } from 'zustand';
 
-export const isContactsVisible=()=>{
+// Во время перехода между чатами hash и видимость документа меняются раньше состояния Aside.
+export const isContactsVisible=(groupId)=>{
+  if (document.visibilityState!=='visible') {
+    return false;
+  }
   const hash=window.location.hash;
-  return (document.visibilityState==='visible') && ((hash.startsWith('#/chat/')) || (hash==='#/videochatgen'));
+  if (groupId!==undefined) {
+    return hash===`#/chat/${groupId}`;
+  }
+  return (hash.startsWith('#/chat/')) || (hash==='#/videochatgen');
 };
 
 const usePushStore = create((set) => ({

@@ -1366,7 +1366,8 @@ const setChatBroadcastMsg=async (params,notify=true)=>{
         messages=(isMass)?params:[params],
         pGroupId=messages[0].groupId,
         table=componentThis;
-  const active=isActiveChatTable(table,pGroupId);
+  const active=isActiveChatTable(table,pGroupId),
+        visible=(active) && (isContactsVisible(pGroupId));
   const edited=((active) && (!isMass) && (params.edit>0))?table.state.rows.find(row=>row.id===params.edit):null;
   // Совместимость с одиночным удалением от прежней версии сервера.
   if ((!isMass) && (params.isDel===1)) {
@@ -1378,6 +1379,10 @@ const setChatBroadcastMsg=async (params,notify=true)=>{
     return;
   }
   if (active) {
+    // Прочтение предыдущей версии ещё может ждать отправки в общей очереди чата.
+    if ((edited) && (!visible)) {
+      table.props.obj.cancelPendingRead(edited.id);
+    }
     // При правке непрочитанного сообщения сервер обновляет уже существующую отметку.
     if ((edited?.state!==1) && (edited?.state!==2)) {
       setNewMsgContacts(params,getTableContactsRef());
@@ -1391,8 +1396,7 @@ const setChatBroadcastMsg=async (params,notify=true)=>{
     }
   }
   
-  if ((notify) && ((!active) || (!usePwaInstallButton.getState().visContacts) || (!isContactsVisible())) && (isGroupPwaPushOn(pGroupId)))
-  {
+  if ((notify) && (!visible) && (isGroupPwaPushOn(pGroupId))) {
     //массив (пересылка нескольких сообщений) - одно уведомление на всё: текст и id из последнего, "Прочитано" - для всех
     const pwaParams=(isMass)?params[params.length-1]:params;
     const pwaData={

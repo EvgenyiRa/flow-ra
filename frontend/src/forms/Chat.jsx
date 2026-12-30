@@ -44,7 +44,7 @@ import {api,isRtcH264Off,setComponentThis,clearComponentThis,isActiveChatTable,m
 import useStoreChat from '../store/chat';
 import useStoreVideoCall from '../store/videoCall';
 import useStoreMediaSettings,{getUserMediaSettings} from '../store/mediaSettings';
-import usePwaInstallButton from '../store/pwaInstallButton';
+import usePwaInstallButton,{isContactsVisible} from '../store/pwaInstallButton';
 import useConnectionStore from '../store/connection';
 import {readChatSnapshot,mergeChatSnapshot,beginChatLoad,recordChatChange,applyChatChanges} from './chatSync.js';
 import {tx,txs,getLangTag} from '../i18n.js';
@@ -281,9 +281,6 @@ function Chat(props) {
         refPhoto=useRef(),
         observerRef = useRef(null),
         mutationObserver = useRef(null),
-        handleScroll = useRef(null),
-        //контейнер, на который повешен handleScroll (к моменту размонтирования таблицы её уже не найти)
-        refScrollContainer = useRef(null),
         //компонент смонтирован: отложенные действия (таймеры, ответы сервера, запись) после ухода из чата не выполняются
         refMounted = useRef(true),
         pendingReads=useRef(new Map()),
@@ -703,14 +700,6 @@ function Chat(props) {
         }
       }
 
-      //наблюдение за сообщениями
-      if (handleScroll.current) {
-        if (refScrollContainer.current) {
-          refScrollContainer.current.removeEventListener('scroll', handleScroll.current);
-        }
-        handleScroll.current=null;
-        refScrollContainer.current=null;
-      }
       //подгрузка предыдущих сообщений: обработчики держали бы отсоединённую таблицу до следующего открытия чата
       if (scrollableLastEvents!==undefined) {
         const {scrollable,wheelHandler,touchstartHandler,touchmoveHandler}=scrollableLastEvents;
@@ -804,7 +793,7 @@ function Chat(props) {
 
   const markMessageAsRead=useCallback((msgIdsIn)=>{
     const gid=groupInfo?.chat_groups_id;
-    if ((document.visibilityState!=='visible') || (!gid) || (refLoadedGroupId.current!==gid) || (!msgIdsIn?.length)) {
+    if ((!gid) || (!isContactsVisible(gid)) || (refLoadedGroupId.current!==gid) || (!msgIdsIn?.length)) {
       return;
     }
     // Объединяем видимые сообщения в один запрос для каждого чата.
@@ -817,172 +806,83 @@ function Chat(props) {
     const contacts=getTableContactsRef()?.current??null;
     queue.timer=setTimeout(()=>{
       pendingReads.current.delete(gid);
-      markChatRead(gid,[...queue.ids],contacts);
+      // Пустой массив означает явную команду «Прочитать всё».
+      if (queue.ids.size>0) {
+        markChatRead(gid,[...queue.ids],contacts);
+      }
     },1000);
   },[groupInfo?.chat_groups_id]);
     
-  // Функция для отметки всех видимых сообщений при загрузке новых сообщений
+  // IntersectionObserver учитывает и окно браузера, и прокрутку внутри таблицы.
+  // После возврата во вкладку заново наблюдаем за всеми непрочитанными строками.
   const markVisibleMessages=useCallback(()=>{
-    if ((document.visibilityState!=='visible') || (!refTabMsgs.current) || (refLoadedGroupId.current!==groupInfo?.chat_groups_id)) return;
-    const table = document.querySelector(`table#${refTabMsgs.current?.props?.obj?.tab_id}`);
-    if (!table) return;    
-    const container=table.closest('.react-bootstrap-table');
-    const bounds=container?.getBoundingClientRect();
-    const top=Math.max(0,bounds?.top??0),
-          bottom=Math.min(window.innerHeight,bounds?.bottom??window.innerHeight);
-    const msgElements = table.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
-    const newMsgIds = [];
-    for (const el of msgElements) {            
-      const rect = el.getBoundingClientRect();
-      if ((rect.top<bottom) && (rect.bottom>top) && (rect.height>0)) {
-        const msgId = parseInt(el.getAttribute('data-msgid'));
-        if (msgId>0) {
-          newMsgIds.push(msgId);
-        }
-      }
-    };
-    if (newMsgIds.length>0) {
-      markMessageAsRead(newMsgIds);
+    const gid=groupInfo?.chat_groups_id;
+    if ((!gid) || (refLoadedGroupId.current!==gid) || (!refTabMsgs.current)) {
+      return;
     }
-          
-    // Для сообщений, которые оказались вне области видимости создаем "наблюдатель"
-    if (observerRef.current) {
-      observerRef.current.disconnect();
-      observerRef.current=null;
-    };
-    if (mutationObserver.current) {
-      mutationObserver.current.disconnect();
-      mutationObserver.current=null;
-    }
-    if (handleScroll.current) {
-      if (refScrollContainer.current) {
-        refScrollContainer.current.removeEventListener('scroll', handleScroll.current);
-      }
-      handleScroll.current=null;
-      refScrollContainer.current=null;
-    }
+    observerRef.current?.disconnect();
+    mutationObserver.current?.disconnect();
+    observerRef.current=null;
+    mutationObserver.current=null;
 
-    const observer = new IntersectionObserver(
-        (entries) => {
-          const newMsgIds = [];
-          if ((document.visibilityState!=='visible') || (observerRef.current!==observer)) {
-            return;
-          }
-          for (const entry of entries) {            
-            if (entry.isIntersecting) {
-              // Находим сообщение в DOM
-              const msgElement = entry.target;
-              const msgIdAttr = parseInt(msgElement.getAttribute('data-msgid'));
-              const msgStateAttr = parseInt(msgElement.getAttribute('data-msgstate'));
-              if (msgIdAttr>0) {
-                if (msgStateAttr!==-1) {
-                  newMsgIds.push(msgIdAttr);
-                }
-                else {
-                  observerRef.current.unobserve(msgElement);  
-                }
-              }
-              else {
-                observerRef.current.unobserve(msgElement);  
-              }
-            }
-          };
-          if (newMsgIds.length>0) {
-            markMessageAsRead(newMsgIds);  
-          }
-        },
-        {
-            root: container, // viewport
-            threshold: 0.5, // считаем прочитанным когда 50% сообщения видно
-            rootMargin: '0px 0px 0px 0px' // небольшой отступ снизу
-        }
-    );
-    
-    observerRef.current = observer;
-    
-    // Функция для наблюдения за сообщениями в таблице
-    const observeMessages = () => {
-      const table = document.getElementById('chatMessages');
-      if (!table) return;          
-      // Находим все элементы .chat-message с data-msgid
-      const msgElements = table.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
-      msgElements.forEach(el => {
-          const msgId = el.getAttribute('data-msgid');
-          // Не наблюдаем за заглушкой (id = -1)
-          if (msgId !== '-1') {
-            observerRef.current.observe(el);
-          }
-      });
-    };
-    
-    // Наблюдаем за изменениями в таблице (добавление новых сообщений)
-    mutationObserver.current = new MutationObserver((mutations) => {
-      mutations.forEach((mutation) => {
-        if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
-          for (const node of mutation.addedNodes) {
-            const addedMessage = node?.querySelector?.('.chat-message[data-msgid]:not([data-msgstate="-1"])');
-            if (addedMessage) {
-              const msgId = addedMessage.getAttribute('data-msgid');
-              if (msgId !== '-1') {
-                observerRef.current?.observe(addedMessage);
-              }
-            }
-          }
-        }
-      });
-    });
-    
-    // Настраиваем наблюдение за изменениями в таблице
-    const tableBody = document.querySelector(`table#${refTabMsgs.current.props.obj.tab_id} tbody`);
-    if (tableBody) {
-      mutationObserver.current.observe(tableBody, {
-        childList: true,
-        subtree: true
-      });
+    const table=document.getElementById(refTabMsgs.current.props.obj.tab_id);
+    if ((!table) || (!isContactsVisible(gid))) {
+      return;
     }
-
-    // При прокрутке контейнера обновляем observer для новых элементов
-    handleScroll.current = () => {
-      if ((document.visibilityState!=='visible') || (!observerRef.current)) {
+    const unread='.chat-message[data-msgid]:is([data-msgstate="1"],[data-msgstate="2"])';
+    const observer=new IntersectionObserver(entries=>{
+      if ((observerRef.current!==observer) || (!table.isConnected) || (!isContactsVisible(gid))) {
         return;
       }
-      // для более точного определения видимости после прокрутки
-      const entries = observerRef.current.takeRecords();
-      const newMsgIds = [];
-      for (const entry of entries) {            
-        if (entry.isIntersecting) {
-          // Находим сообщение в DOM
-          const msgElement = entry.target;
-          const msgIdAttr = parseInt(msgElement.getAttribute('data-msgid'));
-          const msgStateAttr = parseInt(msgElement.getAttribute('data-msgstate'));
-          if (msgIdAttr>0) {
-            if (msgStateAttr!==-1) {
-              newMsgIds.push(msgIdAttr);
-            }
-            else {
-              observerRef.current.unobserve(msgElement);  
-            }
+      const ids=[];
+      for (const {target,isIntersecting,intersectionRatio} of entries) {
+        if ((!table.contains(target)) || (!target.matches(unread))) {
+          observer.unobserve(target);
+        }
+        else if ((isIntersecting) && (intersectionRatio>0) && (+target.dataset.msgid>0)) {
+          ids.push(+target.dataset.msgid);
+        }
+      }
+      markMessageAsRead(ids);
+    },{threshold:0.01});
+    observerRef.current=observer;
+
+    const observeMessages=(node)=>{
+      if (node.nodeType!==Node.ELEMENT_NODE) {
+        return;
+      }
+      if (node.matches(unread)) {
+        observer.observe(node);
+      }
+      for (const el of node.querySelectorAll(unread)) {
+        observer.observe(el);
+      }
+    };
+    // При пересылке в одном узле может быть несколько строк. При правке уже
+    // прочитанного сообщения React может оставить узел и сменить только статус.
+    mutationObserver.current=new MutationObserver(mutations=>{
+      for (const mutation of mutations) {
+        if (mutation.type==='attributes') {
+          const el=mutation.target;
+          if (el.matches(unread)) {
+            observer.observe(el);
           }
           else {
-            observerRef.current.unobserve(msgElement);  
+            observer.unobserve(el);
           }
         }
-      };
-      if (newMsgIds.length>0) {
-        markMessageAsRead(newMsgIds);  
+        else {
+          for (const node of mutation.addedNodes) {
+            observeMessages(node);
+          }
+        }
       }
-    }
-    if (container) {
-      container.addEventListener('scroll', handleScroll.current);
-      refScrollContainer.current=container;
-    }
-    else {
-      handleScroll.current = null;
-    }
-
-    // Наблюдаем за существующими сообщениями
-    observeMessages();
-  }, [markMessageAsRead]);
+    });
+    mutationObserver.current.observe(table,{
+      childList:true,subtree:true,attributeFilter:['data-msgstate']
+    });
+    observeMessages(table);
+  },[markMessageAsRead,groupInfo?.chat_groups_id]);
 
   const reconnectSeq=useConnectionStore((state)=>state.reconnectSeq);
   const refSyncMsgs=useRef(null),
@@ -1824,6 +1724,7 @@ function Chat(props) {
     groupInfo,
     getPrevMsgs,
     loadMessageMembers,
+    cancelPendingRead:(id)=>pendingReads.current.get(groupId)?.ids.delete(id),
     applyReadReceipts:(table,ids)=>{
       const unread=document.getElementById('chatMessages')?.querySelectorAll('.chat-message[data-msgid]:not([data-msgstate="-1"])');
       for (const el of unread || []) {

@@ -15,6 +15,7 @@ import {
   registerTestUsers,
   openAppLoggedIn,
   openAppFreshLogin,
+  expectImitatedPush,
   createUserContext
 } from './utils/testEnv';
 import {
@@ -636,6 +637,51 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         {id:4,state:-1}
       ]);
     }
+  });
+
+  test('Автопрочтение правки в той же строке и уведомление при смене адреса чата',async ()=>{
+    await openAppLoggedIn(page2,USERS[2]);
+    await openAppLoggedIn(page1,USERS[1]);
+    await page1.bringToFront();
+    await openChatWithContact(page1,USERS[2].fio);
+    const send=async (txt:string,edit=0)=>{
+      const result=await callPageApi(page2,'webRtc',[{
+        type:'chatSendMsgTxt',params:{groupId:chat12Id,type:1,edit,txt}
+      }]);
+      expect(result?.id).toBeGreaterThan(0);
+      return Number(result.id);
+    };
+    const text=`edit_same_${TIMESTAMP}`;
+    const id=await send(text);
+    const bubble=page1.locator(`#chatMessages .other-message[data-msgid="${id}"]`);
+    await bubble.scrollIntoViewIfNeeded();
+    await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+
+    // При сохранении прежнего текста React может обновить лишь data-msgstate.
+    // Ждём снятия новой отметки в БД, чтобы не принять за успех старое значение в DOM.
+    expect(await send(text,id)).toBe(id);
+    await expect.poll(()=>query.find0({
+      sql:'SELECT state FROM chat_msgs_state WHERE msg_id=$1 AND user_id=$2',
+      params:[id,IDS[1]]
+    }),{timeout:10_000}).toHaveLength(0);
+    await expect(bubble).toHaveAttribute('data-msgstate','-1');
+
+    // Адрес уже изменился, но hashchange ещё не обработан и таблица осталась прежней.
+    const original=page1.url();
+    const edited=`edit_during_switch_${TIMESTAMP}`;
+    try {
+      await page1.evaluate(gid=>history.replaceState(history.state,'',`#/chat/${gid}`),chat12Id+1);
+      expect(await send(edited,id)).toBe(id);
+      await expectImitatedPush(page1,/Новое сообщение/,new RegExp(edited));
+      await expect(bubble).toContainText(edited);
+      await expect(bubble).toHaveAttribute('data-msgstate','2');
+    } finally {
+      await page1.evaluate(url=>{
+        history.replaceState(history.state,'',url);
+        document.dispatchEvent(new Event('visibilitychange'));
+      },original);
+    }
+    await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
   });
 
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{
