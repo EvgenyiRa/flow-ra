@@ -486,6 +486,49 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     });
   });
 
+  test('При переподключении удаление и прочтение учитываются до появления строк в таблице',async ()=>{
+    await loadGen(page1);
+    const result=await page1.evaluate(async ()=>{
+      const source='/src/forms/chatSync.js';
+      const {beginChatLoad,recordChatChange,deletedMessage,mergeChatSnapshot}=await import(source);
+      const table={},other={};
+      const sync=beginChatLoad(table),parallel=beginChatLoad(table),anotherChat=beginChatLoad(other);
+      const incoming={stage:1,txt:'исходный',state:1,reacts:{like:[3]}};
+      const snapshot={rows:[
+        {...incoming,id:10},
+        {...incoming,id:11},
+        {...incoming,id:12},
+        {...incoming,id:13,parent_id:10,parent_type:1,stage_p:1,txt_p:'цитата'},
+        {...incoming,id:14}
+      ],hasPrev:false};
+      const live=[{...incoming,id:15,stage:2,state:2}];
+      recordChatChange(table,[10],deletedMessage);
+      parallel.finish();
+      recordChatChange(table,[10],{txt:'поздняя правка',state:2});
+      recordChatChange(table,[],{state:-1},12);
+      recordChatChange(table,[12],{txt:'новая правка',state:2});
+      recordChatChange(table,[14],{state:-1});
+      sync.finish();
+      anotherChat.finish();
+      recordChatChange(table,[13],deletedMessage);
+      const merge=(load:unknown)=>mergeChatSnapshot(new Map(),live,snapshot,load);
+      return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0]};
+    });
+    const deleted={stage:2,txt:'',reacts:null,state:-1};
+    expect(result.rows).toMatchObject([
+      {id:10,...deleted},
+      {id:11,state:-1},
+      {id:12,txt:'новая правка',state:2},
+      {id:13,state:1,stage:1,stage_p:2,txt_p:''},
+      {id:14,state:-1},
+      {id:15,...deleted}
+    ]);
+    expect(result.parallel[0]).toMatchObject(deleted);
+    expect(result.parallel[1].state).toBe(1);
+    expect(result.other[0]).toMatchObject({stage:1,txt:'исходный',state:1});
+    expect(result.original).toMatchObject({stage:1,txt:'исходный',state:1});
+  });
+
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{
     await openAppLoggedIn(page1,USERS[1]);
     await openAppLoggedIn(page2,USERS[2]);

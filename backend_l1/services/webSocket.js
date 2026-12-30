@@ -1275,7 +1275,10 @@ const onWsConnection=async (wsf, request, socket)=> {
           }
           offAuthUsers(usersOff);
         }
-        switch (data.type) {
+        // Старый клиент удаляет через edit/isDel. Получателям также нужен точный счётчик
+        // удалённых непрочитанных, поэтому используем тот же запрос, что и для chatDelMsgs.
+        const singleDelete=(data.type==='chatSendMsgTxt') && (Object.hasOwn(data.params || {},'isDel'));
+        switch ((singleDelete)?'chatDelMsgs':data.type) {
           //---------- медиа: выполняется процессом media (services/media.js) ----------
           case 'getRouterRtpCapabilities': {
             //вход в медиакомнату: звонок - только для принявшего его участника, иначе общий видеочат
@@ -1893,44 +1896,19 @@ const onWsConnection=async (wsf, request, socket)=> {
                   pwaMsg=result.txt;  
                 }
 
-                const getPwaMsg=(pwaMsgIn)=>{
-                  //console.log('cacheUsers',cacheUsers);
-                  /*const mediaTypeMap={
-                    t:1,
-                    v:2,
-                    a:3,
-                    o:6,
-                    m:7,
-                    s:8,
-                    sd:9,
-                    sa:10,
-                    sda:11,
-                    s3:12
-                  }*/                            
-                  if (!data.params.hasOwnProperty('isDel')) {
-                    if (data.params.type===2/*msgType==='v'*/) {
-                      return pushTxt('push.videoMsg');
-                    }
-                    else if (data.params.type===3/*msgType==='a'*/) {
-                      return pushTxt('push.audioMsg');
-                    }
-                    else if (data.params.type===6/*msgType==='o'*/) {
-                      var msgObj=JSON.parse(pwaMsgIn);
-                      return (msgObj.files.length>1)?pushTxt('push.files',{n:msgObj.files.length,text:msgObj.txt}):pushTxt('push.file',{name:msgObj.files[0].n,text:msgObj.txt});                      
-                    }
-                    else if (data.params.type===7/*msgType==='m'*/) {
-                      var msgObj=JSON.parse(pwaMsgIn);
-                      return pushTxt('push.mapPoint',{text:msgObj.t});                
-                    }
-                    else {
-                      return pwaMsgIn;
-                    }
-                  }
-                  else {
-                    return pushTxt('push.msgDeleted');
-                  }
+                if (data.params.type===2) {
+                  pwaMsg=pushTxt('push.videoMsg');
                 }
-                pwaMsg=getPwaMsg(pwaMsg);
+                else if (data.params.type===3) {
+                  pwaMsg=pushTxt('push.audioMsg');
+                }
+                else if (data.params.type===6) {
+                  const msgObj=JSON.parse(pwaMsg);
+                  pwaMsg=(msgObj.files.length>1)?pushTxt('push.files',{n:msgObj.files.length,text:msgObj.txt}):pushTxt('push.file',{name:msgObj.files[0].n,text:msgObj.txt});
+                }
+                else if (data.params.type===7) {
+                  pwaMsg=pushTxt('push.mapPoint',{text:JSON.parse(pwaMsg).t});
+                }
 
                 let usersOff={};      
                 for (const el of resSendObj.users) {
@@ -2011,9 +1989,13 @@ const onWsConnection=async (wsf, request, socket)=> {
           case 'chatDelMsgs': {
             //удаление одного или нескольких сообщений (Chat.jsx) одним запросом: каждому получателю - одно событие
             //chatBroadcastMsgsDel со всеми id и числом его непрочитанных среди них; push об удалении не отправляется
-            const resDel=decode(await api.chat.delMsgs(data.params,request.keySocket)).data;
-            if ((resDel?.ok!==true) || (!Array.isArray(resDel.ids))) {
-              return {err:'srv.delMsgsError'};
+            if ((singleDelete) && ((data.params.isDel!==1) || (data.params.type>=8))) {
+              return {err:'srv.dataError'};
+            }
+            const params=(singleDelete)?{groupId:data.params.groupId,msgIds:[data.params.edit]}:data.params;
+            const resDel=decode(await api.chat.delMsgs(params,request.keySocket)).data;
+            if ((resDel?.ok!==true) || (!Array.isArray(resDel.ids)) || ((singleDelete) && (!resDel.ids.length))) {
+              return {err:(singleDelete)?'srv.dataError':'srv.delMsgsError'};
             }
             if ((resDel.ids.length>0) && (Array.isArray(resDel.users))) {
               const groupId=data.params.groupId;
@@ -2029,7 +2011,7 @@ const onWsConnection=async (wsf, request, socket)=> {
                 null
               );
             }
-            return {ids:resDel.ids};
+            return (singleDelete)?{id:resDel.ids[0],date:new Date()}:{ids:resDel.ids};
           }
           case 'chatForwardMsgs': {
             //пересылка выделенных сообщений (с комментарием) в этот же чат одним запросом: каждому получателю -

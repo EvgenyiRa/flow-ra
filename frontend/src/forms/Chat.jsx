@@ -39,14 +39,14 @@ import imgPhoto from '../img/camera.webp';
 
 import {getAuth,secondstotime} from '../system.js';
 import {getContactBlock,getGroupBlock,getTableContactsRef,blockPhotoUser,ContactsView} from '../Aside'
-import {api,isRtcH264Off,setComponentThis,clearComponentThis,isActiveChatTable,mergeChatRows,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
+import {api,isRtcH264Off,setComponentThis,clearComponentThis,isActiveChatTable,mergeChatRows,applyChatDeletion,setСhatBroadcastGroupMemberAdminAgreement} from '../ws.js';
 
 import useStoreChat from '../store/chat';
 import useStoreVideoCall from '../store/videoCall';
 import useStoreMediaSettings,{getUserMediaSettings} from '../store/mediaSettings';
 import usePwaInstallButton from '../store/pwaInstallButton';
 import useConnectionStore from '../store/connection';
-import {readChatSnapshot,mergeChatSnapshot} from './chatSync.js';
+import {readChatSnapshot,mergeChatSnapshot,beginChatLoad,recordChatChange,applyChatChanges} from './chatSync.js';
 import {tx,txs,getLangTag} from '../i18n.js';
 
 let refTabMsgsGlob=null;
@@ -118,6 +118,7 @@ export const markChatRead=async (gid,msgIds,contacts=getTableContactsRef()?.curr
       const through=res.lastReadId??lastId;
       const ids=(msgIds.length>0)?msgIds:table.state.rows
         .filter(row=>(row.id>0) && (row.id<=through) && (row.state!==-1)).map(row=>row.id);
+      recordChatChange(table,msgIds,{state:-1},(msgIds.length===0)?through:0);
       table.props.obj.applyReadReceipts(table,new Set(ids));
     }
     // За время запроса могли прийти новые сообщения. Учитываем реально снятые отметки.
@@ -544,6 +545,7 @@ function Chat(props) {
       params.targetId=targetId;
     }
     refPrevMsgsTable.current=table;
+    const load=beginChatLoad(table);
     try {
       // При переходе к первому непрочитанному сервер уже вернул нужную часть истории.
       let res=history;
@@ -561,7 +563,7 @@ function Chat(props) {
       if ((targeted) && (!res.rows.length) && (!inside)) {
         return false;
       }
-      const older=await table.props.obj.beforeSetRes((inside)?{...res,prev:0}:res,table,true);
+      const older=await table.props.obj.beforeSetRes((inside)?{...res,prev:0}:res,table,load);
       if ((inside) && (older.length) && (targetId>lower.id+1)) {
         older[0]={...older[0],gapBefore:true};
       }
@@ -582,6 +584,7 @@ function Chat(props) {
       console.error('Ошибка подгрузки истории чата:',err);
       return false;
     } finally {
+      load.finish();
       if (refPrevMsgsTable.current===table) {
         refPrevMsgsTable.current=null;
       }
@@ -1401,13 +1404,7 @@ function Chat(props) {
     if ((okIds.size===0) || (!refMounted.current) || (refTabMsgs.current?.props?.obj?.paramGroup?.groupId!==gid)) {
       return;
     }
-    const rowsNew=refTabMsgs.current.state.rows.map((el)=>((okIds.has(el.id))?{...el,txt:'',stage:2}:el));
-    refTabMsgs.current.setState(
-      {rows:rowsNew},
-      ()=>{
-        refTabMsgs.current?.props?.obj?.afterLoadRows();
-      }
-    );
+    applyChatDeletion(refTabMsgs.current,okIds);
     dropComposeRefs(okIds);
   }
   //удаляются только свои сообщения (как и для одного сообщения)
@@ -1635,7 +1632,7 @@ function Chat(props) {
       // Подгрузка истории за время запроса могла сдвинуть индекс сообщения.
       const rowsNew=[...table.state.rows];
       const index=rowsNew.findIndex(row=>row.id===params.edit);
-      if (index===-1) {
+      if ((index===-1) || (rowsNew[index].stage===2)) {
         return;
       }
       const elNew={...rowsNew[index],reacts:{...rowsNew[index].reacts}};
@@ -1778,36 +1775,36 @@ function Chat(props) {
     const before=new Map(prevRows.filter(r=>r.id>0).map(r=>[r.id,r]));
     const active=()=>((refMounted.current) && (isActiveChatTable(table,gid))
       && (useConnectionStore.getState().reconnectSeq===reconnectSeq));
+    const load=beginChatLoad(table);
     let snapshot;
     try {
       snapshot=await readChatSnapshot(gid,before,api.chat.getMsgs,active);
+      if ((!snapshot) || (!active())) {
+        return;
+      }
+      await loadMessageMembers(snapshot.rows);
     } catch (err) {
       console.error('Ошибка синхронизации сообщений чата',err);
       return;
+    } finally {
+      load.finish();
     }
-    if ((!snapshot) || (!active())) {
+    if (!active()) {
       return;
-    }
-    const fetchedRows=snapshot.rows;
-    const members=loadMessageMembers(fetchedRows);
-    if (members) {
-      await members;
-      if (!active()) {
-        return;
-      }
-    }
-    const undelivered=fetchedRows.filter((r)=>((r?.id>0) && (r.state===1))).map((r)=>r.id);
-    if ((undelivered.length>0) && (typeof api.chat?.setMsgsStateUser==='function')) {
-      api.chat.setMsgsStateUser(gid,undelivered).catch((err)=>console.error('Ошибка подтверждения доставки при синхронизации:',err));
     }
     table.setState((prev)=>{
       if (!active()) {
         return null;
       }
-      return {rows:mergeChatSnapshot(before,prev.rows,snapshot)};
+      return {rows:mergeChatSnapshot(before,prev.rows,snapshot,load)};
     },()=>{
       if (!active()) {
         return;
+      }
+      // Пока загружались страницы, часть сообщений могли уже удалить или прочитать.
+      const undelivered=table.state.rows.filter(r=>(r.id>0) && (r.state===1)).map(r=>r.id);
+      if ((undelivered.length>0) && (typeof api.chat?.setMsgsStateUser==='function')) {
+        api.chat.setMsgsStateUser(gid,undelivered).catch((err)=>console.error('Ошибка подтверждения доставки при синхронизации:',err));
       }
       refLoadedGroupId.current=gid;
       setTimeout(()=>markVisibleMessages(),0);
@@ -1848,6 +1845,9 @@ function Chat(props) {
       }
       //загружаются сообщения другого чата - переход к сообщению из поиска ждёт afterLoadRows
       refLoadedGroupId.current=undefined;
+      thisV.chatLoad?.finish();
+      // При офлайн-запуске TableAPI может пропустить запрос и не вызвать beforeSetRes.
+      thisV.chatLoad=(typeof api.chat?.getMsgs==='function')?beginChatLoad(thisV):null;
       return true;
     },       
     keyField:'id',
@@ -2350,29 +2350,35 @@ function Chat(props) {
         }
       }
     ],
-    beforeSetRes:async (res,thisV,older)=>{
-      if (Array.isArray(res?.rows)) {
+    beforeSetRes:async (res,thisV,olderLoad)=>{
+      const load=olderLoad || thisV.chatLoad;
+      try {
+        if (!Array.isArray(res?.rows)) {
+          return thisV.state.rows;
+        }
         await loadMessageMembers(res.rows);
+        const rows=applyChatChanges(res.rows,load);
         if (res.prev===1) {
-          res['rows'].unshift({
-            id:-1,
-            txt:'',
-            type:-1
-          })
+          rows.unshift({id:-1,txt:'',type:-1});
         }
         // При первом открытии чата событие WebSocket может опередить ответ с историей.
-        if ((!older) && (thisV.state.rows.length>0)) {
-          return mergeChatRows(res.rows,thisV.state.rows);
+        if ((!olderLoad) && (thisV.state.rows.length>0)) {
+          return mergeChatRows(rows,thisV.state.rows);
         }
-        return res.rows;
+        return rows;
+      } finally {
+        if ((!olderLoad) && (thisV.chatLoad===load)) {
+          load?.finish();
+          delete thisV.chatLoad;
+        }
       }
-      return thisV.state.rows;
     },
     componentDidMount:(thisT)=>{
       thisT.props.obj.setComponentThis(thisT);
     },
     //таблица размонтирована (уход из чата) - события чата в ws.js больше не должны в неё попадать
     componentWillUnmount:(thisT)=>{
+      thisT.chatLoad?.finish();
       clearComponentThis(thisT);
     },
     /*componentDidUpdate:(thisV,prevProps, prevState)=>{      
@@ -2641,9 +2647,12 @@ function Chat(props) {
     }
     //не ушло ничего - текст и переотправка остаются в поле ввода (можно повторить или отменить)
     if ((result) && (refMounted.current) && (isCurrent())) {
+      if (editIn>0) {
+        recordChatChange(table,[editIn],{txt:valMsgIn,insdate:editDate});
+      }
       table.setState(prev=>({
         rows:(editIn===0)?mergeChatRows(prev.rows,added):
-          prev.rows.map(row=>(row.id===editIn)?{...row,txt:valMsgIn,insdate:editDate}:row)
+          prev.rows.map(row=>((row.id===editIn) && (row.stage!==2))?{...row,txt:valMsgIn,insdate:editDate}:row)
       }),()=>{
         if (isCurrent()) {
           table.props.obj.afterLoadRows();

@@ -36,6 +36,7 @@ import {
   openUserInfoFromChatMsg,
   sendMessage,
   waitForIncomingMessage,
+  expectMessageDeleted,
   closeModals,
   createGroup,
   addUserToGroup,
@@ -1321,7 +1322,20 @@ test.describe('Безопасность, сессии, приватность и
       await expect(gapButtons).toHaveCount(1);
       let newId=0;
       const liveText=batchTag+' в момент загрузки';
+      const deletedId=insertedIds[70],legacyId=insertedIds[71],editedId=insertedIds[72];
+      const revised=batchTag+' правка во время загрузки';
       await duringChatReply(page2,'getMsgs',chat12Id,()=>gapButtons.click(),async ()=>{
+        // Строки уже попали в ответ, но таблица их ещё не получила.
+        await expect(page2.locator(`#chatMessages [data-msgid="${deletedId}"]`)).toHaveCount(0);
+        expect(await callPageWebRtc(page1,{
+          type:'chatDelMsgs',params:{groupId:chat12Id,msgIds:[deletedId]}
+        })).toEqual({ids:[deletedId]});
+        expect(await callPageWebRtc(page1,{
+          type:'chatSendMsgTxt',params:{groupId:chat12Id,edit:legacyId,isDel:1}
+        })).toMatchObject({id:legacyId});
+        expect(await callPageWebRtc(page1,{
+          type:'chatSendMsgTxt',params:{groupId:chat12Id,edit:editedId,type:1,txt:revised}
+        })).toMatchObject({id:editedId});
         const sent=await callPageWebRtc(page1,{
           type:'chatSendMsgTxt',params:{groupId:chat12Id,edit:0,type:1,txt:liveText}
         });
@@ -1330,6 +1344,11 @@ test.describe('Безопасность, сессии, приватность и
         await waitForIncomingMessage(page2,liveText);
       });
       await expect(gapButtons).toHaveCount(0);
+      for (const id of [deletedId,legacyId]) {
+        await expectMessageDeleted(page2,String(id));
+        await expect(page2.locator(`#chatMessages [data-msgid="${id}"]`)).toHaveAttribute('data-msgstate','-1');
+      }
+      await expect(page2.locator(`#chatMessages [data-msgid="${editedId}"]`)).toContainText(revised);
 
       await expect(
         page2.locator('table#chatMessages .chat-message').filter({hasText:`${batchTag} #065`}).first()

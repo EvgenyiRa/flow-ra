@@ -15,6 +15,7 @@ import {
   signRestoreChallenge
 } from './sessionKey.js';
 import {getLang,tx,txs} from './i18n.js';
+import {beginChatLoad,recordChatChange,applyChatChanges,deletedMessage} from './forms/chatSync.js';
 
 const api={},
       apiStr={};
@@ -1344,14 +1345,10 @@ const mergeBroadcastRows=(rows,added,edits)=>{
   const next=mergeChatRows(rows,added);
   for (const msg of edits) {
     const index=next.findIndex(row=>row.id===msg.edit);
-    if (index===-1) {
+    if ((index===-1) || (next[index].stage===2)) {
       continue;
     }
     const row={...next[index],insdate:msg.msgDate,state:2,txt:msg.txt};
-    if (msg.isDel===1) {
-      row.txt='';
-      row.stage=2;
-    }
     if (row.reacts?.[msg.react]?.length===0) {
       row.reacts={...row.reacts};
       delete row.reacts[msg.react];
@@ -1370,8 +1367,21 @@ const setChatBroadcastMsg=async (params)=>{
         pGroupId=messages[0].groupId,
         table=componentThis;
   const active=isActiveChatTable(table,pGroupId);
+  const edited=((active) && (!isMass) && (params.edit>0))?table.state.rows.find(row=>row.id===params.edit):null;
+  // Совместимость с одиночным удалением от прежней версии сервера.
+  if ((!isMass) && (params.isDel===1)) {
+    const unread=((edited?.state===1) || (edited?.state===2))?1:0;
+    setChatBroadcastMsgsDel({groupId:pGroupId,ids:[params.edit],unread});
+    return;
+  }
+  if (edited?.stage===2) {
+    return;
+  }
   if (active) {
-    setNewMsgContacts(params,getTableContactsRef());
+    // При правке непрочитанного сообщения сервер обновляет уже существующую отметку.
+    if ((edited?.state!==1) && (edited?.state!==2)) {
+      setNewMsgContacts(params,getTableContactsRef());
+    }
   }
   else if (callbacksWs.chatBroadcastMsg) {
     try {
@@ -1406,11 +1416,13 @@ const setChatBroadcastMsg=async (params)=>{
   if ((!active) || (!isActiveChatTable(table,pGroupId))) {
     return;
   }
-  const added=messages.filter(msg=>msg.edit===0).map(broadcastRow);
+  let added=messages.filter(msg=>msg.edit===0).map(broadcastRow);
   const edits=messages.filter(msg=>msg.edit!==0);
   const received=added.map(row=>row.id);
   for (const msg of edits) {
-    if ((msg.isDel!==1) && (table.state.rows.some(row=>row.id===msg.edit))) {
+    const loaded=table.state.rows.some(row=>(row.id===msg.edit) && (row.stage!==2));
+    recordChatChange(table,[msg.edit],{txt:msg.txt,insdate:msg.msgDate,state:(loaded)?2:1});
+    if (loaded) {
       received.push(msg.edit);
     }
   }
@@ -1420,9 +1432,15 @@ const setChatBroadcastMsg=async (params)=>{
   }
   const members=table.props.obj.loadMessageMembers(added);
   if (members) {
-    await members;
-    if (!isActiveChatTable(table,pGroupId)) {
-      return;
+    const load=beginChatLoad(table);
+    try {
+      await members;
+      if (!isActiveChatTable(table,pGroupId)) {
+        return;
+      }
+      added=applyChatChanges(added,load);
+    } finally {
+      load.finish();
     }
   }
   table.setState(prev=>({rows:mergeBroadcastRows(prev.rows,added,edits)}),()=>{
@@ -1431,6 +1449,15 @@ const setChatBroadcastMsg=async (params)=>{
     }
   });
 }
+
+const applyChatDeletion=(table,ids)=>{
+  recordChatChange(table,ids,deletedMessage);
+  if (!table.state.rows.some(row=>ids.has(row.id) || ((row.parent_type===1) && (ids.has(row.parent_id))))) {
+    return;
+  }
+  const updates=new Map([...ids].map(id=>[id,deletedMessage]));
+  table.setState(prev=>({rows:applyChatChanges(prev.rows,{updates})}),()=>table.props.obj.afterLoadRows());
+};
 
 //собеседник удалил сообщения (l1 chatDelMsgs, одно событие на все): в открытом чате - "Сообщение удалено",
 //счётчик непрочитанных уменьшается на число удалённых, которые ещё не прочитаны (params.unread); уведомления нет
@@ -1441,24 +1468,8 @@ const setChatBroadcastMsgsDel=(params)=>{
     return;
   }
   const thisT=componentThis;
-  if ((thisT?.className==='TableAPI') && (thisT.props?.obj?.paramGroup?.groupId===pGroupId)) {
-    let isChange=false;
-    const rowsNew=thisT.state.rows.map((el)=>{
-      if ((ids.has(el.id)) && (el.stage!==2)) {
-        isChange=true;
-        //state -1: непрочитанным больше не числится (на сервере состояние удалено)
-        return {...el,txt:'',stage:2,state:-1};
-      }
-      return el;
-    });
-    if (isChange) {
-      thisT.setState(
-        {rows:rowsNew},
-        ()=>{
-          thisT.props?.obj?.afterLoadRows?.();
-        }
-      );
-    }
+  if (isActiveChatTable(thisT,pGroupId)) {
+    applyChatDeletion(thisT,ids);
   }
   const unread=+params.unread || 0;
   if (unread>0) {
@@ -2139,7 +2150,7 @@ const init=(login,pwd,extra)=> {
                 let updated=false;
                 for (let index=0; index<rowsNew.length; index++) {
                   const el=rowsNew[index];
-                  if (el?.id===params.id) {
+                  if ((el?.id===params.id) && (el.stage!==2)) {
                     const prevReacts=((typeof el.reacts==='object') && (el.reacts!==null))?el.reacts:{},
                           prevList=(Array.isArray(prevReacts[params.react]))?[...prevReacts[params.react]]:[],
                           indE=prevList.indexOf(params.autorId);
@@ -2306,6 +2317,7 @@ export {
   clearComponentThis,
   isActiveChatTable,
   mergeChatRows,
+  applyChatDeletion,
   waitApiMethod,
   loadMethods,
   setWsStat,

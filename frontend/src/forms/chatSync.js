@@ -2,6 +2,61 @@
 // Лимит касается только новых сообщений после последнего открытого участка.
 const maxNewPages=15;
 
+// Ответ с историей может уже содержать сообщение, которого ещё нет в таблице.
+// Запоминаем события только на время загрузки, отдельно для каждой таблицы и запроса.
+const pendingLoads=new WeakMap();
+export function beginChatLoad(table) {
+  const loads=pendingLoads.get(table) || new Set();
+  const load={updates:new Map(),readThrough:0,finish:()=>loads.delete(load)};
+  loads.add(load);
+  pendingLoads.set(table,loads);
+  return load;
+}
+
+export const deletedMessage=Object.freeze({stage:2,txt:'',reacts:null,state:-1});
+
+export function recordChatChange(table,ids,fields,readThrough=0) {
+  for (const load of pendingLoads.get(table) || []) {
+    if (readThrough>0) {
+      load.readThrough=Math.max(load.readThrough,readThrough);
+      for (const [id,update] of load.updates) {
+        if (id<=readThrough) {
+          update.state=-1;
+        }
+      }
+    }
+    for (const id of ids) {
+      const update=load.updates.get(id);
+      if (update?.stage!==2) {
+        load.updates.set(id,{...update,...fields});
+      }
+    }
+  }
+}
+
+export function applyChatChanges(rows,load) {
+  return rows.map(row=>{
+    const update=load?.updates.get(row.id);
+    let next=row;
+    if ((row.stage===2) || (update?.stage===2)) {
+      if ((row.stage!==2) || (row.state!==-1) || (row.txt!=='') || (row.reacts!==null)) {
+        next={...row,...deletedMessage};
+      }
+    }
+    else if ((row.id>0) && (row.id<=load?.readThrough)) {
+      // Правка после «Прочитать всё» снова делает конкретное сообщение непрочитанным.
+      next={...row,state:-1,...update};
+    }
+    else if (update) {
+      next={...row,...update};
+    }
+    if ((row.parent_type===1) && (load?.updates.get(row.parent_id)?.stage===2)) {
+      next={...next,stage_p:2,txt_p:''};
+    }
+    return next;
+  });
+}
+
 export async function readChatSnapshot(groupId,before,getMsgs,active) {
   const tail=await getMsgs({groupId});
   if ((!active()) || (tail?.err) || (!Array.isArray(tail?.rows))) {
@@ -92,33 +147,33 @@ function mergeReactions(before,current,fresh) {
   return (Object.keys(result).length)?result:null;
 }
 
-export function mergeChatSnapshot(before,current,snapshot) {
+export function mergeChatSnapshot(before,current,snapshot,load) {
   const now=Date.now();
   const rows=new Map(snapshot.rows.map(row=>[row.id,{...row,_timestamp:now}]));
   let hasPrev=snapshot.hasPrev;
   for (const row of current) {
     const old=before.get(row.id);
-    if ((row.id<=0) || (old===row)) {
+    if ((row.id<=0) || ((old===row) && (row.stage!==2))) {
       continue;
     }
+    const fresh=rows.get(row.id);
     if (!old) {
       // Новое сообщение или параллельная подгрузка истории до начала снимка.
       if (row.id<snapshot.rows[0]?.id) {
         hasPrev=(current[0]?.id===-1);
       }
-      const fresh=rows.get(row.id);
       if (!fresh) {
         rows.set(row.id,row);
+        continue;
       }
-      else if ((fresh.stage===2) || (row.stage===2)) {
-        Object.assign(fresh,{stage:2,txt:'',reacts:null,state:-1});
+      if (row.stage===2) {
+        fresh.stage=2;
       }
       else if (row.state===-1) {
         fresh.state=-1;
       }
       continue;
     }
-    const fresh=rows.get(row.id);
     if (!fresh) {
       // При изменении прав сообщение могло перестать быть доступным.
       continue;
@@ -126,13 +181,13 @@ export function mergeChatSnapshot(before,current,snapshot) {
     if (row.gapBefore!==old.gapBefore) {
       fresh.gapBefore=row.gapBefore;
     }
-    if (row.state!==old.state) {
-      fresh.state=row.state;
-    }
     // Удаление окончательно, его не может отменить параллельная реакция или правка.
     if ((fresh.stage===2) || (row.stage===2)) {
-      Object.assign(fresh,{stage:2,txt:'',reacts:null,state:-1});
+      fresh.stage=2;
       continue;
+    }
+    if (row.state!==old.state) {
+      fresh.state=row.state;
     }
     for (const field of ['txt','insdate','stage']) {
       if (row[field]!==old[field]) {
@@ -143,7 +198,7 @@ export function mergeChatSnapshot(before,current,snapshot) {
       fresh.reacts=mergeReactions(old.reacts,row.reacts,fresh.reacts);
     }
   }
-  const next=[...rows.values()].sort((a,b)=>a.id-b.id);
+  const next=applyChatChanges([...rows.values()],load).sort((a,b)=>a.id-b.id);
   if ((hasPrev) && (next.length)) {
     next.unshift({id:-1,txt:'',type:-1});
   }
