@@ -666,10 +666,25 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     }),{timeout:10_000}).toHaveLength(0);
     await expect(bubble).toHaveAttribute('data-msgstate','-1');
 
-    // Адрес уже изменился, но hashchange ещё не обработан и таблица осталась прежней.
     const original=page1.url();
     const edited=`edit_during_switch_${TIMESTAMP}`;
     try {
+      // Вкладка скрыта до нормализации #chat/<id> в #/chat/<id>. replaceState
+      // оставляет этот адрес до конца проверки, не вызывая hashchange.
+      await page1.evaluate(gid=>history.replaceState(history.state,'',`#chat/${gid}`),chat12Id);
+      const blank=await blurPage(page1,env.contexts[0]);
+      try {
+        const hiddenEdit=`edit_before_hashchange_${TIMESTAMP}`;
+        expect(await send(hiddenEdit,id)).toBe(id);
+        await expectImitatedPush(page1,/Новое сообщение/,new RegExp(hiddenEdit));
+        await expect(bubble).toContainText(hiddenEdit);
+        await expect(bubble).toHaveAttribute('data-msgstate','2');
+      } finally {
+        await focusPage(page1,blank);
+      }
+      await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
+
+      // Адрес уже указывает на другой чат, но таблица осталась прежней.
       await page1.evaluate(gid=>history.replaceState(history.state,'',`#/chat/${gid}`),chat12Id+1);
       expect(await send(edited,id)).toBe(id);
       await expectImitatedPush(page1,/Новое сообщение/,new RegExp(edited));

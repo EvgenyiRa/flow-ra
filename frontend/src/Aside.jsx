@@ -73,7 +73,7 @@ import {delAuth,getExistRight,getAuth} from './system.js';
 import {api,apiStr,setCallbackWs,delCallbackWs,setChatBroadcastMsg,setNewMsgContacts,sendPwaPush,isScreenShareSupported,isActiveChatTable} from './ws.js';
 
 import useStoreChat from './store/chat';
-import usePwaInstallButton,{isContactsVisible} from './store/pwaInstallButton';
+import usePwaInstallButton,{getAppHash,isContactsVisible} from './store/pwaInstallButton';
 import useStoreVideoCall from './store/videoCall';
 import useConnectionStore from './store/connection';
 import {tx,txs,hasKey,getLangTag,getLang} from './i18n.js';
@@ -1675,35 +1675,16 @@ export async function getModalGroupEdit(
               
 }
 
-const handleVisibilityChange = async () => {
-  var hash=window.location.hash;
-  const visContactsThis=isContactsVisible();
-  var lastMenu=hash.split('/');  
-  var groupId=null;
-  if (lastMenu.length>1) {
-    if (lastMenu[1]==='chat') {
-      groupId=+lastMenu[2];  
-    }
-    lastMenu=lastMenu[1];  
+const handleVisibilityChange=()=>{
+  const [,lastMenu=null,id]=getAppHash().split('/');
+  const groupId=((lastMenu==='chat') && (+id>0))?+id:null;
+  const visible=isContactsVisible();
+  const store=usePwaInstallButton.getState();
+  if (visible!==store.visContacts) {
+    store.setVisContactsGroupId(visible,groupId,lastMenu);
   }
-  else {
-    lastMenu=null;  
-  } 
-  if (visContactsThis!==usePwaInstallButton.getState().visContacts) {
-    usePwaInstallButton.getState().setVisContactsGroupId(visContactsThis,groupId,lastMenu);
-    /*var resSetVis=await api.chat.setVisContacts(visContactsThis,groupId,lastMenu);
-    if (resSetVis?.ok===true)
-      usePwaInstallButton.getState().setVisContactsGroupId(visContactsThis,groupId,lastMenu);
-    else
-      console.log('Не выполнен метод api.chat.setVisContacts');*/      
-  }
-  else if ((groupId!==usePwaInstallButton.getState().groupId) || (lastMenu!==usePwaInstallButton.getState().lastMenu)) {
-    usePwaInstallButton.getState().setGroupId(groupId,lastMenu);
-    /*var resSetVis=await api.chat.setCurrGroupId(groupId,lastMenu);
-    if (resSetVis?.ok===true)
-      usePwaInstallButton.getState().setGroupId(groupId,lastMenu);
-    else
-      console.log('Не выполнен метод api.chat.setCurrGroupId');*/    
+  else if ((groupId!==store.groupId) || (lastMenu!==store.lastMenu)) {
+    store.setGroupId(groupId,lastMenu);
   }
 };
 
@@ -1764,8 +1745,8 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
     setTableContactsRef(refTableContacts);
     setRefWinModalGlob(refWinModal);
     function handleHashChange() {
-      var hash = window.location.hash;
-      //почему то срабатывает два раза
+      const hash=getAppHash();
+      // HashRouter может повторно вызвать hashchange для того же маршрута.
       if (refHash.current!==hash) {
         console.log('Текущий хэш:', hash);
         refHash.current=hash;
@@ -2491,7 +2472,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       return false;
     }
     //уже активен
-    if ((useStoreChat.getState().currentChat?.chat_groups_id===groupId) && (window.location.hash===`#/chat/${groupId}`)) {
+    if ((useStoreChat.getState().currentChat?.chat_groups_id===groupId) && (getAppHash()===`#/chat/${groupId}`)) {
       return true;
     }
     const rows=thisV.state.rows || [];
@@ -2560,7 +2541,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
     if (selectedId===undefined) {
       //выбор в списке сбрасывается при смене вкладки (Контакты/Группы/Каналы) - берём открытый чат
       const currentChat=useStoreChat.getState().currentChat;
-      if ((currentChat) && (window.location.hash===`#/chat/${currentChat.chat_groups_id}`)) {
+      if ((currentChat) && (getAppHash()===`#/chat/${currentChat.chat_groups_id}`)) {
         selectedId=currentChat.chat_groups_id;
       }
     }
@@ -2650,6 +2631,7 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
       };
     },()=>{
       const curStore=useStoreChat.getState();
+      const hash=getAppHash();
       if (curStore.currentChat) {
         const updated=res.find(el=>el.chat_groups_id===curStore.currentChat.chat_groups_id);
         if ([1,6].includes(updated?.chat_groups_status)) {
@@ -2657,14 +2639,14 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
         }
         else {
           clearCurrentChat();
-          if (window.location.hash==='#/chat/'+curStore.currentChat.chat_groups_id) {
+          if (hash==='#/chat/'+curStore.currentChat.chat_groups_id) {
             setRowTableContacts(undefined,undefined,curTable);
           }
         }
       }
-      else if ((!hadRows) && (window.location.hash.startsWith('#/chat/'))) {
+      else if ((!hadRows) && (hash.startsWith('#/chat/'))) {
         //После офлайн-загрузки PWA выбираем открытый по хэшу чат
-        const gid=+window.location.hash.substring('#/chat/'.length);
+        const gid=+hash.substring('#/chat/'.length);
         if ((!isNaN(gid)) && (gid>0)) {
           const idx=res.findIndex(el=>el.chat_groups_id===gid);
           if (idx>-1) {
@@ -3292,9 +3274,10 @@ const Aside = ({ image, sidebarHidden, rtl, toggled, handleToggleSidebar,handleH
     },
     afterLoadRows:(thisV,rows,isLink)=>{
       thisV.state.rowsTrue=[...rows];
-      const sHash=`#/chat/`;      
-      if (window.location.hash.indexOf(sHash)>-1) {
-        const groupId=+window.location.hash.substring(sHash.length);
+      const hash=getAppHash();
+      const sHash='#/chat/';
+      if (hash.startsWith(sHash)) {
+        const groupId=+hash.substring(sHash.length);
         if (!isNaN(groupId)) {
           var existsG=false;
           for (const index in rows) {

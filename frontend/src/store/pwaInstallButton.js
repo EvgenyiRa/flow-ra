@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 
-// Во время перехода между чатами hash и видимость документа меняются раньше состояния Aside.
+// До обработки hashchange в HashRouter адрес ещё может иметь вид #chat/5 вместо #/chat/5.
+// Скрытая вкладка сохраняет тот же адрес и продолжает получать сообщения своего чата.
+export const getAppHash=()=>window.location.hash.replace(/^#\/?/,'#/');
+
 export const isContactsVisible=(groupId)=>{
   if (document.visibilityState!=='visible') {
     return false;
   }
-  // Aside и ChatRe присваивают window.location.hash='chat/…' до нормализации HashRouter в '#/chat/…'.
-  const hash=window.location.hash.replace(/^#\/?/,'#/');
+  const hash=getAppHash();
   if (groupId!==undefined) {
     return hash===`#/chat/${groupId}`;
   }
