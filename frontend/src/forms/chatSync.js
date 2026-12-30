@@ -7,7 +7,17 @@ const maxNewPages=15;
 const pendingLoads=new WeakMap();
 export function beginChatLoad(table) {
   const loads=pendingLoads.get(table) || new Set();
-  const load={updates:new Map(),readThrough:0,finish:()=>loads.delete(load)};
+  const load={
+    updates:new Map(),
+    readThrough:0,
+    finish:()=>{
+      if (loads.delete(load)) {
+        // React заменяет массив строк при изменениях. Сохраняем границу между
+        // событиями во время загрузки и правками после неё до вызова setState.
+        load.rowsAtFinish=table.state?.rows;
+      }
+    }
+  };
   loads.add(load);
   pendingLoads.set(table,loads);
   return load;
@@ -34,27 +44,29 @@ export function recordChatChange(table,ids,fields,readThrough=0) {
   }
 }
 
+function applyChatChange(row,load) {
+  const update=load?.updates.get(row.id);
+  let next=row;
+  if ((row.stage===2) || (update?.stage===2)) {
+    if ((row.stage!==2) || (row.state!==-1) || (row.txt!=='') || (row.reacts!==null)) {
+      next={...row,...deletedMessage};
+    }
+  }
+  else if ((row.id>0) && (row.id<=load?.readThrough)) {
+    // Правка после «Прочитать всё» снова делает конкретное сообщение непрочитанным.
+    next={...row,state:-1,...update};
+  }
+  else if (update) {
+    next={...row,...update};
+  }
+  if ((row.parent_type===1) && (load?.updates.get(row.parent_id)?.stage===2)) {
+    next={...next,stage_p:2,txt_p:''};
+  }
+  return next;
+}
+
 export function applyChatChanges(rows,load) {
-  return rows.map(row=>{
-    const update=load?.updates.get(row.id);
-    let next=row;
-    if ((row.stage===2) || (update?.stage===2)) {
-      if ((row.stage!==2) || (row.state!==-1) || (row.txt!=='') || (row.reacts!==null)) {
-        next={...row,...deletedMessage};
-      }
-    }
-    else if ((row.id>0) && (row.id<=load?.readThrough)) {
-      // Правка после «Прочитать всё» снова делает конкретное сообщение непрочитанным.
-      next={...row,state:-1,...update};
-    }
-    else if (update) {
-      next={...row,...update};
-    }
-    if ((row.parent_type===1) && (load?.updates.get(row.parent_id)?.stage===2)) {
-      next={...next,stage_p:2,txt_p:''};
-    }
-    return next;
-  });
+  return rows.map(row=>applyChatChange(row,load));
 }
 
 export async function readChatSnapshot(groupId,before,getMsgs,active) {
@@ -147,40 +159,25 @@ function mergeReactions(before,current,fresh) {
   return (Object.keys(result).length)?result:null;
 }
 
-export function mergeChatSnapshot(before,current,snapshot,load) {
-  const now=Date.now();
-  // Сначала накладываем события времени загрузки на снимок, чтобы более свежие
-  // изменения в current (в т.ч. после load.finish) не откатывались устаревшим load.
-  const rows=new Map(applyChatChanges(snapshot.rows,load).map(row=>[row.id,{...row,_timestamp:now}]));
-  let hasPrev=snapshot.hasPrev;
+function mergeCurrentRows(rows,before,current,load) {
   for (const row of current) {
     const old=before.get(row.id);
-    if ((row.id<=0) || ((old===row) && (row.stage!==2))) {
+    if ((row.id<=0) || ((old===row) && (row.stage!==2) && (row.stage_p!==2))) {
       continue;
     }
     const fresh=rows.get(row.id);
-    if (!old) {
-      // Новое сообщение или параллельная подгрузка истории до начала снимка.
-      if (row.id<snapshot.rows[0]?.id) {
-        hasPrev=(current[0]?.id===-1);
-      }
-      if (!fresh) {
-        rows.set(row.id,(row.stage===2)?{...row,...deletedMessage}:row);
-        continue;
-      }
-      if ((fresh.stage===2) || (row.stage===2)) {
-        Object.assign(fresh,deletedMessage);
-      }
-      else if (row.state===-1) {
-        fresh.state=-1;
-      }
-      continue;
-    }
     if (!fresh) {
-      // При изменении прав сообщение могло перестать быть доступным.
+      // Добавляем только новые строки. Ранее открытые могли стать недоступны.
+      if (!old) {
+        rows.set(row.id,{...applyChatChange(row,load)});
+      }
       continue;
     }
-    if (row.gapBefore!==old.gapBefore) {
+    // Само сообщение, на которое ответили, может быть за пределами загруженной истории.
+    if ((row.parent_type===1) && (row.stage_p===2)) {
+      Object.assign(fresh,{stage_p:2,txt_p:''});
+    }
+    if ((old) && (row.gapBefore!==old.gapBefore)) {
       fresh.gapBefore=row.gapBefore;
     }
     // Удаление окончательно, его не может отменить параллельная реакция или правка.
@@ -188,18 +185,50 @@ export function mergeChatSnapshot(before,current,snapshot,load) {
       Object.assign(fresh,deletedMessage);
       continue;
     }
-    for (const field of ['txt','insdate','stage']) {
-      if (row[field]!==old[field]) {
-        fresh[field]=row[field];
+    if (!old) {
+      if ((row.state===-1) && (row.txt===fresh.txt)) {
+        fresh.state=-1;
       }
+      continue;
     }
-    if ((row.state!==old.state) || ((row.state===-1) && (row.txt===fresh.txt) && (row.insdate===fresh.insdate))) {
+    // Текст, дата и статус относятся к одной правке. Текст мог снова стать исходным.
+    const edited=(row.txt!==old.txt) || (row.insdate!==old.insdate);
+    if (edited) {
+      fresh.txt=row.txt;
+      fresh.insdate=row.insdate;
+    }
+    if (row.stage!==old.stage) {
+      fresh.stage=row.stage;
+    }
+    if ((row.state!==old.state) || ((edited) && (row.state!==undefined))) {
       fresh.state=row.state;
     }
     if (row.reacts!==old.reacts) {
       fresh.reacts=mergeReactions(old.reacts,row.reacts,fresh.reacts);
     }
   }
+}
+
+export function mergeChatSnapshot(before,current,snapshot,load) {
+  const now=Date.now();
+  const rows=new Map(snapshot.rows.map(row=>[row.id,{...row,_timestamp:now}]));
+  const atFinish=load?.rowsAtFinish;
+  if (atFinish) {
+    // Не возвращаем строки, уже убранные из таблицы к моменту setState.
+    const visible=(atFinish===current)?null:new Set(current.map(row=>row.id));
+    mergeCurrentRows(rows,before,(visible)?atFinish.filter(row=>visible.has(row.id)):atFinish);
+  }
+  // События запроса относятся и к строкам, которые пришли только по WebSocket.
+  for (const [id,row] of rows) {
+    rows.set(id,applyChatChange(row,load));
+  }
+  // Если таблица с тех пор изменилась, применяем только более поздние события.
+  if (current!==atFinish) {
+    const previous=(atFinish)?new Map(atFinish.map(row=>[row.id,row])):before;
+    mergeCurrentRows(rows,previous,current,load);
+  }
+  const loadedEarlier=current.some(row=>(row.id>0) && (row.id<snapshot.rows[0]?.id) && (!before.has(row.id)));
+  const hasPrev=(loadedEarlier)?(current[0]?.id===-1):snapshot.hasPrev;
   const next=[...rows.values()].map(row=>{
     if ((row.parent_type===1) && ((rows.get(row.parent_id)?.stage===2) || (load?.updates.get(row.parent_id)?.stage===2))
         && ((row.stage_p!==2) || (row.txt_p!==''))) {

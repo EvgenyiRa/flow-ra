@@ -491,9 +491,10 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     const result=await page1.evaluate(async ()=>{
       const source='/src/forms/chatSync.js';
       const {beginChatLoad,recordChatChange,deletedMessage,mergeChatSnapshot}=await import(source);
-      const table={},other={};
-      const sync=beginChatLoad(table),parallel=beginChatLoad(table),anotherChat=beginChatLoad(other);
       const incoming={stage:1,txt:'исходный',state:1,reacts:{like:[3]}};
+      const live=[{...incoming,id:15,stage:2,state:2},{...incoming,id:16},{...incoming,id:17}];
+      const table={state:{rows:live}},other={state:{rows:live}};
+      const sync=beginChatLoad(table),parallel=beginChatLoad(table),anotherChat=beginChatLoad(other);
       const snapshot={rows:[
         {...incoming,id:10},
         {...incoming,id:11},
@@ -501,13 +502,13 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         {...incoming,id:13,parent_id:10,parent_type:1,stage_p:1,txt_p:'цитата'},
         {...incoming,id:14}
       ],hasPrev:false};
-      const live=[{...incoming,id:15,stage:2,state:2}];
       recordChatChange(table,[10],deletedMessage);
       parallel.finish();
       recordChatChange(table,[10],{txt:'поздняя правка',state:2});
       recordChatChange(table,[],{state:-1},12);
       recordChatChange(table,[12],{txt:'новая правка',state:2});
-      recordChatChange(table,[14],{state:-1});
+      recordChatChange(table,[14,16],{state:-1});
+      recordChatChange(table,[17],deletedMessage);
       sync.finish();
       anotherChat.finish();
       recordChatChange(table,[13],deletedMessage);
@@ -515,19 +516,36 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       // Изменения в таблице после load.finish() не должны откатываться устаревшим load.
       const beforeAfterFinish=new Map([
         [20,{id:20,stage:1,txt:'v1',insdate:'t1',state:-1}],
-        [21,{id:21,stage:1,txt:'parent',insdate:'t1',state:-1}]
+        [21,{id:21,stage:1,txt:'parent',insdate:'t1',state:-1}],
+        [23,{id:23,stage:1,txt:'v1',insdate:'t1',state:2}]
       ]);
       const snapAfterFinish={rows:[
         {id:20,stage:1,txt:'v1',insdate:'t1',state:-1},
         {id:21,stage:1,txt:'parent',insdate:'t1',state:-1},
-        {id:22,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:21,parent_type:1,stage_p:1,txt_p:'parent'}
+        {id:22,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:21,parent_type:1,stage_p:1,txt_p:'parent'},
+        {id:23,stage:1,txt:'v1',insdate:'t1',state:2},
+        {id:24,stage:1,txt:'new',insdate:'t1',state:2},
+        {id:25,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:2,parent_type:1,stage_p:1,txt_p:'outside'}
       ],hasPrev:false};
-      const loadAfterFinish=beginChatLoad(table);
-      recordChatChange(table,[20],{txt:'v2',insdate:'t2',state:2});
+      const during=[
+        {id:20,stage:1,txt:'v2',insdate:'t2',state:2},
+        beforeAfterFinish.get(21)!,
+        {id:23,stage:1,txt:'v2',insdate:'t2',state:-1},
+        {id:24,stage:1,txt:'new',insdate:'t1',state:2},
+        snapAfterFinish.rows[5]
+      ];
+      const liveTable={state:{rows:during}};
+      const loadAfterFinish=beginChatLoad(liveTable);
+      recordChatChange(liveTable,[20,23],{txt:'v2',insdate:'t2',state:2});
+      recordChatChange(liveTable,[23],{state:-1});
       loadAfterFinish.finish();
       const currentAfterFinish=[
         {id:20,stage:1,txt:'v3',insdate:'t3',state:-1},
-        {id:21,stage:2,txt:'',insdate:'t2',state:-1,reacts:null}
+        {id:21,stage:2,txt:'',insdate:'t2',state:-1,reacts:null},
+        // Возврат к исходному тексту — новая правка, которая снова требует прочтения.
+        {id:23,stage:1,txt:'v1',insdate:'t3',state:2},
+        {id:24,stage:1,txt:'newer',insdate:'t2',state:2},
+        {...snapAfterFinish.rows[5],stage_p:2,txt_p:''}
       ];
       const afterFinish=mergeChatSnapshot(beforeAfterFinish,currentAfterFinish,snapAfterFinish,loadAfterFinish);
       return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0],afterFinish};
@@ -539,7 +557,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       {id:12,txt:'новая правка',state:2},
       {id:13,state:1,stage:1,stage_p:2,txt_p:''},
       {id:14,state:-1},
-      {id:15,...deleted}
+      {id:15,...deleted},
+      {id:16,state:-1},
+      {id:17,...deleted}
     ]);
     expect(result.parallel[0]).toMatchObject(deleted);
     expect(result.parallel[1].state).toBe(1);
@@ -548,7 +568,10 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     expect(result.afterFinish).toMatchObject([
       {id:20,txt:'v3',insdate:'t3',state:-1},
       {id:21,...deleted},
-      {id:22,stage_p:2,txt_p:''}
+      {id:22,stage_p:2,txt_p:''},
+      {id:23,txt:'v1',insdate:'t3',state:2},
+      {id:24,txt:'newer',insdate:'t2',state:2},
+      {id:25,stage_p:2,txt_p:''}
     ]);
   });
 

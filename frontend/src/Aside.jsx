@@ -548,7 +548,7 @@ const getMsgsCountBlock=(row)=>{
                               return;
                             }
                             if ((res.rows.length>0) && (!table.state.rows.some(r=>r.id===res.firstId))) {
-                              const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,(hasGaps)?undefined:res,load);
+                              const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,{history:(hasGaps)?undefined:res,load});
                               if ((!loaded) || (!isCurrent())) {
                                 return;
                               }
@@ -556,9 +556,12 @@ const getMsgsCountBlock=(row)=>{
                           } finally {
                             load?.finish();
                           }
-                          const unread=res.firstId??table.state.rows.find(item=>item.state>-1)?.id;
-                          if (unread!==undefined) {
-                            scrollToMessage(unread,'start');
+                          // Начинаем с границы, подтверждённой сервером. Само сообщение
+                          // за время запроса могли прочитать или удалить.
+                          const start=res.firstId??lastId;
+                          const unread=table.state.rows.find(item=>(item.id>=start) && (item.stage!==2) && (item.state>0));
+                          if (unread) {
+                            scrollToMessage(unread.id,'start');
                           }
                           refWinModal.current?.setDefState();
                         }}

@@ -148,7 +148,7 @@ async function callPageWebRtc(page:Page,payload:Record<string,any>):Promise<any>
 // Задерживаем ровно один уже полученный ответ нужного чата. Сервер и события WebSocket
 // продолжают работать. Возвращаем исходный метод даже при ошибке в проверке.
 async function duringChatReply(
-  page:Page,method:'getMsgs'|'delMsgsStateUser',groupId:number,
+  page:Page,method:'getMsgs'|'getFirstNoReadMsg'|'delMsgsStateUser',groupId:number,
   start:()=>Promise<void>,during:(reply?:unknown)=>Promise<void>
 ):Promise<void> {
   await page.evaluate(`(async ()=>{
@@ -1311,12 +1311,27 @@ test.describe('Безопасность, сессии, приватность и
 
       const unreadModal=page2.locator('.modal.show').filter({hasText:'Перейти к первому непрочитанному'}).last();
       await expect(unreadModal).toBeVisible({timeout:10_000});
-      await unreadModal.getByRole('button',{name:'Перейти к первому непрочитанному'}).click();
-
-      // Первое непрочитанное сообщение (#001) появилось в таблице, а ниже окна — кнопка разрыва gapBefore
-      await expect(
-        page2.locator('table#chatMessages .chat-message').filter({hasText:`${batchTag} #001`}).first()
-      ).toBeVisible({timeout:15_000});
+      const goFirst=unreadModal.getByRole('button',{name:'Перейти к первому непрочитанному'});
+      const firstThree=insertedIds.slice(0,3),visibleId=insertedIds[83];
+      const message=(id:number)=>page2.locator(`#chatMessages .chat-message[data-msgid="${id}"]`);
+      await duringChatReply(page2,'getFirstNoReadMsg',chat12Id,()=>goFirst.click(),async ()=>{
+        // Первые три строки пока есть только в ответе. Удаление строки из открытой части
+        // тем же событием позволяет дождаться его обработки до возврата истории.
+        await expect(message(firstThree[0])).toHaveCount(0);
+        const msgIds=[...firstThree,visibleId];
+        expect(await callPageWebRtc(page1,{
+          type:'chatDelMsgs',params:{groupId:chat12Id,msgIds}
+        })).toEqual({ids:msgIds});
+        await expectMessageDeleted(page2,String(visibleId));
+      });
+      await expect(unreadModal).toBeHidden();
+      for (const id of firstThree) {
+        await expectMessageDeleted(page2,String(id));
+        await expect(message(id)).toHaveAttribute('data-msgstate','-1');
+      }
+      // Прокрутка идёт к первому оставшемуся непрочитанному (#004).
+      await expect(message(insertedIds[3])).toBeInViewport({timeout:15_000});
+      await expect(message(firstThree[0])).not.toBeInViewport();
 
       const gapButtons=page2.locator('table#chatMessages div.prevMsg button').filter({hasText:'Загрузить ещё'});
       await expect(gapButtons).toHaveCount(1);

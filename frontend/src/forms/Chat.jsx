@@ -525,7 +525,7 @@ function Chat(props) {
   
   //isGoToTarget - переход к сообщению из поиска: прокрутка afterLoadRows сразу к targetId (картинки
   //подгруженных сообщений не ждём) и ответ - после неё, иначе она перебила бы прокрутку к найденному сообщению
-  const getPrevMsgs=async (targetId,isGoToTarget,history,historyLoad)=>{
+  const getPrevMsgs=async (targetId,isGoToTarget,unread)=>{
     const table=refTabMsgs.current;
     if ((!table) || (refPrevMsgsTable.current===table)) {
       return false;
@@ -545,10 +545,10 @@ function Chat(props) {
       params.targetId=targetId;
     }
     refPrevMsgsTable.current=table;
-    const load=historyLoad || beginChatLoad(table);
+    const load=unread?.load || beginChatLoad(table);
     try {
       // При переходе к первому непрочитанному сервер уже вернул нужную часть истории.
-      let res=history;
+      let res=unread?.history;
       if (!res) {
         refLoading.current.handleShow();
         try {
@@ -577,14 +577,20 @@ function Chat(props) {
           const kept=(inside)?prev.rows:prev.rows.slice(1);
           return {rows:mergeChatRows(older,kept.map(r=>(r.id===first.id)?{...r,gapBefore:(res.next===1)}:r))};
         },()=>{
-          table.props.obj.afterLoadRows(undefined,undefined,anchor,resolve);
+          // Aside сам выберет актуальное непрочитанное. Вторая прокрутка увела бы к старому id.
+          if (unread) {
+            resolve(true);
+          }
+          else {
+            table.props.obj.afterLoadRows(undefined,undefined,anchor,resolve);
+          }
         });
       });
     } catch (err) {
       console.error('Ошибка подгрузки истории чата:',err);
       return false;
     } finally {
-      if (!historyLoad) {
+      if (!unread?.load) {
         load.finish();
       }
       if (refPrevMsgsTable.current===table) {
