@@ -598,6 +598,43 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     ]);
   });
 
+  test('Пересечение страниц истории сохраняет реакции последней версии и подтверждения доставки и прочтения',async ()=>{
+    await loadGen(page1);
+    const result=await page1.evaluate(async ()=>{
+      const source='/src/forms/chatSync.js';
+      const {beginChatLoad,mergeChatSnapshot}=await import(source);
+      const t1='2026-01-01 10:00:00+00',t2='2026-01-01 10:00:00.000001+00';
+      const message={txt:'без правок',stage:1,insdate:t1,reacts:null,state:-1};
+      const first=[
+        {...message,id:1},
+        {...message,id:2,reacts:{like:[3]}},
+        {...message,id:3,state:1},
+        {...message,id:4,state:2}
+      ];
+      const second=[
+        {...message,id:1,insdate:t2,reacts:{like:[3]}},
+        {...message,id:2,insdate:t2},
+        {...message,id:3,state:2},
+        {...message,id:4}
+      ];
+      const merge=(reverse:boolean,late:boolean)=>{
+        const [rows,current]=(reverse)?[second,first]:[first,second];
+        const load=beginChatLoad({state:{rows:(late)?[]:current}});
+        load.finish();
+        return mergeChatSnapshot(new Map(),current,{rows,hasPrev:false},load);
+      };
+      return [merge(false,false),merge(true,false),merge(false,true),merge(true,true)];
+    });
+    for (const rows of result) {
+      expect(rows).toMatchObject([
+        {id:1,reacts:{like:[3]},state:-1},
+        {id:2,reacts:null,state:-1},
+        {id:3,state:2},
+        {id:4,state:-1}
+      ]);
+    }
+  });
+
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{
     await openAppLoggedIn(page1,USERS[1]);
     await openAppLoggedIn(page2,USERS[2]);
