@@ -1,4 +1,4 @@
-import {test,expect,Page} from '@playwright/test';
+import {test,expect,Locator,Page} from '@playwright/test';
 import {
   loadGen,
   blurPage,
@@ -53,16 +53,84 @@ let page1:Page;
 let page2:Page;
 let chat12Id=0;
 
-// Вызов метода через подключённый экземпляр ws.js на странице
-async function callPageApi(page:Page,method:string,args:any[]=[]):Promise<any> {
-  return await page.evaluate(`(async()=>{
+// Используем те же экземпляры модулей, что и приложение, включая параметры версии Vite.
+const loadWs=`
     const code=await (await fetch('/src/system.js')).text();
     const m=code.match(/["']([^"']*\\/src\\/ws\\.js(?:\\?[^"']*)?)["']/);
     const ws=await import((m)?m[1]:'/src/ws.js');
+`;
+
+async function callPageApi(page:Page,method:string,args:any[]=[]):Promise<any> {
+  return await page.evaluate(`(async()=>{
+    ${loadWs}
     const fn=ws.apiStr[${JSON.stringify(method)}];
     if (typeof fn!=='function') throw new Error('Нет метода '+${JSON.stringify(method)});
     return await fn(...${JSON.stringify(args)});
   })()`);
+}
+
+// Останавливаем только таймер, который приложение ставит внутри настоящего
+// IntersectionObserver при появлении заданного сообщения. Сеть и рендер продолжают работать.
+async function holdPendingRead(page:Page,groupId:number,text:string) {
+  type ChatApi={delMsgsStateUser:(gid:number,ids:number[])=>Promise<unknown>};
+  const chat=await page.evaluateHandle<ChatApi>(`(async()=>{${loadWs} return ws.api.chat;})()`);
+  try {
+    return await page.evaluateHandle(({api,groupId,text})=>{
+      const originalRead=api.delMsgsStateUser;
+      const reads:number[][]=[];
+      let flush:(()=>void)|undefined;
+      const Observer=window.IntersectionObserver;
+      try {
+        window.IntersectionObserver=class extends Observer {
+          constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit) {
+            super((entries,observer)=>{
+              const incoming=entries.some(e=>(e.intersectionRatio>0) && (e.target.textContent?.includes(text)));
+              if (!incoming) {
+                return callback(entries,observer);
+              }
+              const schedule=window.setTimeout;
+              try {
+                window.setTimeout=((fn:TimerHandler,ms:number,...args:any[])=>{
+                  if ((ms===1000) && (typeof fn==='function')) {
+                    flush=()=>fn(...args);
+                    return -1;
+                  }
+                  return schedule(fn,ms,...args);
+                }) as typeof window.setTimeout;
+                callback(entries,observer);
+              } finally {
+                window.setTimeout=schedule;
+              }
+            },options);
+          }
+        };
+        document.dispatchEvent(new Event('visibilitychange'));
+      } finally {
+        window.IntersectionObserver=Observer;
+      }
+      api.delMsgsStateUser=(gid:number,ids:number[])=>{
+        if (gid===groupId) {
+          reads.push(ids);
+        }
+        return originalRead(gid,ids);
+      };
+      return {
+        ready:()=>!!flush,
+        run:async ()=>{
+          if (!flush) {
+            throw new Error('Таймер автопрочтения не установлен');
+          }
+          flush();
+          // markChatRead ставит вызов API в цепочку промисов для чата.
+          await Promise.resolve();
+          return reads;
+        },
+        restore:()=>{api.delMsgsStateUser=originalRead;}
+      };
+    },{api:chat,groupId,text});
+  } finally {
+    await chat.dispose();
+  }
 }
 
 // Загрузка должна завершиться для всех модулей стартовой страницы, включая импорты Vite.
@@ -645,12 +713,16 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     await openAppLoggedIn(page2,USERS[2]);
     await openAppLoggedIn(page1,USERS[1]);
     await page1.bringToFront();
-    await openChatWithContact(page1,USERS[2].fio);
-    // Aside.handleHashChange нормализует '#chat/<id>' через getAppHash и не обрезает last_menu до 'hat/<id>'.
-    await expect.poll(async ()=>(await query.find0({
+    // До клика сохраняем другой маршрут, иначе в БД уже может быть нужный чат.
+    const lastMenu=async ()=>(await query.find0({
       sql:'SELECT last_menu FROM rep_users WHERE user_id=$1',
       params:[IDS[1]]
-    }))[0]?.last_menu,{timeout:10_000}).toBe(`chat/${chat12Id}`);
+    }))[0]?.last_menu;
+    await goToContacts(page1);
+    await page1.evaluate(()=>{window.location.hash='videochatgen';});
+    await expect.poll(lastMenu,{timeout:10_000}).toBe('videochatgen');
+    await openChatWithContact(page1,USERS[2].fio);
+    await expect.poll(lastMenu,{timeout:10_000}).toBe(`chat/${chat12Id}`);
     const send=async (txt:string,edit=0)=>{
       const result=await callPageApi(page2,'webRtc',[{
         type:'chatSendMsgTxt',params:{groupId:chat12Id,type:1,edit,txt}
@@ -664,14 +736,25 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     await bubble.scrollIntoViewIfNeeded();
     await expect(bubble).toHaveAttribute('data-msgstate','-1',{timeout:10_000});
 
-    // При сохранении прежнего текста React может обновить лишь data-msgstate.
-    // Ждём снятия новой отметки в БД, чтобы не принять за успех старое значение в DOM.
-    expect(await send(text,id)).toBe(id);
-    await expect.poll(()=>query.find0({
-      sql:'SELECT state FROM chat_msgs_state WHERE msg_id=$1 AND user_id=$2',
-      params:[id,IDS[1]]
-    }),{timeout:10_000}).toHaveLength(0);
-    await expect(bubble).toHaveAttribute('data-msgstate','-1');
+    // При прежнем тексте React может обновить лишь data-msgstate. Высокое
+    // сообщение должно прочитаться и при видимости меньше половины строки.
+    const tall=await page1.addStyleTag({content:`#chatMessages .chat-message[data-msgid="${id}"] { min-height: 220vh; }`});
+    try {
+      await bubble.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await expect(bubble).toBeInViewport();
+      await expect(bubble).not.toBeInViewport({ratio:0.5});
+      expect(await send(text,id)).toBe(id);
+      // Ждём снятия отметки в БД, чтобы не принять за успех старое значение в DOM.
+      await expect.poll(()=>query.find0({
+        sql:'SELECT state FROM chat_msgs_state WHERE msg_id=$1 AND user_id=$2',
+        params:[id,IDS[1]]
+      }),{timeout:10_000}).toHaveLength(0);
+      await expect(bubble).toHaveAttribute('data-msgstate','-1');
+    } finally {
+      await tall.evaluate(el=>el.parentNode?.removeChild(el));
+      await tall.dispose();
+    }
+    await bubble.scrollIntoViewIfNeeded();
 
     const original=page1.url();
     const edited=`edit_during_switch_${TIMESTAMP}`;
@@ -715,7 +798,8 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     // Проверка нормализации хэша и видимости чата на всех граничных вариантах адреса.
     const original=page1.url();
     const hashCheck=await page1.evaluate(async (orig)=>{
-      const source='/src/store/pwaInstallButton.js';
+      const code=await (await fetch('/src/system.js')).text();
+      const source=code.match(/["']([^"']*\/src\/store\/pwaInstallButton\.js(?:\?[^"']*)?)["']/)?.[1] || '/src/store/pwaInstallButton.js';
       const {getAppHash,isContactsVisible}=await import(source);
       const cases=['','#/','#chat/5','#/chat/5','#videochatgen','#chat/abc','#/settings'];
       const out:Array<{raw:string;norm:string;vis:boolean;vis5:boolean;vis6:boolean}>=[];
@@ -760,18 +844,15 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     const pendingText=`pending_read_${TIMESTAMP}`;
     const pendingEdited=`pending_edited_${TIMESTAMP}`;
     const otherText=`pending_other_${TIMESTAMP}`;
-    const idPending=await send(pendingText);
-    const pendingBubble=page1.locator(`#chatMessages .other-message[data-msgid="${idPending}"]`);
-    await expect(pendingBubble).toBeVisible({timeout:15_000});
-    await pendingBubble.scrollIntoViewIfNeeded();
-    await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
-    // Ждём два кадра рендера, чтобы IntersectionObserver поставил idPending в очередь (до срабатывания 1000 мс).
-    await page1.evaluate(()=>new Promise<void>(resolve=>
-      requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,50)))
-    ));
-
-    let idOther=0;
+    const gate=await holdPendingRead(page1,chat12Id,pendingText);
+    let idPending:number,idOther:number,pendingBubble:Locator;
     try {
+      idPending=await send(pendingText);
+      pendingBubble=page1.locator(`#chatMessages .other-message[data-msgid="${idPending}"]`);
+      await expect(pendingBubble).toBeVisible({timeout:15_000});
+      await pendingBubble.scrollIntoViewIfNeeded();
+      await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
+      await expect.poll(()=>gate.evaluate(g=>g.ready()),{timeout:10_000}).toBe(true);
       await page1.evaluate(gid=>history.replaceState(history.state,'',`#/chat/${gid}`),chat12Id+1);
       expect(await send(pendingEdited,idPending)).toBe(idPending);
       idOther=await send(otherText);
@@ -779,8 +860,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await expect(pendingBubble).toContainText(pendingEdited,{timeout:10_000});
       await expect(otherBubble).toBeAttached({timeout:10_000});
       await expectImitatedPush(page1,/Новое сообщение/,new RegExp(pendingEdited));
-      // Ждём дольше 1000 мс — исходный таймер pendingReads точно сработал.
-      await page1.waitForTimeout(1500);
+      expect(await gate.evaluate(g=>g.run()),'Отменённая очередь не должна отправлять даже пустой список id').toEqual([]);
       await expect(pendingBubble).toHaveAttribute('data-msgstate','2');
       await expect(otherBubble).toHaveAttribute('data-msgstate','2');
       const unreadRows=await query.find0({
@@ -789,6 +869,8 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       });
       expect(unreadRows.map((r:any)=>+r.msg_id)).toEqual([idPending,idOther].sort((a,b)=>a-b));
     } finally {
+      await gate.evaluate(g=>g.restore());
+      await gate.dispose();
       await page1.evaluate(url=>{
         history.replaceState(history.state,'',url);
         document.dispatchEvent(new Event('visibilitychange'));
@@ -826,7 +908,38 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       sql:'SELECT msg_id FROM chat_msgs_state WHERE msg_id=ANY($1::numeric[]) AND user_id=$2',
       params:[fwdIds,IDS[1]]
     }),{timeout:10_000}).toHaveLength(0);
-    expect((await getImitatedPushes(page1)).filter(p=>p.options?.body?.includes(fwdComment))).toHaveLength(0);
+    expect((await getImitatedPushes(page1)).filter(p=>p.options?.data?.groupId===chat12Id)).toHaveLength(0);
+
+    // React может добавить каждую строку отдельной мутацией. Вставка фрагмента
+    // гарантирует один список addedNodes. До отрисовки удаляем копии строк.
+    const observed=await page1.locator('#chatMessages').evaluate(async (table,ids)=>{
+      const fragment=document.createDocumentFragment();
+      const copies=ids.map(id=>{
+        const row=table.querySelector(`.chat-message[data-msgid="${id}"]`)!.closest('tr')!.cloneNode(true) as HTMLElement;
+        row.hidden=true;
+        row.querySelector<HTMLElement>('.chat-message')!.dataset.msgstate='2';
+        fragment.append(row);
+        return row;
+      });
+      const seen=new Set<number>();
+      const observe=IntersectionObserver.prototype.observe;
+      try {
+        IntersectionObserver.prototype.observe=function(node) {
+          if (copies.some(row=>row.contains(node))) {
+            seen.add(Number(node.getAttribute('data-msgid')));
+            return;
+          }
+          observe.call(this,node);
+        };
+        table.querySelector('tbody')!.append(fragment);
+        await Promise.resolve();
+        return Array.from(seen);
+      } finally {
+        IntersectionObserver.prototype.observe=observe;
+        copies.forEach(row=>row.remove());
+      }
+    },fwdIds);
+    expect(observed).toEqual(fwdIds);
   });
 
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{
@@ -842,10 +955,16 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     await sendMessage(page2,msgBase);
     await waitForIncomingMessage(page1,msgBase);
 
-    // Отслеживаем ping/pong на сокете page1
+    // Запоминаем только признак видимости из кадра авторизации.
     const pongs:string[]=[];
+    const authVisibility:boolean[]=[];
     const onWs=(socket:any)=>{
       if (new URL(socket.url()).pathname.endsWith('/api')) {
+        socket.on('framesent',({payload}:{payload:string|Buffer})=>{
+          if ((typeof payload==='string') && (payload.startsWith('auth,'))) {
+            authVisibility.push(JSON.parse(payload.slice('auth,'.length)).visContacts);
+          }
+        });
         socket.on('framereceived',({payload}:{payload:string|Buffer})=>{
           if (typeof payload==='string' && payload.startsWith('pong,')) {
             pongs.push(payload);
@@ -908,8 +1027,11 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       });
       const blank=await blurPage(page1,env.contexts[0]);
       try {
+        authVisibility.length=0;
         await env.contexts[0].setOffline(false);
         await expect(banner).toBeHidden({timeout:20_000});
+        await expect.poll(()=>authVisibility.length).toBeGreaterThan(0);
+        expect(authVisibility.every(visible=>visible===false)).toBe(true);
         // Синхронизация истории в фоне не должна снимать отметку непрочитанного.
         const missed=page1.locator('#chatMessages .other-message').filter({hasText:msgMissed2});
         await expect(missed).toHaveAttribute('data-msgstate',/^[12]$/,{timeout:20_000});

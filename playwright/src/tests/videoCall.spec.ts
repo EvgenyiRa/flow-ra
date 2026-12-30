@@ -124,7 +124,9 @@ const F3 = USERS[3].fio;
 const GROUP_NAME = `Звонки группа ${TIMESTAMP}`;
 
 async function expectCompactControls(page: Page): Promise<void> {
-  const controls=callOverlay(page).locator('.vc-controls');
+  const overlay=callOverlay(page);
+  await expect(overlay).toHaveClass(/\bvcw-min\b/);
+  const controls=overlay.locator('.vc-controls');
   await expect(controls).toBeVisible();
   const layout=await controls.evaluate(bar=>{
     const box=bar.getBoundingClientRect();
@@ -135,11 +137,13 @@ async function expectCompactControls(page: Page): Promise<void> {
       // На скриншоте плитка закрывала верх кнопок, хотя они считались видимыми.
       const hit=(y: number)=>document.elementFromPoint(r.left+r.width/2,y)?.closest('button')===btn;
       return (r.width<32) || (Math.abs(r.width-r.height)>1) || (r.left<box.left) || (r.right>box.right) ||
-        (!icon) || (icon.width<14) || (icon.height<14) || (!hit(r.top+4)) || (!hit(r.bottom-4));
+        (!icon) || (icon.width<14) || (icon.height<14) || (icon.left<r.left) || (icon.right>r.right) ||
+        (icon.top<r.top) || (icon.bottom>r.bottom) || (!hit(r.top+4)) || (!hit(r.bottom-4));
     });
-    return {count:buttons.length,broken:broken.map(btn=>btn.title)};
+    const canShare=typeof navigator.mediaDevices?.getDisplayMedia==='function';
+    return {count:buttons.length,canShare,broken:broken.map(btn=>btn.title)};
   });
-  expect(layout.count).toBeGreaterThanOrEqual(6);
+  expect(layout.count).toBe((layout.canShare)?7:6);
   expect(layout.broken,'Круглые кнопки со значками доступны по всей высоте').toEqual([]);
 }
 
@@ -1030,9 +1034,10 @@ test.describe('Форма аудио/видео звонка', () => {
         const boxes=tiles.map(t=>t.getBoundingClientRect());
         const avatars=tiles.map(t=>t.querySelector('.vc-avatar')?.getBoundingClientRect());
         return {
-          sameRow:Math.abs(boxes[0].top-boxes[1].top)<=2,
+          sameRow:(Math.abs(boxes[0].top-boxes[1].top)<=2) && (boxes[0].right<=boxes[1].left+1),
           aboveControls:boxes.every(b=>b.bottom<=c.top+1),
-          compactAvatars:avatars.every(a=>(!!a) && (Math.abs(a.width-64)<=1) && (Math.abs(a.height-64)<=1))
+          compactAvatars:avatars.every((a,i)=>(!!a) && (Math.abs(a.width-64)<=1) && (Math.abs(a.height-64)<=1) &&
+            (a.left>=boxes[i].left) && (a.right<=boxes[i].right) && (a.top>=boxes[i].top) && (a.bottom<=boxes[i].bottom))
         };
       });
       expect(gridLayout).toEqual({sameRow:true,aboveControls:true,compactAvatars:true});
