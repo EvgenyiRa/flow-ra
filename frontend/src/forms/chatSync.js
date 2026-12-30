@@ -159,6 +159,10 @@ function mergeReactions(before,current,fresh) {
   return (Object.keys(result).length)?result:null;
 }
 
+// getMsgs возвращает время версии из PostgreSQL в UTC. Сравнение строк сохраняет
+// микросекунды. Время рассылки WebSocket с датой из БД не сравниваем.
+const historyTime=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\+00$/;
+
 function mergeCurrentRows(rows,before,current,load) {
   for (const row of current) {
     const old=before.get(row.id);
@@ -169,7 +173,10 @@ function mergeCurrentRows(rows,before,current,load) {
     if (!fresh) {
       // Добавляем только новые строки. Ранее открытые могли стать недоступны.
       if (!old) {
-        rows.set(row.id,{...applyChatChange(row,load)});
+        // К поздней строке из завершённого запроса применимо только окончательное удаление.
+        const deleted=load?.updates.get(row.id)?.stage===2;
+        const changes=((!load?.rowsAtFinish) || (deleted))?load:undefined;
+        rows.set(row.id,{...applyChatChange(row,changes)});
       }
       continue;
     }
@@ -186,7 +193,14 @@ function mergeCurrentRows(rows,before,current,load) {
       continue;
     }
     if (!old) {
-      if ((row.state===-1) && (row.txt===fresh.txt)) {
+      // В двух параллельных ответах истории один id мог попасть в разные версии текста.
+      if ((row.txt!==fresh.txt) && (historyTime.test(row.insdate)) && (historyTime.test(fresh.insdate))
+          && (row.insdate>fresh.insdate)) {
+        fresh.txt=row.txt;
+        fresh.insdate=row.insdate;
+        fresh.state=row.state;
+      }
+      else if ((row.state===-1) && (row.txt===fresh.txt)) {
         fresh.state=-1;
       }
       continue;
@@ -225,7 +239,7 @@ export function mergeChatSnapshot(before,current,snapshot,load) {
   // Если таблица с тех пор изменилась, применяем только более поздние события.
   if (current!==atFinish) {
     const previous=(atFinish)?new Map(atFinish.map(row=>[row.id,row])):before;
-    mergeCurrentRows(rows,previous,current,(atFinish)?undefined:load);
+    mergeCurrentRows(rows,previous,current,load);
   }
   const loadedEarlier=current.some(row=>(row.id>0) && (row.id<snapshot.rows[0]?.id) && (!before.has(row.id)));
   const hasPrev=(loadedEarlier)?(current[0]?.id===-1):snapshot.hasPrev;

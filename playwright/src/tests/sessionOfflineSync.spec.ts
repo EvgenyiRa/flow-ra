@@ -519,35 +519,45 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         [21,{id:21,stage:1,txt:'parent',insdate:'t1',state:-1}],
         [23,{id:23,stage:1,txt:'v1',insdate:'t1',state:2}]
       ]);
+      const t1='2026-01-01 10:00:00.12345+00',t2='2026-01-01 10:00:00.123456+00';
+      const outsideReply={id:25,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:2,parent_type:1,stage_p:1,txt_p:'outside'};
       const snapAfterFinish={rows:[
+        {id:17,stage:1,txt:'old',insdate:t1,state:2},
+        {id:18,stage:1,txt:'new',insdate:t2,state:2},
         {id:20,stage:1,txt:'v1',insdate:'t1',state:-1},
         {id:21,stage:1,txt:'parent',insdate:'t1',state:-1},
         {id:22,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:21,parent_type:1,stage_p:1,txt_p:'parent'},
         {id:23,stage:1,txt:'v1',insdate:'t1',state:2},
         {id:24,stage:1,txt:'new',insdate:'t1',state:2},
-        {id:25,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:2,parent_type:1,stage_p:1,txt_p:'outside'}
+        outsideReply
       ],hasPrev:false};
       const during=[
         {id:20,stage:1,txt:'v2',insdate:'t2',state:2},
         beforeAfterFinish.get(21)!,
         {id:23,stage:1,txt:'v2',insdate:'t2',state:-1},
         {id:24,stage:1,txt:'new',insdate:'t1',state:2},
-        snapAfterFinish.rows[5]
+        outsideReply
       ];
       const liveTable={state:{rows:during}};
       const loadAfterFinish=beginChatLoad(liveTable);
       recordChatChange(liveTable,[20,23],{txt:'v2',insdate:'t2',state:2});
       recordChatChange(liveTable,[],{state:-1},23);
+      recordChatChange(liveTable,[16],deletedMessage);
       loadAfterFinish.finish();
       const currentAfterFinish=[
+        // После finish пришла история. Удаление окончательно даже для строки вне снимка.
+        {...incoming,id:16},
+        // Для пересекающихся страниц проверяем оба порядка версий с разницей в микросекунды.
+        {id:17,stage:1,txt:'new',insdate:t2,state:2},
+        {id:18,stage:1,txt:'old',insdate:t1,state:2},
+        // Поздняя строка с id<=readThrough не должна терять state:2.
+        {id:19,stage:1,txt:'loaded-after-finish',insdate:'t3',state:2},
         {id:20,stage:1,txt:'v3',insdate:'t3',state:-1},
         {id:21,stage:2,txt:'',insdate:'t2',state:-1,reacts:null},
         // Возврат к исходному тексту — новая правка, которая снова требует прочтения.
         {id:23,stage:1,txt:'v1',insdate:'t3',state:2},
         {id:24,stage:1,txt:'newer',insdate:'t2',state:2},
-        {...snapAfterFinish.rows[5],stage_p:2,txt_p:''},
-        // Подгруженная после load.finish() строка с id<=readThrough не должна терять state:2.
-        {id:19,stage:1,txt:'loaded-after-finish',insdate:'t3',state:2}
+        {...outsideReply,stage_p:2,txt_p:''}
       ];
       const afterFinish=mergeChatSnapshot(beforeAfterFinish,currentAfterFinish,snapAfterFinish,loadAfterFinish);
       return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0],afterFinish};
@@ -568,6 +578,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     expect(result.other[0]).toMatchObject({stage:1,txt:'исходный',state:1});
     expect(result.original).toMatchObject({stage:1,txt:'исходный',state:1});
     expect(result.afterFinish).toMatchObject([
+      {id:16,...deleted},
+      {id:17,txt:'new',insdate:'2026-01-01 10:00:00.123456+00',state:2},
+      {id:18,txt:'new',insdate:'2026-01-01 10:00:00.123456+00',state:-1},
       {id:19,txt:'loaded-after-finish',state:2},
       {id:20,txt:'v3',insdate:'t3',state:-1},
       {id:21,...deleted},
