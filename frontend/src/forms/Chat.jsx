@@ -525,7 +525,7 @@ function Chat(props) {
   
   //isGoToTarget - переход к сообщению из поиска: прокрутка afterLoadRows сразу к targetId (картинки
   //подгруженных сообщений не ждём) и ответ - после неё, иначе она перебила бы прокрутку к найденному сообщению
-  const getPrevMsgs=async (targetId,isGoToTarget,history)=>{
+  const getPrevMsgs=async (targetId,isGoToTarget,history,historyLoad)=>{
     const table=refTabMsgs.current;
     if ((!table) || (refPrevMsgsTable.current===table)) {
       return false;
@@ -545,7 +545,7 @@ function Chat(props) {
       params.targetId=targetId;
     }
     refPrevMsgsTable.current=table;
-    const load=beginChatLoad(table);
+    const load=historyLoad || beginChatLoad(table);
     try {
       // При переходе к первому непрочитанному сервер уже вернул нужную часть истории.
       let res=history;
@@ -584,7 +584,9 @@ function Chat(props) {
       console.error('Ошибка подгрузки истории чата:',err);
       return false;
     } finally {
-      load.finish();
+      if (!historyLoad) {
+        load.finish();
+      }
       if (refPrevMsgsTable.current===table) {
         refPrevMsgsTable.current=null;
       }

@@ -149,7 +149,9 @@ function mergeReactions(before,current,fresh) {
 
 export function mergeChatSnapshot(before,current,snapshot,load) {
   const now=Date.now();
-  const rows=new Map(snapshot.rows.map(row=>[row.id,{...row,_timestamp:now}]));
+  // Сначала накладываем события времени загрузки на снимок, чтобы более свежие
+  // изменения в current (в т.ч. после load.finish) не откатывались устаревшим load.
+  const rows=new Map(applyChatChanges(snapshot.rows,load).map(row=>[row.id,{...row,_timestamp:now}]));
   let hasPrev=snapshot.hasPrev;
   for (const row of current) {
     const old=before.get(row.id);
@@ -163,11 +165,11 @@ export function mergeChatSnapshot(before,current,snapshot,load) {
         hasPrev=(current[0]?.id===-1);
       }
       if (!fresh) {
-        rows.set(row.id,row);
+        rows.set(row.id,(row.stage===2)?{...row,...deletedMessage}:row);
         continue;
       }
-      if (row.stage===2) {
-        fresh.stage=2;
+      if ((fresh.stage===2) || (row.stage===2)) {
+        Object.assign(fresh,deletedMessage);
       }
       else if (row.state===-1) {
         fresh.state=-1;
@@ -183,22 +185,28 @@ export function mergeChatSnapshot(before,current,snapshot,load) {
     }
     // Удаление окончательно, его не может отменить параллельная реакция или правка.
     if ((fresh.stage===2) || (row.stage===2)) {
-      fresh.stage=2;
+      Object.assign(fresh,deletedMessage);
       continue;
-    }
-    if (row.state!==old.state) {
-      fresh.state=row.state;
     }
     for (const field of ['txt','insdate','stage']) {
       if (row[field]!==old[field]) {
         fresh[field]=row[field];
       }
     }
+    if ((row.state!==old.state) || ((row.state===-1) && (row.txt===fresh.txt) && (row.insdate===fresh.insdate))) {
+      fresh.state=row.state;
+    }
     if (row.reacts!==old.reacts) {
       fresh.reacts=mergeReactions(old.reacts,row.reacts,fresh.reacts);
     }
   }
-  const next=applyChatChanges([...rows.values()],load).sort((a,b)=>a.id-b.id);
+  const next=[...rows.values()].map(row=>{
+    if ((row.parent_type===1) && ((rows.get(row.parent_id)?.stage===2) || (load?.updates.get(row.parent_id)?.stage===2))
+        && ((row.stage_p!==2) || (row.txt_p!==''))) {
+      return {...row,stage_p:2,txt_p:''};
+    }
+    return row;
+  }).sort((a,b)=>a.id-b.id);
   if ((hasPrev) && (next.length)) {
     next.unshift({id:-1,txt:'',type:-1});
   }

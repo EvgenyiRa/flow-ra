@@ -512,7 +512,25 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       anotherChat.finish();
       recordChatChange(table,[13],deletedMessage);
       const merge=(load:unknown)=>mergeChatSnapshot(new Map(),live,snapshot,load);
-      return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0]};
+      // Изменения в таблице после load.finish() не должны откатываться устаревшим load.
+      const beforeAfterFinish=new Map([
+        [20,{id:20,stage:1,txt:'v1',insdate:'t1',state:-1}],
+        [21,{id:21,stage:1,txt:'parent',insdate:'t1',state:-1}]
+      ]);
+      const snapAfterFinish={rows:[
+        {id:20,stage:1,txt:'v1',insdate:'t1',state:-1},
+        {id:21,stage:1,txt:'parent',insdate:'t1',state:-1},
+        {id:22,stage:1,txt:'reply',insdate:'t1',state:1,parent_id:21,parent_type:1,stage_p:1,txt_p:'parent'}
+      ],hasPrev:false};
+      const loadAfterFinish=beginChatLoad(table);
+      recordChatChange(table,[20],{txt:'v2',insdate:'t2',state:2});
+      loadAfterFinish.finish();
+      const currentAfterFinish=[
+        {id:20,stage:1,txt:'v3',insdate:'t3',state:-1},
+        {id:21,stage:2,txt:'',insdate:'t2',state:-1,reacts:null}
+      ];
+      const afterFinish=mergeChatSnapshot(beforeAfterFinish,currentAfterFinish,snapAfterFinish,loadAfterFinish);
+      return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0],afterFinish};
     });
     const deleted={stage:2,txt:'',reacts:null,state:-1};
     expect(result.rows).toMatchObject([
@@ -527,6 +545,11 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     expect(result.parallel[1].state).toBe(1);
     expect(result.other[0]).toMatchObject({stage:1,txt:'исходный',state:1});
     expect(result.original).toMatchObject({stage:1,txt:'исходный',state:1});
+    expect(result.afterFinish).toMatchObject([
+      {id:20,txt:'v3',insdate:'t3',state:-1},
+      {id:21,...deleted},
+      {id:22,stage_p:2,txt_p:''}
+    ]);
   });
 
   test('3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов',async ()=>{

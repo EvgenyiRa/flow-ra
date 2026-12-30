@@ -65,6 +65,7 @@ import {
   getPhotoGroupSrc
 } from './forms/Settings';
 import {getRefTabMsgsGlob,markChatRead,scrollToMessage,showChatMsg} from './forms/Chat';
+import {beginChatLoad} from './forms/chatSync.js';
 import SearchMsgs,{searchMsgsInputId} from './forms/SearchMsgs';
 import {startVideoCall,inviteToCall,canInviteToCall} from './forms/VideoChat';
 
@@ -538,16 +539,22 @@ const getMsgsCountBlock=(row)=>{
                           }
                           const hasGaps=table.state.rows.some(r=>r.gapBefore),
                                 lastId=(hasGaps)?table.state.rows.at(-1).id+1:first.id;
-                          const res=await api.chat.getFirstNoReadMsg(row.chat_groups_id,lastId);
-                          if ((!isCurrent()) || (res?.err) || (!Array.isArray(res?.rows)) ||
-                              (table.state.rows.find(item=>item.id>0)?.id!==first.id)) {
-                            return;
-                          }
-                          if ((res.rows.length>0) && (!table.state.rows.some(r=>r.id===res.firstId))) {
-                            const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,(hasGaps)?undefined:res);
-                            if ((!loaded) || (!isCurrent())) {
+                          const load=(hasGaps)?null:beginChatLoad(table);
+                          let res;
+                          try {
+                            res=await api.chat.getFirstNoReadMsg(row.chat_groups_id,lastId);
+                            if ((!isCurrent()) || (res?.err) || (!Array.isArray(res?.rows)) ||
+                                (table.state.rows.find(item=>item.id>0)?.id!==first.id)) {
                               return;
                             }
+                            if ((res.rows.length>0) && (!table.state.rows.some(r=>r.id===res.firstId))) {
+                              const loaded=await table.props.obj.getPrevMsgs(res.firstId,true,(hasGaps)?undefined:res,load);
+                              if ((!loaded) || (!isCurrent())) {
+                                return;
+                              }
+                            }
+                          } finally {
+                            load?.finish();
                           }
                           const unread=res.firstId??table.state.rows.find(item=>item.state>-1)?.id;
                           if (unread!==undefined) {
