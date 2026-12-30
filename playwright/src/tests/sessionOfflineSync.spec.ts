@@ -80,40 +80,44 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
       const reads:number[][]=[];
       let flush:(()=>void)|undefined;
       const Observer=window.IntersectionObserver;
-      try {
-        window.IntersectionObserver=class extends Observer {
-          constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit) {
-            super((entries,observer)=>{
-              const incoming=entries.some(e=>(e.intersectionRatio>0) && (e.target.textContent?.includes(text)));
-              if (!incoming) {
-                return callback(entries,observer);
-              }
-              const schedule=window.setTimeout;
-              try {
-                window.setTimeout=((fn:TimerHandler,ms:number,...args:any[])=>{
-                  if ((ms===1000) && (typeof fn==='function')) {
-                    flush=()=>fn(...args);
-                    return -1;
-                  }
-                  return schedule(fn,ms,...args);
-                }) as typeof window.setTimeout;
-                callback(entries,observer);
-              } finally {
-                window.setTimeout=schedule;
-              }
-            },options);
-          }
-        };
-        document.dispatchEvent(new Event('visibilitychange'));
-      } finally {
-        window.IntersectionObserver=Observer;
-      }
+      // Держим обёртку до restore(): отложенный markVisibleMessages() после getMsgs/afterLoadRows
+      // иначе пересоздал бы нативный IntersectionObserver и потерял перехват таймера.
+      window.IntersectionObserver=class extends Observer {
+        constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit) {
+          super((entries,observer)=>{
+            const incoming=(!flush) && entries.some(e=>(e.intersectionRatio>0) && (e.target.textContent?.includes(text)));
+            if (!incoming) {
+              return callback(entries,observer);
+            }
+            const schedule=window.setTimeout;
+            try {
+              window.setTimeout=((fn:TimerHandler,ms:number,...args:any[])=>{
+                if ((ms===1000) && (typeof fn==='function')) {
+                  flush=()=>fn(...args);
+                  return -1;
+                }
+                return schedule(fn,ms,...args);
+              }) as typeof window.setTimeout;
+              callback(entries,observer);
+            } finally {
+              window.setTimeout=schedule;
+            }
+          },options);
+        }
+      };
       api.delMsgsStateUser=(gid:number,ids:number[])=>{
         if (gid===groupId) {
           reads.push(ids);
         }
         return originalRead(gid,ids);
       };
+      try {
+        document.dispatchEvent(new Event('visibilitychange'));
+      } catch (err) {
+        window.IntersectionObserver=Observer;
+        api.delMsgsStateUser=originalRead;
+        throw err;
+      }
       return {
         ready:()=>!!flush,
         run:async ()=>{
@@ -122,10 +126,13 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
           }
           flush();
           // markChatRead ставит вызов API в цепочку промисов для чата.
-          await Promise.resolve();
+          await new Promise(resolve=>setTimeout(resolve,0));
           return reads;
         },
-        restore:()=>{api.delMsgsStateUser=originalRead;}
+        restore:()=>{
+          window.IntersectionObserver=Observer;
+          api.delMsgsStateUser=originalRead;
+        }
       };
     },{api:chat,groupId,text});
   } finally {
