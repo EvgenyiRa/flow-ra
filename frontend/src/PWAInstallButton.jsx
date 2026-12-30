@@ -1,6 +1,7 @@
 import {useState,useEffect} from 'react';
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './components/modalExitGuard.js';
 import {FiDownload,FiShare} from 'react-icons/fi';
 import usePwaInstallButton from './store/pwaInstallButton';
 import {isSafari,isAppleMobile} from './browser.js';
@@ -54,7 +55,7 @@ function PWAInstallButton() {
       <Button type="button" onClick={install} style={{margin:'auto auto 0'}}>
         <FiDownload aria-hidden="true" className="mr-1"/>{tx('pwa.install')}
       </Button>
-      <Modal show={showGuide} centered onHide={close}
+      <Modal {...modalExitProps} show={showGuide} centered onHide={close}
         dialogClassName="pwa-install-dialog" aria-labelledby="pwa-install-title">
         <Modal.Header closeButton>
           <img src="/apple-touch-icon.png" alt="" width="46" height="46"/>

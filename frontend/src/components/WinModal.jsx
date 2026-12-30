@@ -2,6 +2,7 @@ import React from 'react';
 
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './modalExitGuard.js';
 import {tx} from '../i18n.js';
 
 class WinModal extends React.Component {
@@ -62,6 +63,7 @@ class WinModal extends React.Component {
       };
         return (
           <Modal 
+            {...modalExitProps}
             size={this.state.size} 
             show={this.state.modalShow}
             onHide={() =>{

@@ -982,6 +982,8 @@ test.describe('Форма аудио/видео звонка', () => {
       const panel = await openPeoplePanel(page1);
       await expect(panel.locator('.vc-pp-section').filter({ hasText: 'Вызываются' })).toBeVisible();
       await expect(peopleRow(page1, F3).locator('.vc-pp-ringing')).toHaveText('вызов...');
+      // inviteToCallFromContacts разворачивает окно звонка — сворачиваем его для проверки компактной раскладки.
+      await minimizeCall(page1);
       await expectCompactControls(page1);
       const panelLayout=await callOverlay(page1).evaluate(overlay=>{
         const o=overlay.getBoundingClientRect();

@@ -1,5 +1,6 @@
 import React from "react";
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './modalExitGuard.js';
 import MultiselectBoot from './MultiselectBoot';
 import BootstrapInput from './BootstrapInput';
 import {tx,getLang} from '../i18n.js';
@@ -10321,6 +10322,7 @@ class EmojiPicker extends React.Component {
     return (
       <div className="emoji-picker">
         <Modal 
+          {...modalExitProps}
           size="xl" 
           show={this.state.modalShow}
           onHide={() =>{

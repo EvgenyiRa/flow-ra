@@ -2,6 +2,7 @@ import React from 'react';
 import Modal from 'react-bootstrap/Modal';
 import Button from 'react-bootstrap/Button';
 import {tx,txs} from '../i18n.js';
+import {modalExitProps} from './modalExitGuard.js';
 //
 
 import $ from 'jquery';
@@ -54,7 +55,7 @@ class AlertPlus extends React.Component {
 
   render() {
     return (
-      <Modal onEntered={ this.handleShowFocus } size={this.state.size} show={ this.state.show } centered onHide={()=>this.handleClick()} aria-labelledby="contained-modal-title-vcenter">
+      <Modal {...modalExitProps} onEntered={ this.handleShowFocus } size={this.state.size} show={ this.state.show } centered onHide={()=>this.handleClick()} aria-labelledby="contained-modal-title-vcenter">
         <Modal.Header closeButton style={this.state.headerStyle}>
           <Modal.Title id="contained-modal-title-vcenter">
             {this.state.title ?? tx('common.message')}

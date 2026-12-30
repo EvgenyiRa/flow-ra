@@ -1,6 +1,7 @@
 import React from 'react';
 
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './modalExitGuard.js';
 import Spinner from 'react-bootstrap/Spinner';
 import {tx} from '../i18n.js';
 
@@ -88,7 +89,7 @@ class CustomWaitWindow extends React.Component {
 
     render() {
         return (
-          <Modal size={this.state.size} show={this.state.modalShow}
+          <Modal {...modalExitProps} size={this.state.size} show={this.state.modalShow}
                  onHide={() =>{
                            if (!!this.state.handleButtonCancel) {
                                this.state.handleButtonCancel(this)

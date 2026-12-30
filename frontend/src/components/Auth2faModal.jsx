@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './modalExitGuard.js';
 import Button from 'react-bootstrap/Button';
 import Form from 'react-bootstrap/Form';
 import {tx,txs} from '../i18n.js';
@@ -55,6 +56,7 @@ function Auth2faModal({data,onSubmit,onResend,onCancel}) {
 
   return (
     <Modal
+      {...modalExitProps}
       show={!!data}
       size="sm"
       centered

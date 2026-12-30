@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
+import {modalExitProps} from './modalExitGuard.js';
 import {FiBell} from 'react-icons/fi';
 import usePushStore,{preparePush} from '../store/pwaInstallButton';
 import {tx} from '../i18n.js';
@@ -98,6 +99,7 @@ function PushPermission({showPushPrompt}) {
   return (
     <>
       <Modal
+        {...modalExitProps}
         show={(showPushPrompt) && (open)}
         onHide={dismiss}
         centered

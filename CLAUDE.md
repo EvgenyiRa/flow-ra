@@ -98,6 +98,7 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - ws close reason ≤123 bytes UTF-8 else RangeError → wsCloseReason trims; client reason in authRes (sendAuthFail). l1 auth: lock `ipinfo_bk_<ip>` (EX90) released in finally; auth.set/set2faB1 withTimeout(60s)+decodeAuthRes (null → authUnavailableTxt, not checkErr); `socket` in handlers = raw TCP (destroy()).
 - videoCallStop may precede async-decoded callStart/roomJoin reply → pendingCallStops.
 - Unmount: API components set `this._unmounted`, wait via waitApiMethod(method,this). Media outside ws.js stopped on unmount (Chat mediaRecorder, Photo cameraStream); revoke Blob URLs; no components declared inside render.
+- react-bootstrap v1 Modal (dom-helpers/transitionEnd) can stall exiting on child transitionend → pass `{...modalExitProps}` (`components/modalExitGuard.js`) on every `<Modal>`.
 
 ## E2E (Playwright 1.60, 1 worker, mismatch warns)
 run_pw.sh: base local/archive/build (jq), noVNC 7900→auto. /output: l2 configs/services/db_apis+repo_src, env. No lock/test → npm ci --include=dev. VS Code Server → ms-playwright.playwright.
