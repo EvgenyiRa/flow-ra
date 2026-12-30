@@ -537,7 +537,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       const liveTable={state:{rows:during}};
       const loadAfterFinish=beginChatLoad(liveTable);
       recordChatChange(liveTable,[20,23],{txt:'v2',insdate:'t2',state:2});
-      recordChatChange(liveTable,[23],{state:-1});
+      recordChatChange(liveTable,[],{state:-1},23);
       loadAfterFinish.finish();
       const currentAfterFinish=[
         {id:20,stage:1,txt:'v3',insdate:'t3',state:-1},
@@ -545,7 +545,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         // Возврат к исходному тексту — новая правка, которая снова требует прочтения.
         {id:23,stage:1,txt:'v1',insdate:'t3',state:2},
         {id:24,stage:1,txt:'newer',insdate:'t2',state:2},
-        {...snapAfterFinish.rows[5],stage_p:2,txt_p:''}
+        {...snapAfterFinish.rows[5],stage_p:2,txt_p:''},
+        // Подгруженная после load.finish() строка с id<=readThrough не должна терять state:2.
+        {id:19,stage:1,txt:'loaded-after-finish',insdate:'t3',state:2}
       ];
       const afterFinish=mergeChatSnapshot(beforeAfterFinish,currentAfterFinish,snapAfterFinish,loadAfterFinish);
       return {rows:merge(sync),parallel:merge(parallel),other:merge(anotherChat),original:snapshot.rows[0],afterFinish};
@@ -566,6 +568,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     expect(result.other[0]).toMatchObject({stage:1,txt:'исходный',state:1});
     expect(result.original).toMatchObject({stage:1,txt:'исходный',state:1});
     expect(result.afterFinish).toMatchObject([
+      {id:19,txt:'loaded-after-finish',state:2},
       {id:20,txt:'v3',insdate:'t3',state:-1},
       {id:21,...deleted},
       {id:22,stage_p:2,txt_p:''},

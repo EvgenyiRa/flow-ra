@@ -225,7 +225,7 @@ export function mergeChatSnapshot(before,current,snapshot,load) {
   // Если таблица с тех пор изменилась, применяем только более поздние события.
   if (current!==atFinish) {
     const previous=(atFinish)?new Map(atFinish.map(row=>[row.id,row])):before;
-    mergeCurrentRows(rows,previous,current,load);
+    mergeCurrentRows(rows,previous,current,(atFinish)?undefined:load);
   }
   const loadedEarlier=current.some(row=>(row.id>0) && (row.id<snapshot.rows[0]?.id) && (!before.has(row.id)));
   const hasPrev=(loadedEarlier)?(current[0]?.id===-1):snapshot.hasPrev;
