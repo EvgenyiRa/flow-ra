@@ -469,9 +469,13 @@ test.describe('Установка PWA для авторизованного по
       };
       await test.step('Chrome проверяет манифест и предлагает установку до и после входа',async ()=>{
         await expectAbsent();
-        const {installabilityErrors}=await cdp.send('Page.getInstallabilityErrors');
-        expect(installabilityErrors).toEqual([]);
-        expect((await cdp.send('Page.getAppId')).appId).toBe(manifestId);
+        await expect.poll(async ()=>({
+          errors:(await cdp.send('Page.getInstallabilityErrors')).installabilityErrors,
+          appId:(await cdp.send('Page.getAppId')).appId
+        }),{message:'Chrome должен принять манифест без ошибок installability'}).toEqual({
+          errors:[],
+          appId:manifestId
+        });
         await expectOffer();
         await logIn(page,user);
         await expectOffer();
@@ -496,23 +500,32 @@ test.describe('Установка PWA для авторизованного по
             await page.reload({waitUntil:'domcontentloaded'});
             await expectSession(page);
             const online=await launch();
-            await expectSession(online);
-            if (attempt===1) {
-              await waitForOfflineShell(online);
-              await online.close();
-              await context.setOffline(true);
-              let offline:Page;
-              try {
-                offline=await launch();
-                await expect(offline.getByTestId('offline-shell')).toBeVisible({timeout:20_000});
-                await expect(offline.getByTestId('connection-status')).toHaveAttribute('data-status','offline');
-                await expect(offline.locator('.pro-sidebar, #user')).toHaveCount(0);
-                expect(await offline.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
-              } finally {
-                await context.setOffline(false);
+            try {
+              await expectSession(online);
+              if (attempt===1) {
+                await waitForOfflineShell(online);
               }
-              await expectSession(offline);
-              await expect(offline.getByTestId('connection-status')).toBeHidden();
+            } finally {
+              await online.close().catch(()=>{});
+            }
+            if (attempt===1) {
+              await context.setOffline(true);
+              let offline:Page|null=null;
+              try {
+                try {
+                  offline=await launch();
+                  await expect(offline.getByTestId('offline-shell')).toBeVisible({timeout:20_000});
+                  await expect(offline.getByTestId('connection-status')).toHaveAttribute('data-status','offline');
+                  await expect(offline.locator('.pro-sidebar, #user')).toHaveCount(0);
+                  expect(await offline.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
+                } finally {
+                  await context.setOffline(false);
+                }
+                await expectSession(offline);
+                await expect(offline.getByTestId('connection-status')).toBeHidden();
+              } finally {
+                await offline?.close().catch(()=>{});
+              }
             }
             // Проверяем ещё раз перед удалением, чтобы запоздалое событие во вкладке
             // не прошло за новое предложение установки после PWA.uninstall.
