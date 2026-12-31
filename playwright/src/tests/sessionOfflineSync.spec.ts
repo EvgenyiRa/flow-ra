@@ -1470,6 +1470,57 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       const nextWaiting={reloads:reloads2,posted:w4.posted};
       ctrl3.dispose();
 
+      // Холодный старт с ошибкой register() (или вне сети), возврат связи в фоне и восстановление Enter без online.
+      let retryNow=2_000_000,retryOnline=true,retryVis='hidden',retryCalls=0,retryFail=true;
+      const win4=makeEmitter(),doc4=makeEmitter();
+      const conn4=makeStore({status:'offline',reconnectSeq:0});
+      const ctrl4=createSwUpdateController({
+        sw:{...makeEmitter(),controller:w1},
+        win:win4,
+        doc:doc4,
+        connectionStore:conn4,
+        store:makeStore({updateReady:false,applying:false,dismissed:false}),
+        now:()=>retryNow,
+        setIntervalFn:()=>4,
+        clearIntervalFn:()=>{},
+        reloadPage:()=>{},
+        getOnline:()=>retryOnline,
+        getVisibility:()=>retryVis
+      });
+      const reg4:any={
+        ...makeEmitter(),
+        installing:null,
+        waiting:null,
+        update:async ()=>{
+          retryCalls++;
+          if (retryFail) throw new Error('server 503');
+        }
+      };
+      ctrl4.attachRegistration(reg4,{retryOnConnect:true});
+      // В фоне связь восстановилась: пока вкладка скрыта, update() не дёргаем.
+      retryNow+=1000;
+      win4.emit('online');
+      await Promise.resolve();
+      const hiddenRetryCalls=retryCalls;
+      // При возврате во вкладку отложенный повтор выполняется сразу; при новой ошибке повторные переключения вкладок не спамят.
+      retryVis='visible';
+      doc4.emit('visibilitychange');
+      await Promise.resolve();
+      const afterReturnFail=retryCalls;
+      retryVis='hidden';
+      doc4.emit('visibilitychange');
+      retryVis='visible';
+      doc4.emit('visibilitychange');
+      await Promise.resolve();
+      const afterTabSwitchNoSpam=retryCalls;
+      // На странице входа статус выходит из offline в connected без reconnectSeq и без события online.
+      retryFail=false;
+      retryNow+=2000;
+      conn4.setState({status:'connected'});
+      await Promise.resolve();
+      const afterGuestRecover=retryCalls;
+      ctrl4.dispose();
+
       return {
         intervalMs:SW_UPDATE_INTERVAL_MS,
         intervalPassed,
@@ -1492,7 +1543,11 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         afterCtrlChange,
         tab2AfterExternal,
         tab2AfterClick,
-        nextWaiting
+        nextWaiting,
+        hiddenRetryCalls,
+        afterReturnFail,
+        afterTabSwitchNoSpam,
+        afterGuestRecover
       };
     });
 
@@ -1518,7 +1573,11 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       afterCtrlChange:{reloads:1},
       tab2AfterExternal:{reloads:0,ready:true,dismissed:false},
       tab2AfterClick:{reloads:1},
-      nextWaiting:{reloads:1,posted:[{type:'SKIP_WAITING'}]}
+      nextWaiting:{reloads:1,posted:[{type:'SKIP_WAITING'}]},
+      hiddenRetryCalls:0,
+      afterReturnFail:1,
+      afterTabSwitchNoSpam:1,
+      afterGuestRecover:2
     });
 
     // Chromium не даёт Playwright перехватить обновление основного скрипта SW.

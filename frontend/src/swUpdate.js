@@ -43,6 +43,7 @@ export const createSwUpdateController=({
       reloading=false,
       checking=false,
       retryOnConnect=false,
+      retryOnVisible=false,
       lastCheckAt=0,
       timerId=null,
       applyTimeout=null,
@@ -140,15 +141,21 @@ export const createSwUpdateController=({
     if (getOnline()===false) {
       return false;
     }
+    const isReconnect=((reason==='online') || (reason==='reconnect'));
     if ((!force) && (getVisibility()==='hidden')) {
+      // Если связь восстановилась, пока вкладка была в фоне, повторим проверку при возврате.
+      if ((retryOnConnect) && (isReconnect)) {
+        retryOnVisible=true;
+      }
       return false;
     }
-    const retry=(retryOnConnect) && ((reason==='online') || (reason==='reconnect'));
+    const retry=((retryOnConnect) && (isReconnect)) || ((retryOnVisible) && (reason==='visibility'));
     if ((!force) && (!retry) && ((now()-lastCheckAt)<intervalMs)) {
       return false;
     }
     checking=true;
     retryOnConnect=false;
+    retryOnVisible=false;
     // Отсчитываем интервал от начала запроса. Иначе время ответа отодвигает
     // следующую проверку за ближайший тик таймера и получается час вместо 30 минут.
     lastCheckAt=now();
@@ -236,7 +243,7 @@ export const createSwUpdateController=({
     }
   };
 
-  const attachRegistration=(reg)=>{
+  const attachRegistration=(reg,{retryOnConnect:needRetry=false}={})=>{
     if ((disposed) || (!reg)) {
       return;
     }
@@ -245,6 +252,9 @@ export const createSwUpdateController=({
     }
     registration=reg;
     lastCheckAt=now();
+    // При холодном старте без сети/при ошибке register() отложим проверку до восстановления связи.
+    retryOnConnect=Boolean((needRetry) || (getOnline()===false));
+    retryOnVisible=false;
     if ((reg.waiting) && ((hadController) || (Boolean(sw?.controller)))) {
       hadController=true;
       markWaiting(reg.waiting);
@@ -269,10 +279,16 @@ export const createSwUpdateController=({
   doc?.addEventListener?.('visibilitychange',onVisibility);
   if (typeof connectionStore?.subscribe==='function') {
     let lastReconnectSeq=connectionStore.getState?.()?.reconnectSeq ?? 0;
+    let lastStatus=connectionStore.getState?.()?.status ?? 'connected';
     unsubscribeConn=connectionStore.subscribe((state)=>{
       const nextSeq=state?.reconnectSeq ?? 0;
-      if (nextSeq!==lastReconnectSeq) {
-        lastReconnectSeq=nextSeq;
+      const nextStatus=state?.status ?? lastStatus;
+      const seqChanged=(nextSeq!==lastReconnectSeq);
+      // На странице входа нет WebSocket (reconnectSeq не меняется), но статус выходит из offline.
+      const recoveredFromOffline=((lastStatus==='offline') && (nextStatus==='connected'));
+      lastReconnectSeq=nextSeq;
+      lastStatus=nextStatus;
+      if ((seqChanged) || (recoveredFromOffline)) {
         checkForUpdate('reconnect');
       }
     });
@@ -349,10 +365,11 @@ export const initSwUpdates=({isDev=false}={})=>{
   const register=async ()=>{
     clearTimeout(retryTimer);
     window.removeEventListener('online',register);
-    let reg;
+    let reg,failed=false;
     try {
       reg=await navigator.serviceWorker.register('/sw.js');
     } catch (err) {
+      failed=true;
       // При холодном старте вне сети регистрация может уже существовать.
       reg=await navigator.serviceWorker.getRegistration().catch(()=>null);
       if (!reg) {
@@ -362,7 +379,7 @@ export const initSwUpdates=({isDev=false}={})=>{
         return;
       }
     }
-    controller.attachRegistration(reg);
+    controller.attachRegistration(reg,{retryOnConnect:failed});
     if (isDev) {
       const readyReg=await navigator.serviceWorker.ready;
       warmOfflineShell(navigator.serviceWorker.controller || readyReg.active,isDev);
