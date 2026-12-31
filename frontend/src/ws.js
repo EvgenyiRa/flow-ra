@@ -1633,9 +1633,6 @@ const checkConnection=async (reason='manual')=>{
     if (navigator.onLine===false) {
       useConnectionStore.getState().setStatus('offline');
     }
-    else if (reason==='online') {
-      useConnectionStore.getState().setStatus('connected');
-    }
     return false;
   }
   if (localStorage.getItem('keyAuth')!==wsStat.keyAuth) {

@@ -14,7 +14,7 @@ import Row from 'react-bootstrap/Row';
 import Button from 'react-bootstrap/Button';
 import {FiArrowRight,FiChevronDown,FiEye,FiEyeOff,FiLock,FiSend,FiUser} from 'react-icons/fi';
 
-import {setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
+import {getAuth,setAuth,setAuth2fa,getDataServer,getPatternForLKK,genPwd} from './system.js';
 import {userCard,getModalActivationConfirm} from './forms/admin/Users';
 import $ from 'jquery';
 import {decode} from 'msgpackr';
@@ -62,13 +62,12 @@ function getAuthGen(params) {
 const enterContacts=import.meta.env.VITE_CONTACT_LINKS;
 
 //публичные настройки сервера для страницы входа (backend_l1 /auth/getconfig); cfg=null - не получены
-const getEnterConfig=async ()=>{
+const getEnterConfig=async (signal)=>{
   try {
-    const res=await fetch('/auth/getconfig',{method:'GET',cache:'no-store'});
-    const reachable=(res.status<502) || (res.status>504);
-    return {cfg:(res.ok)?(await res.json()):null,reachable};
-  } catch (e) {
-    console.log('Err getEnterConfig',e);
+    const res=await fetch('/auth/getconfig',{cache:'no-store',signal});
+    // На старом сервере маршрута может не быть (404), но связь с ним есть.
+    return {cfg:(res.ok)?(await res.json()):null,reachable:res.status<500};
+  } catch {
     return {cfg:null,reachable:false};
   }
 }
@@ -91,40 +90,60 @@ function Enter({setIsAuth,showPushPrompt}) {
   const [showPassword,setShowPassword]=useState(false);
 
   useEffect(()=>{
-    let active=true;
-    const loadConfig=()=>getEnterConfig().then(({cfg,reachable})=>{
-      if (!active) {
+    let current=null,retryTimer,delay=1500;
+    const cancel=()=>{
+      clearTimeout(retryTimer);
+      current?.abort();
+      current=null;
+    };
+    const loadConfig=async ()=>{
+      if ((current) || (getAuth())) {
         return;
       }
-      if (!reachable) {
-        // При офлайн-загрузке PWA navigator.onLine в браузере может оставаться true,
-        // но недоступность /auth/getconfig подтверждает отсутствие связи с сервером.
-        useConnectionStore.getState().setStatus('offline');
+      clearTimeout(retryTimer);
+      const request=new AbortController();
+      current=request;
+      const timeout=setTimeout(()=>request.abort(),8000);
+      const {cfg,reachable}=await getEnterConfig(request.signal);
+      clearTimeout(timeout);
+      // После смены сети или успешной авторизации ответ старого запроса уже не актуален.
+      if ((current!==request) || (getAuth())) {
+        return;
       }
-      else if (useConnectionStore.getState().status==='offline') {
-        useConnectionStore.getState().setStatus('connected');
+      current=null;
+      useConnectionStore.getState().setStatus((reachable)?'connected':'offline');
+      setRegOn(prev=>(cfg===null)?(prev??true):(cfg.registrationOff!==true));
+      if (reachable) {
+        delay=1500;
       }
-      if (cfg!==null) {
-        setRegOn(cfg.registrationOff!==true);
+      else if ((navigator.onLine!==false) && (document.visibilityState==='visible')) {
+        // При восстановлении сервера без смены сети события online может не быть.
+        retryTimer=setTimeout(onReturn,delay);
+        delay=Math.min(delay*2,30000);
       }
-      else {
-        setRegOn((prev)=>((prev===null)?true:prev));
-      }
-    });
-    const onOnline=()=>loadConfig();
+    };
+    const onOnline=()=>{
+      cancel();
+      loadConfig();
+    };
     const onReturn=()=>{
-      if ((document.visibilityState==='visible') && (useConnectionStore.getState().status==='offline')) {
+      if ((document.visibilityState==='visible') && (navigator.onLine!==false) &&
+          (useConnectionStore.getState().status==='offline')) {
         loadConfig();
       }
     };
     loadConfig();
+    window.addEventListener('offline',cancel);
     window.addEventListener('online',onOnline);
     window.addEventListener('focus',onReturn);
+    window.addEventListener('pageshow',onReturn);
     document.addEventListener('visibilitychange',onReturn);
     return ()=>{
-      active=false;
+      cancel();
+      window.removeEventListener('offline',cancel);
       window.removeEventListener('online',onOnline);
       window.removeEventListener('focus',onReturn);
+      window.removeEventListener('pageshow',onReturn);
       document.removeEventListener('visibilitychange',onReturn);
     };
   },[]);

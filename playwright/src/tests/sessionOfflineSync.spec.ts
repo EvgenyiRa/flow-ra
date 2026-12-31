@@ -1179,9 +1179,51 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await guestCtx.setOffline(true);
       await gp.reload({waitUntil:'domcontentloaded'});
       await expect(gp.locator('#user')).toBeVisible({timeout:20_000});
-      await expect(gp.getByTestId('connection-status')).toHaveText('Нет соединения');
-      await guestCtx.setOffline(false);
-      await expect(gp.getByTestId('connection-status')).toBeHidden({timeout:15_000});
+      const banner=gp.getByTestId('connection-status');
+      await expect(banner).toHaveText('Нет соединения');
+      const [config]=await Promise.all([
+        gp.waitForResponse(r=>(new URL(r.url()).pathname==='/auth/getconfig') && (r.ok())),
+        guestCtx.setOffline(false)
+      ]);
+      await expect(banner).toBeHidden({timeout:15_000});
+
+      await test.step('Сеть вернулась раньше сервера. Гость ждёт ответа и повторяет запрос после 503',async ()=>{
+        const {registrationOff}=await config.json();
+        const registration=gp.locator('a[title="Перейти к регистрации"]');
+        await expect(registration).toHaveCount((registrationOff)?0:1);
+        let release:()=>void;
+        const hold=new Promise<void>(resolve=>{release=resolve;});
+        let attempts=0;
+        await gp.route('**/auth/getconfig',async route=>{
+          if (++attempts===1) {
+            await hold;
+            await route.fulfill({status:503});
+          }
+          else {
+            await route.fulfill({json:{registrationOff:!registrationOff}});
+          }
+        });
+        try {
+          await guestCtx.setOffline(true);
+          await expect(banner).toHaveText('Нет соединения');
+          await guestCtx.setOffline(false);
+          await expect.poll(()=>attempts).toBe(1);
+          await gp.evaluate(()=>{
+            window.dispatchEvent(new Event('focus'));
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+          // Пока запрос в пути, online и возврат фокуса не должны скрыть баннер.
+          expect(await banner.isVisible()).toBe(true);
+          release();
+          // Сервер восстанавливается без второго события online.
+          await expect(registration).toHaveCount((registrationOff)?1:0);
+          await expect(banner).toBeHidden();
+          expect(attempts).toBe(2);
+        } finally {
+          release();
+          await gp.unroute('**/auth/getconfig');
+        }
+      });
     } finally {
       await guestCtx.setOffline(false).catch(()=>{});
       await guestCtx.close();
