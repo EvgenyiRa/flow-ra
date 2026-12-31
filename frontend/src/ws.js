@@ -1630,7 +1630,12 @@ const checkConnection=async (reason='manual')=>{
   }
   // Форма входа не должна открыть фоновый сокет для аккаунта из другой вкладки.
   if (!wsStat.keyAuth) {
-    useConnectionStore.getState().setStatus((navigator.onLine===false)?'offline':'connected');
+    if (navigator.onLine===false) {
+      useConnectionStore.getState().setStatus('offline');
+    }
+    else if (reason==='online') {
+      useConnectionStore.getState().setStatus('connected');
+    }
     return false;
   }
   if (localStorage.getItem('keyAuth')!==wsStat.keyAuth) {

@@ -1180,6 +1180,8 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await gp.reload({waitUntil:'domcontentloaded'});
       await expect(gp.locator('#user')).toBeVisible({timeout:20_000});
       await expect(gp.getByTestId('connection-status')).toHaveText('Нет соединения');
+      await guestCtx.setOffline(false);
+      await expect(gp.getByTestId('connection-status')).toBeHidden({timeout:15_000});
     } finally {
       await guestCtx.setOffline(false).catch(()=>{});
       await guestCtx.close();

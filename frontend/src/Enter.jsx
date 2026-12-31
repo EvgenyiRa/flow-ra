@@ -23,6 +23,7 @@ import PWAInstallButton from './PWAInstallButton';
 import PushPermission from './components/PushPermission';
 import {isSafari} from './browser.js';
 import LangSelect from './components/LangSelect';
+import useConnectionStore from './store/connection';
 import {tx,txs,useLang,setLang,getLang} from './i18n.js';
 
 function getAuthGen(params) {
@@ -60,14 +61,15 @@ function getAuthGen(params) {
 
 const enterContacts=import.meta.env.VITE_CONTACT_LINKS;
 
-//публичные настройки сервера для страницы входа (backend_l1 /auth/getconfig); null - не получены
+//публичные настройки сервера для страницы входа (backend_l1 /auth/getconfig); cfg=null - не получены
 const getEnterConfig=async ()=>{
   try {
     const res=await fetch('/auth/getconfig',{method:'GET',cache:'no-store'});
-    return (res.ok)?(await res.json()):null;
+    const reachable=(res.status<502) || (res.status>504);
+    return {cfg:(res.ok)?(await res.json()):null,reachable};
   } catch (e) {
     console.log('Err getEnterConfig',e);
-    return null;
+    return {cfg:null,reachable:false};
   }
 }
 
@@ -90,13 +92,40 @@ function Enter({setIsAuth,showPushPrompt}) {
 
   useEffect(()=>{
     let active=true;
-    getEnterConfig().then((cfg)=>{
-      if (active) {
-        setRegOn(cfg?.registrationOff!==true);
+    const loadConfig=()=>getEnterConfig().then(({cfg,reachable})=>{
+      if (!active) {
+        return;
+      }
+      if (!reachable) {
+        // При офлайн-загрузке PWA navigator.onLine в браузере может оставаться true,
+        // но недоступность /auth/getconfig подтверждает отсутствие связи с сервером.
+        useConnectionStore.getState().setStatus('offline');
+      }
+      else if (useConnectionStore.getState().status==='offline') {
+        useConnectionStore.getState().setStatus('connected');
+      }
+      if (cfg!==null) {
+        setRegOn(cfg.registrationOff!==true);
+      }
+      else {
+        setRegOn((prev)=>((prev===null)?true:prev));
       }
     });
+    const onOnline=()=>loadConfig();
+    const onReturn=()=>{
+      if ((document.visibilityState==='visible') && (useConnectionStore.getState().status==='offline')) {
+        loadConfig();
+      }
+    };
+    loadConfig();
+    window.addEventListener('online',onOnline);
+    window.addEventListener('focus',onReturn);
+    document.addEventListener('visibilitychange',onReturn);
     return ()=>{
       active=false;
+      window.removeEventListener('online',onOnline);
+      window.removeEventListener('focus',onReturn);
+      document.removeEventListener('visibilitychange',onReturn);
     };
   },[]);
 
