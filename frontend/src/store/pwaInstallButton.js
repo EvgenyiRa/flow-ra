@@ -15,11 +15,52 @@ export const isContactsVisible=(groupId)=>{
   return (hash.startsWith('#/chat/')) || (hash==='#/videochatgen');
 };
 
+const isStandalone=()=>((typeof navigator!=='undefined') && (navigator.standalone===true))
+  || ((typeof window!=='undefined') && (window.matchMedia?.('(display-mode: standalone)')?.matches===true));
+
+// Используем единые ранние обработчики из <head> index.html без дублирования подписок.
+const getPwaBridge=()=>{
+  if (typeof window==='undefined') {
+    return null;
+  }
+  if ((window.__flowRaPwa) && (typeof window.__flowRaPwa==='object')) {
+    return window.__flowRaPwa;
+  }
+  // Запасной путь для изолированных сред без index.html.
+  const pwa={prompt:null,onPrompt:null,onInstalled:null};
+  window.__flowRaPwa=pwa;
+  window.addEventListener('beforeinstallprompt',(event)=>{
+    if (isStandalone()) {
+      return;
+    }
+    event.preventDefault();
+    pwa.prompt=event;
+    if (typeof pwa.onPrompt==='function') {
+      pwa.onPrompt(event);
+    }
+  });
+  window.addEventListener('appinstalled',()=>{
+    pwa.prompt=null;
+    if (typeof pwa.onInstalled==='function') {
+      pwa.onInstalled();
+    }
+  });
+  return pwa;
+};
+
+const pwaBridge=getPwaBridge();
+
 const usePushStore = create((set) => ({
-  deferredPrompt: null,
-  setDeferredPrompt: (deferredPromptIn) => set({
-    deferredPrompt:deferredPromptIn
-  }),
+  deferredPrompt: (isStandalone())?null:(pwaBridge?.prompt || null),
+  setDeferredPrompt: (deferredPromptIn) => {
+    const next=(isStandalone())?null:deferredPromptIn;
+    if (pwaBridge) {
+      pwaBridge.prompt=next;
+    }
+    set({
+      deferredPrompt:next
+    });
+  },
 
   permission:window.Notification?.permission,
   isPushSupported:(typeof window.Notification?.requestPermission==='function') &&
@@ -101,6 +142,16 @@ const preparePush=async ()=>{
     usePushStore.setState({isLoading:false});
   }
 };
+
+// Подключаем ранний буфер beforeinstallprompt/appinstalled напрямую к хранилищу.
+if (pwaBridge) {
+  pwaBridge.onPrompt=(event)=>{
+    usePushStore.getState().setDeferredPrompt(event);
+  };
+  pwaBridge.onInstalled=()=>{
+    usePushStore.getState().setDeferredPrompt(null);
+  };
+}
 
 // Ранее выданное разрешение действует и при автоматическом входе по ключу.
 if (usePushStore.getState().permission==='granted') {

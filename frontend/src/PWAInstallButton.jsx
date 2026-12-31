@@ -1,4 +1,4 @@
-import {useState,useEffect} from 'react';
+import {useState} from 'react';
 import Button from 'react-bootstrap/Button';
 import Modal from 'react-bootstrap/Modal';
 import {modalExitProps} from './components/modalExitGuard.js';
@@ -12,23 +12,6 @@ function PWAInstallButton() {
   const setDeferredPrompt=usePwaInstallButton((state)=>state.setDeferredPrompt);
   const [showGuide,setShowGuide]=useState(false);
   const standalone=(navigator.standalone===true) || (window.matchMedia?.('(display-mode: standalone)')?.matches===true);
-
-  useEffect(()=>{
-    if (standalone) {
-      return;
-    }
-    const onPrompt=(event)=>{
-      event.preventDefault();
-      setDeferredPrompt(event);
-    };
-    const onInstalled=()=>setDeferredPrompt(null);
-    window.addEventListener('beforeinstallprompt',onPrompt);
-    window.addEventListener('appinstalled',onInstalled);
-    return ()=>{
-      window.removeEventListener('beforeinstallprompt',onPrompt);
-      window.removeEventListener('appinstalled',onInstalled);
-    };
-  },[standalone,setDeferredPrompt]);
 
   if ((standalone) || ((!deferredPrompt) && (!isSafari))) {
     return null;

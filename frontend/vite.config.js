@@ -15,9 +15,61 @@ const contactLinks=[
 const email=contacts.contactEmail?.trim().replace(/^mailto:/i,'');
 if (email) contactLinks.push({label:'Email',href:'mailto:'+email});
 
+const pwaManifest={
+    name: 'Flow-Ra',
+    short_name: 'FRa',
+    description: 'Мессенджер нового поколения',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    theme_color: '#090f29',
+    background_color: '#090f29',
+    icons: [
+        {
+            src: 'web-app-manifest-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+        },
+        {
+            src: 'web-app-manifest-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+        },
+    ],
+};
+
+// В dev-режиме devOptions у VitePWA выключен (чтобы не конфликтовать с public/sw.js и swUpdate.js),
+// поэтому отдаём тот же /manifest.webmanifest отдельным dev-плагином без дублирования регистрации SW.
+const devPwaManifestPlugin=()=>({
+    name: 'flow-ra-dev-pwa-manifest',
+    apply: 'serve',
+    configureServer(server) {
+        server.middlewares.use((req,res,next)=>{
+            const urlPath=(req.url || '').split('?')[0];
+            if ((urlPath==='/manifest.webmanifest') && ((req.method==='GET') || (req.method==='HEAD'))) {
+                const body=JSON.stringify(pwaManifest);
+                res.statusCode=200;
+                res.setHeader('Content-Type','application/manifest+json; charset=utf-8');
+                res.setHeader('Cache-Control','no-store');
+                res.end((req.method==='HEAD')?'':body);
+                return;
+            }
+            next();
+        });
+    },
+    transformIndexHtml() {
+        return [{
+            tag: 'link',
+            attrs: {rel:'manifest',href:'/manifest.webmanifest'},
+            injectTo: 'head'
+        }];
+    }
+});
+
 export default defineConfig({
     plugins: [
         react(),
+        devPwaManifestPlugin(),
         VitePWA({
             strategies: 'injectManifest',  // Явно указываем стратегию
             registerType: 'prompt',        // обновление SW по подтверждению пользователя (SKIP_WAITING)
@@ -45,28 +97,7 @@ export default defineConfig({
                 enabled: true
             },*/
             // Отключаем внедрение регистрирующего скрипта в index.html
-            manifest: {
-                name: 'Flow-Ra',
-                short_name: 'FRa',
-                description: 'Мессенджер нового поколения',
-                start_url: '/',
-                scope: '/',
-                display: 'standalone',
-                theme_color: '#090f29',
-                background_color: '#090f29',
-                icons: [
-                {
-                    src: 'web-app-manifest-192x192.png',
-                    sizes: '192x192',
-                    type: 'image/png',
-                },
-                {
-                    src: 'web-app-manifest-512x512.png',
-                    sizes: '512x512',
-                    type: 'image/png',
-                },
-                ],
-            },
+            manifest: pwaManifest,
         })
     ],
     build: {

@@ -3,6 +3,32 @@
   <head>
     <meta charset="utf-8" />
     <script>performance.setResourceTimingBufferSize?.(2000)</script>
+    <script>
+      // Ранний перехват установки PWA до загрузки React и восстановления сессии.
+      (function(){
+        var isStandalone=function(){
+          return (navigator.standalone===true)
+            || Boolean((window.matchMedia) && (window.matchMedia('(display-mode: standalone)').matches));
+        };
+        var pwa=window.__flowRaPwa={prompt:null,onPrompt:null,onInstalled:null};
+        window.addEventListener('beforeinstallprompt',function(event){
+          if (isStandalone()) {
+            return;
+          }
+          event.preventDefault();
+          pwa.prompt=event;
+          if (typeof pwa.onPrompt==='function') {
+            pwa.onPrompt(event);
+          }
+        });
+        window.addEventListener('appinstalled',function(){
+          pwa.prompt=null;
+          if (typeof pwa.onInstalled==='function') {
+            pwa.onInstalled();
+          }
+        });
+      })();
+    </script>
 
     <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
