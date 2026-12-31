@@ -18,6 +18,7 @@ if (email) contactLinks.push({label:'Email',href:'mailto:'+email});
 const pwaManifest={
     name: 'Flow-Ra',
     short_name: 'FRa',
+    lang: 'ru',
     description: 'Мессенджер нового поколения',
     start_url: '/',
     scope: '/',

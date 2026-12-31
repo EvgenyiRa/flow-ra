@@ -30,6 +30,7 @@ import {
 import query from '../db_apis/query';
 import redis from '../services/redis';
 import {runIsolated} from './utils/isolatedModule';
+import {waitForOfflineShell} from './utils/pwa';
 
 // E2E-проверка 6 доработок:
 // 1) Криптографическая привязка сессии к браузеру (ECDSA P-256, IndexedDB extractable:false, challenge-response, смена IP, кража keyAuth)
@@ -144,36 +145,6 @@ async function holdPendingRead(page:Page,groupId:number,text:string) {
   } finally {
     await chat.dispose();
   }
-}
-
-// Загрузка должна завершиться для всех модулей стартовой страницы, включая импорты Vite.
-async function waitForOfflineShell(page:Page) {
-  await expect.poll(()=>page.evaluate(async ()=>{
-    if (!navigator.serviceWorker?.controller) {
-      return false;
-    }
-    const names=await caches.keys();
-    const shellName=names.find(name=>name.startsWith('flow-ra-shell-v2-'));
-    if (!shellName) {
-      return false;
-    }
-    const shell=await caches.open(shellName);
-    if (!(await shell.match('/index.html',{ignoreVary:true}))) {
-      return false;
-    }
-    const modules=performance.getEntriesByType('resource').filter(entry=>{
-      const u=new URL(entry.name);
-      return (u.origin===location.origin) && (['script','link'].includes((entry as PerformanceResourceTiming).initiatorType))
-        && (/^\/(?:assets|src|@vite|@fs|@id|node_modules)\//.test(u.pathname));
-    });
-    const stored=new Set((await shell.keys()).map(req=>req.url));
-    if (names.includes('flow-ra-runtime-v2-dev')) {
-      for (const req of await (await caches.open('flow-ra-runtime-v2-dev')).keys()) {
-        stored.add(req.url);
-      }
-    }
-    return (modules.length>0) && modules.every(entry=>stored.has(entry.name));
-  }),{timeout:35_000}).toBe(true);
 }
 
 // Гарантированный личный чат между User1 и User2 в БД

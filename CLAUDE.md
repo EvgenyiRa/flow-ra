@@ -103,6 +103,7 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 
 ## E2E (Playwright 1.60, 1 worker, mismatch warns)
 run_pw.sh: base local/archive/build (jq), noVNC 7900→auto. /output: l2 configs/services/db_apis+repo_src, env. No lock/test → npm ci --include=dev. VS Code Server → ms-playwright.playwright.
-isolatedBackend: utils/isolatedModule.ts VM (no .rejects). securityStability: UI/PG/Redis/files. sessionOfflineSync: auth/TTL/sync/PWA (route first SW only). pushPermission: no grants. pwaInstall: UA.
+isolatedBackend: utils/isolatedModule.ts VM (no .rejects). securityStability: UI/PG/Redis/files. sessionOfflineSync: auth/TTL/sync/PWA (route first SW only). pushPermission: no grants. registerAndLogin ends with logOut, call logIn before testing session restore.
+pwaInstall (npm run test:pwa): UA, manifest, early prompt during startup/authChallenge, login + mobile menu, prompt outcomes. Desktop: utils/pwa.ts temporary full Chromium profile, trusted beforeinstallprompt, CDP install/changeAppUserSettings(standalone)/launch offline/uninstall/reinstall. OS dialogs: playwright/readme.md.
 utils/: get2faEntry, LDAP_TEST_*, openAppFreshLogin/openAppLoggedIn. Restore in finally. Mock document.visibilityState only. Modal expect.poll. page.evaluate string + dynamic ws import. goToContacts before badge (opens chat), WS state 2, read -1, mark-all ids [].
 

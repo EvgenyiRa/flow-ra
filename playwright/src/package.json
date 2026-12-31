@@ -9,6 +9,7 @@
     "test:regoff": "playwright test tests/registrationOff.spec.ts --project=chromium",
     "test:security": "playwright test tests/securityStability.spec.ts --project=chromium",
     "test:sessions": "playwright test tests/sessionOfflineSync.spec.ts --project=chromium",
+    "test:pwa": "playwright test tests/pwaInstall.spec.ts",
     "test:unit": "playwright test tests/isolatedBackend.spec.ts --project=chromium",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug"
