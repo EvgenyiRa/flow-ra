@@ -336,7 +336,20 @@ test.describe('Установка PWA для авторизованного по
       expect(await page.evaluate(()=>(window as any).__installCalls)).toBe(0);
     };
     if (isMobile) {
-      await page.locator('.btn-toggle').click();
+      await test.step('В портретном режиме губы видны целиком, кнопка «Контакты» выше системной панели',async ()=>{
+        const contacts=page.locator('.messenger-home__contacts');
+        await expect(contacts).toBeInViewport({ratio:1});
+        const lips=await page.locator('.messenger-home__lips').boundingBox();
+        const link=await contacts.boundingBox();
+        const {width,height}=page.viewportSize();
+        // В raVideoChat.webp сами губы занимают центральные 60% кадра.
+        expect(Math.abs(lips.x+lips.width/2-width/2)).toBeLessThanOrEqual(1);
+        expect(lips.width*0.6).toBeLessThanOrEqual(width);
+        expect(height-link.y-link.height).toBeGreaterThanOrEqual(56);
+        await contacts.tap();
+        await expect(page.locator('table#aside-contacts')).toBeVisible();
+        await checkFooter();
+      });
     }
     await page.locator('.pro-sidebar a[href="#/"]').click();
     await expect(page.locator('.pro-sidebar').getByText('Настройки',{exact:true})).toBeVisible();

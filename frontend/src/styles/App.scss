@@ -69,6 +69,7 @@ a {
 }
 
 $home-aubergine: #301b37;
+$home-panorama: url('/img/raVideoChat.webp');
 
 .messenger-home {
   display: grid;
@@ -126,6 +127,37 @@ $home-aubergine: #301b37;
   }
 }
 
+@media (max-width: $breakpoint-md) and (orientation: portrait) {
+  body:has(.messenger-home) {
+    height: 100dvh;
+    background: linear-gradient(#06101f, $home-aubergine);
+  }
+
+  .messenger-home {
+    grid-template-rows: 1fr auto;
+    // Продолжаем звёздное небо сверху и снизу правой пятой частью той же панорамы.
+    background:
+      linear-gradient(#040a18a1, #0d132d59 37%, rgba($home-aubergine, 0.6) 90%),
+      $home-aubergine $home-panorama right center / max(500%, 180vh) auto no-repeat;
+  }
+
+  .messenger-home__lips {
+    // Губы занимают центральные 59% панорамы. За края уходит только звёздный фон.
+    grid-row: 1 / 2;
+    width: 150%;
+    height: auto;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    mask-image: linear-gradient(transparent, #000 23% 77%, transparent);
+  }
+
+  .messenger-home__intro {
+    grid-row: 2;
+    // Нижний безопасный отступ уже задан у body. Оставляем запас и при нулевом inset.
+    padding-bottom: max(var(--intro-padding), 4rem - env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @keyframes wordmark-glow {
   to {
     text-shadow: var(--wordmark-glow-peak, 0 0 14px rgba(175, 151, 250, 0.8), 0 0 32px rgba(241, 150, 223, 0.6), 0 0 44px rgba(250, 206, 154, 0.24));
@@ -140,7 +172,7 @@ $lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
   left: 50%;
   pointer-events: none;
   aspect-ratio: 1664 / 928;
-  background: url('/img/raVideoChat.webp') center / contain no-repeat;
+  background: $home-panorama center / contain no-repeat;
   filter: contrast(1.22) saturate(1.12);
 
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -341,7 +373,7 @@ $lip-shimmer-mask: radial-gradient(ellipse closest-side, #000 15%, transparent);
   }
 
   main {
-    background-image: url('/img/raVideoChat.webp');
+    background-image: $home-panorama;
     background-position: left top;
     background-repeat: no-repeat;
     background-size: cover;
