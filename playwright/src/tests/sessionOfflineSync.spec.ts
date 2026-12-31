@@ -1230,7 +1230,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
     }
   });
 
-  test('Обновление PWA (вариант Б): reg.update() раз в 30 мин, waiting SW, SKIP_WAITING и баннер обновления',async ()=>{
+  test('Обновление PWA по подтверждению, проверка раз в 30 минут и сохранение открытых вкладок',async ()=>{
     await loadGen(page1);
 
     // 1) Детерминированная проверка контроллера swUpdate.js: троттлинг 30 мин, первая установка,
@@ -1293,7 +1293,6 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       let intervalPassed=0;
       let intervalCb:(()=>void)|null=null;
       let updateCalls=0;
-      let failUpdate=false;
       let reloads1=0;
       const sw1:any={...makeEmitter(),controller:null};
       const win1=makeEmitter();
@@ -1319,12 +1318,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         ...makeEmitter(),
         installing:null,
         waiting:null,
-        update:async ()=>{
-          updateCalls++;
-          if (failUpdate) {
-            throw new Error('offline');
-          }
-        }
+        update:async ()=>{updateCalls++;}
       };
       ctrl1.attachRegistration(reg);
 
@@ -1368,22 +1362,21 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await Promise.resolve();
       const callsAt35m=updateCalls;
       nowMs+=25*60*1000;
+      // Запрос длится 500 мс, но следующий тик через 30 минут не должен пропускаться.
+      reg.update=async ()=>{updateCalls++;nowMs+=500;};
       connStore.setState({reconnectSeq:3});
       await Promise.resolve();
       const callsAt60m=updateCalls;
 
-      // Ошибка reg.update() при уходе в offline не сдвигает lastCheckAt -> после online сразу повтор.
-      nowMs+=30*60*1000;
-      failUpdate=true;
+      // Ошибка при доступной сети: после online должен быть немедленный повтор.
+      nowMs+=30*60*1000-500;
       reg.update=async ()=>{
         updateCalls++;
-        online=false;
         throw new Error('net down');
       };
-      await ctrl1.checkForUpdate('timer');
+      intervalCb?.();
+      await Promise.resolve();
       const callsAfterOfflineErr=updateCalls;
-      online=true;
-      failUpdate=false;
       reg.update=async ()=>{updateCalls++;};
       nowMs+=5000;
       win1.emit('online');
@@ -1411,6 +1404,8 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       // Закрытие баннера скрывает его для w2, но новая версия w3 снова показывает баннер.
       ctrl1.dismissUpdate();
       const afterDismiss=uiStore1.getState().dismissed;
+      await ctrl1.checkForUpdate('timer');
+      const callsAfterDismiss=updateCalls;
       const w3=newWorker('installing');
       reg.installing=w3;
       reg.emit('updatefound');
@@ -1420,7 +1415,12 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       const afterV3={ready:uiStore1.getState().updateReady,dismissed:uiStore1.getState().dismissed};
 
       // Клик «Обновить» шлёт SKIP_WAITING и перезагружает вкладку только после controllerchange (ровно 1 раз).
+      const post=w3.postMessage;
+      w3.postMessage=()=>{throw new Error('SW unavailable');};
+      const failedApply={result:ctrl1.applyUpdate(),applying:uiStore1.getState().applying};
+      w3.postMessage=post;
       const applied=ctrl1.applyUpdate();
+      ctrl1.applyUpdate();
       const beforeCtrlChange={applied,applying:uiStore1.getState().applying,posted:w3.posted,reloads:reloads1};
       sw1.controller=w3;
       reg.waiting=null;
@@ -1458,6 +1458,18 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       const tab2AfterClick={reloads:reloads2};
       ctrl2.dispose();
 
+      // Новая сборка появилась в уже устаревшей вкладке до её перезагрузки.
+      const w4=newWorker('installed');
+      const uiStore3=makeStore({});
+      const ctrl3=createSwUpdateController({
+        sw:sw2,store:uiStore3,intervalMs:0,reloadPage:()=>{reloads2++;}
+      });
+      sw2.emit('controllerchange');
+      ctrl3.attachRegistration({...makeEmitter(),waiting:w4});
+      ctrl3.applyUpdate();
+      const nextWaiting={reloads:reloads2,posted:w4.posted};
+      ctrl3.dispose();
+
       return {
         intervalMs:SW_UPDATE_INTERVAL_MS,
         intervalPassed,
@@ -1473,11 +1485,14 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         afterV2Waiting,
         callsWhileWaiting,
         afterDismiss,
+        callsAfterDismiss,
+        failedApply,
         afterV3,
         beforeCtrlChange,
         afterCtrlChange,
         tab2AfterExternal,
-        tab2AfterClick
+        tab2AfterClick,
+        nextWaiting
       };
     });
 
@@ -1496,46 +1511,44 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       afterV2Waiting:{ready:true,dismissed:false,posted:0},
       callsWhileWaiting:4,
       afterDismiss:true,
+      callsAfterDismiss:5,
+      failedApply:{result:false,applying:false},
       afterV3:{ready:true,dismissed:false},
       beforeCtrlChange:{applied:true,applying:true,posted:[{type:'SKIP_WAITING'}],reloads:0},
       afterCtrlChange:{reloads:1},
       tab2AfterExternal:{reloads:0,ready:true,dismissed:false},
-      tab2AfterClick:{reloads:1}
+      tab2AfterClick:{reloads:1},
+      nextWaiting:{reloads:1,posted:[{type:'SKIP_WAITING'}]}
     });
 
-    // 2) Реальный E2E-цикл Service Worker в Chromium (2 вкладки, waiting SW, сохранение старого кэша до клика,
-    //    неперекрытие с баннером офлайна, SKIP_WAITING -> очистка старого кэша -> reload только нажавшей вкладки).
+    // Chromium не даёт Playwright перехватить обновление основного скрипта SW.
+    // Подменяем только первую установку. reg.update() получит настоящий /sw.js с сервера.
     const swCtx=await createUserContext(env.browser,407);
-    let swVersion=1;
-    let swSource='';
-    let swFetches=0;
+    const oldChunk='/assets/Settings-oldtest.js';
     try {
+      let chunkAvailable=true;
+      await swCtx.route('**'+oldChunk,route=>route.fulfill((chunkAvailable)
+        ?{contentType:'application/javascript',body:'export default "old";'}
+        :{status:404}));
       await swCtx.route('**/sw.js',async route=>{
-        swFetches++;
-        if (!swSource) {
-          const resp=await route.fetch();
-          swSource=await resp.text();
-        }
-        const body=(swVersion===1)?swSource:`${swSource}\n// flow-ra-sw-v${swVersion}\n`;
+        const swSource=await (await route.fetch()).text();
+        const body='self.__WB_MANIFEST='+JSON.stringify([{url:oldChunk,revision:'old'}])+';\n'+swSource;
         await route.fulfill({
           status:200,
           contentType:'application/javascript; charset=utf-8',
           headers:{'cache-control':'no-store'},
           body
         });
-      });
+      },{times:1});
 
       const tab1=await swCtx.newPage();
       await loadGen(tab1);
-      await waitForOfflineShell(tab1);
-      const tab2=await swCtx.newPage();
-      await loadGen(tab2);
-      await expect.poll(()=>tab2.evaluate(()=>Boolean(navigator.serviceWorker?.controller)),{timeout:15_000}).toBe(true);
-
+      await expect.poll(()=>tab1.evaluate(async url=>Boolean(
+        (navigator.serviceWorker?.controller) && (await caches.match(url))
+      ),oldChunk)).toBe(true);
+      chunkAvailable=false;
       const banner1=tab1.getByTestId('sw-update-banner');
-      const banner2=tab2.getByTestId('sw-update-banner');
       await expect(banner1).toHaveCount(0);
-      await expect(banner2).toHaveCount(0);
 
       // Кладём маркерный старый кэш оболочки и метки жизни вкладок.
       await tab1.evaluate(async ()=>{
@@ -1543,22 +1556,20 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         const oldCache=await caches.open('flow-ra-shell-v2-oldtest');
         await oldCache.put('/index.html',new Response('old'));
       });
-      await tab2.evaluate(()=>{(window as any).__swAlive='tab2';});
-
-      // Имитируем выкат новой версии sw.js и запускаем reg.update().
-      swVersion=2;
-      const fetchesBefore=swFetches;
-      await tab1.bringToFront();
       await tab1.evaluate(async ()=>{
-        const reg=await navigator.serviceWorker.getRegistration();
-        await reg?.update();
+        const reg=await navigator.serviceWorker.ready;
+        await reg.update();
       });
-      expect(swFetches).toBeGreaterThan(fetchesBefore);
 
-      // Новый SW должен остаться в waiting (без auto-skipWaiting), старый кэш ещё жив, обе вкладки видят баннер.
+      // Вторая вкладка открывается с уже ожидающим SW, без события updatefound.
       await expect(banner1).toBeVisible({timeout:15_000});
       await expect(banner1).toContainText('Доступна новая версия');
+      const tab2=await swCtx.newPage();
+      await loadGen(tab2);
+      await tab2.evaluate(()=>{(window as any).__swAlive='tab2';});
+      const banner2=tab2.getByTestId('sw-update-banner');
       await expect(banner2).toBeVisible({timeout:15_000});
+      await tab1.bringToFront();
       const waitingCheck=await tab1.evaluate(async ()=>{
         const reg=await navigator.serviceWorker.getRegistration();
         const names=await caches.keys();
@@ -1569,8 +1580,10 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         };
       });
       expect(waitingCheck).toEqual({hasWaiting:true,oldCacheKept:true,alive:'tab1'});
+      expect(await tab1.evaluate(async url=>(await import(url)).default,oldChunk)).toBe('old');
 
       // В офлайне баннер обновления и баннер «Нет соединения» не перекрывают друг друга.
+      await tab1.setViewportSize({width:320,height:640});
       await swCtx.setOffline(true);
       const connBanner=tab1.getByTestId('connection-status');
       await expect(connBanner).toBeVisible({timeout:10_000});
@@ -1578,6 +1591,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       expect(boxes[0]).not.toBeNull();
       expect(boxes[1]).not.toBeNull();
       expect(boxes[0]!.y+boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y+1);
+      expect(boxes[1]!.x).toBeGreaterThanOrEqual(0);
+      expect(boxes[1]!.x+boxes[1]!.width).toBeLessThanOrEqual(320);
+      expect(boxes[1]!.height).toBeLessThan(60);
       await swCtx.setOffline(false);
       await expect(connBanner).toBeHidden({timeout:15_000});
 
@@ -1609,6 +1625,9 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await tab2.bringToFront();
       expect(await tab2.evaluate(()=>(window as any).__swAlive)).toBe('tab2');
       await expect(banner2).toBeVisible({timeout:10_000});
+      // У старой вкладки по-прежнему работает ленивый импорт уже удалённого с сервера чанка.
+      expect(await tab2.evaluate(async url=>(await import(url)).default,oldChunk)).toBe('old');
+      expect(await tab1.evaluate(async url=>(await fetch(url)).ok,oldChunk)).toBe(false);
       await Promise.all([
         tab2.waitForNavigation({waitUntil:'domcontentloaded',timeout:20_000}),
         banner2.getByRole('button',{name:'Обновить',exact:true}).click()
@@ -1617,7 +1636,6 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       expect(await tab2.evaluate(()=>(window as any).__swAlive ?? null)).toBeNull();
     } finally {
       await swCtx.setOffline(false).catch(()=>{});
-      await swCtx.unroute('**/sw.js').catch(()=>{});
       await swCtx.close();
     }
   });

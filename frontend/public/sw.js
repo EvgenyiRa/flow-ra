@@ -181,7 +181,8 @@ const manifestRevision=(items)=>{
 };
 const revision=(dev)?'dev':manifestRevision(manifest);
 const SHELL_CACHE='flow-ra-shell-v2-'+revision,
-      RUNTIME_CACHE='flow-ra-runtime-v2-dev';
+      RUNTIME_CACHE='flow-ra-runtime-v2-dev',
+      shellOwners='/__flow_ra_shell_clients__';
 
 const isDevAsset=(url)=>{
   if ((!dev) || (url.origin!==self.location.origin)) {
@@ -227,6 +228,11 @@ const warmRuntimeCache=(rawUrls)=>{
 self.addEventListener('install',event=>{
   event.waitUntil((async ()=>{
     const cache=await caches.open(SHELL_CACHE);
+    // Ещё одна сборка может заменить waiting до активации. У такой версии
+    // нет собственных вкладок. Существующий кэш при переустановке не помечаем.
+    if ((!dev) && (!(await cache.match('/index.html')))) {
+      await cache.put(shellOwners,new Response('[]'));
+    }
     // addAll атомарен. Ошибка получения хотя бы одного ресурса оставляет прежний SW активным.
     await cache.addAll([...shellUrls].map(href=>new Request(href,{cache:'reload',redirect:'error'})));
     // При обновлении не вызываем skipWaiting() автоматически: старый SW и его кэш продолжают
@@ -235,14 +241,38 @@ self.addEventListener('install',event=>{
   })());
 });
 
+// При SKIP_WAITING контроллер меняется сразу во всех вкладках. В соседней вкладке
+// ещё может идти звонок, а её JS продолжает импортировать старые /assets/*.
+// Сохраняем привязку к уже открытым окнам в Cache Storage на случай перезапуска SW.
+const versionedShell=/^flow-ra-shell-v2-[a-f0-9]{16}$/;
+const keepOldShell=async (name,windows)=>{
+  if ((!versionedShell.test(name)) || (!windows.size)) {
+    return false;
+  }
+  const cache=await caches.open(name);
+  const owners=await cache.match(shellOwners);
+  if (owners) {
+    // Пережившие ещё одно обновление вкладки сохраняют доступ к своей версии.
+    return (await owners.json()).some(id=>windows.has(id));
+  }
+  if (!(await cache.match('/index.html'))) {
+    return false;
+  }
+  await cache.put(shellOwners,new Response(JSON.stringify([...windows])));
+  return true;
+};
+
 self.addEventListener('activate',event=>{
   event.waitUntil((async ()=>{
     const keep=new Set([SHELL_CACHE]);
     if (dev) {
       keep.add(RUNTIME_CACHE);
     }
+    const windows=new Set((await self.clients.matchAll({type:'window',includeUncontrolled:true})).map(client=>client.id));
+    // При откате сборки прежняя версия снова становится активной.
+    await (await caches.open(SHELL_CACHE)).delete(shellOwners);
     for (const name of await caches.keys()) {
-      if ((/^flow-ra-(shell|runtime)-v/.test(name)) && (!keep.has(name))) {
+      if ((/^flow-ra-(shell|runtime)-v/.test(name)) && (!keep.has(name)) && (!(await keepOldShell(name,windows)))) {
         await caches.delete(name);
       }
     }
@@ -277,6 +307,24 @@ self.addEventListener('fetch',event=>{
     event.respondWith((async ()=>{
       const cache=await caches.open(SHELL_CACHE);
       return (await cache.match(req,{ignoreVary:true})) || fetch(req);
+    })());
+  }
+  else if ((event.clientId) && (url.pathname.startsWith('/assets/'))) {
+    // Ищем только точный URL хешированного ресурса. Старые HTML, /auth и /files не выдаём.
+    event.respondWith((async ()=>{
+      for (const name of await caches.keys()) {
+        if ((name===SHELL_CACHE) || (!versionedShell.test(name))) {
+          continue;
+        }
+        const owners=await caches.match(shellOwners,{cacheName:name});
+        if ((owners) && ((await owners.json()).includes(event.clientId))) {
+          const asset=await caches.match(req,{cacheName:name,ignoreVary:true});
+          if (asset) {
+            return asset;
+          }
+        }
+      }
+      return fetch(req);
     })());
   }
   else if (isDevAsset(url)) {

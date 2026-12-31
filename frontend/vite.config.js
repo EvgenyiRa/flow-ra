@@ -27,7 +27,7 @@ export default defineConfig({
                 swSrc: 'public/sw.js',        // исходный кастомный файл
                 swDest: 'dist/sw.js',      // куда сохранить после инъекции
                 //Предварительно кэшируем оболочку PWA и статику интерфейса (без многомегабайтных книг и старых дублей)
-                globPatterns: ['**/*.{js,css,html,woff2,svg,webp,png,webmanifest}'],
+                globPatterns: ['**/*.{js,css,html,woff2,ttf,svg,webp,png,webmanifest}'],
                 globIgnores: [
                     'book*.html',
                     'illustrations/**',

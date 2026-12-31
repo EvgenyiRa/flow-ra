@@ -42,15 +42,26 @@ export const createSwUpdateController=({
       controllerChanged=false,
       reloading=false,
       checking=false,
+      retryOnConnect=false,
       lastCheckAt=0,
       timerId=null,
+      applyTimeout=null,
       disposed=false,
       unsubscribeConn=null;
   const trackedWorkers=new WeakSet();
 
+  const cancelApply=()=>{
+    clearTimeout(applyTimeout);
+    reloadOnControllerChange=false;
+    store.setState({applying:false});
+  };
+
   const markWaiting=(worker)=>{
-    if ((!worker) || (disposed) || (worker.state==='redundant')) {
+    if ((!worker) || (disposed) || (worker===waitingWorker) || (worker.state==='redundant')) {
       return;
+    }
+    if (reloadOnControllerChange) {
+      cancelApply();
     }
     waitingWorker=worker;
     trackWorker(worker);
@@ -84,8 +95,8 @@ export const createSwUpdateController=({
       }
       else if ((worker.state==='redundant') && (waitingWorker===worker)) {
         waitingWorker=null;
-        reloadOnControllerChange=false;
-        if (registration?.waiting) {
+        cancelApply();
+        if ((registration?.waiting) && (registration.waiting!==worker)) {
           markWaiting(registration.waiting);
         }
         else {
@@ -105,16 +116,25 @@ export const createSwUpdateController=({
     }
   };
 
-  const checkForUpdate=async (_reason='manual',{force=false}={})=>{
+  const resetTimer=()=>{
+    if (timerId!==null) {
+      clearIntervalFn(timerId);
+    }
+    if (intervalMs>0) {
+      timerId=setIntervalFn(()=>checkForUpdate('timer'),intervalMs);
+    }
+  };
+
+  const checkForUpdate=async (reason='manual',{force=false}={})=>{
     if ((disposed) || (!registration) || (checking) || (typeof registration.update!=='function')) {
       return false;
     }
-    // Если обновление уже скачано и ждёт подтверждения, повторно сеть не дёргаем.
-    if ((registration.waiting) || (waitingWorker)) {
-      if ((registration.waiting) && (!waitingWorker) && ((hadController) || (Boolean(sw?.controller)))) {
-        hadController=true;
-        markWaiting(registration.waiting);
-      }
+    if ((registration.waiting) && ((hadController) || (sw?.controller))) {
+      markWaiting(registration.waiting);
+    }
+    // После закрытия баннера продолжаем искать более свежую сборку.
+    if ((registration.installing) || (reloadOnControllerChange) ||
+        ((waitingWorker) && (waitingWorker!==dismissedWorker))) {
       return false;
     }
     if (getOnline()===false) {
@@ -123,18 +143,21 @@ export const createSwUpdateController=({
     if ((!force) && (getVisibility()==='hidden')) {
       return false;
     }
-    if ((!force) && ((now()-lastCheckAt)<intervalMs)) {
+    const retry=(retryOnConnect) && ((reason==='online') || (reason==='reconnect'));
+    if ((!force) && (!retry) && ((now()-lastCheckAt)<intervalMs)) {
       return false;
     }
     checking=true;
+    retryOnConnect=false;
+    // Отсчитываем интервал от начала запроса. Иначе время ответа отодвигает
+    // следующую проверку за ближайший тик таймера и получается час вместо 30 минут.
+    lastCheckAt=now();
+    resetTimer();
     try {
       await registration.update();
-      lastCheckAt=now();
     } catch (err) {
-      // При потере сети не сдвигаем lastCheckAt, чтобы сразу проверить обновление после online.
-      if (getOnline()!==false) {
-        lastCheckAt=now();
-      }
+      // navigator.onLine может оставаться true при недоступном сервере.
+      retryOnConnect=true;
       return false;
     } finally {
       checking=false;
@@ -158,6 +181,7 @@ export const createSwUpdateController=({
     }
     controllerChanged=true;
     waitingWorker=null;
+    clearTimeout(applyTimeout);
     if (reloadOnControllerChange) {
       if (!reloading) {
         reloading=true;
@@ -175,27 +199,12 @@ export const createSwUpdateController=({
   };
 
   const applyUpdate=()=>{
-    if ((disposed) || (reloading)) {
+    if ((disposed) || (reloading) || (reloadOnControllerChange) || (!store.getState().updateReady)) {
       return false;
     }
-    if (controllerChanged) {
-      reloading=true;
-      store.setState({applying:true});
-      reloadPage();
-      return true;
-    }
+    // С момента обновления соседней вкладки уже могла появиться следующая версия.
     const target=registration?.waiting || waitingWorker;
-    if ((!target) || (target.state==='redundant')) {
-      waitingWorker=null;
-      if (store.getState().updateReady) {
-        reloading=true;
-        store.setState({applying:true});
-        reloadPage();
-        return true;
-      }
-      return false;
-    }
-    if (target.state==='activated') {
+    if ((!target) || (target.state==='redundant') || (target.state==='activated')) {
       reloading=true;
       store.setState({applying:true});
       reloadPage();
@@ -203,7 +212,15 @@ export const createSwUpdateController=({
     }
     reloadOnControllerChange=true;
     store.setState({applying:true});
-    target.postMessage({type:'SKIP_WAITING'});
+    // Если сообщение потерялось, снова разрешаем клик. Поздняя активация
+    // после тайм-аута не должна внезапно перезагрузить вкладку.
+    applyTimeout=setTimeout(cancelApply,15000);
+    try {
+      target.postMessage({type:'SKIP_WAITING'});
+    } catch {
+      cancelApply();
+      return false;
+    }
     return true;
   };
 
@@ -226,10 +243,6 @@ export const createSwUpdateController=({
     if (registration) {
       registration.removeEventListener?.('updatefound',onUpdateFound);
     }
-    if (timerId!==null) {
-      clearIntervalFn(timerId);
-      timerId=null;
-    }
     registration=reg;
     lastCheckAt=now();
     if ((reg.waiting) && ((hadController) || (Boolean(sw?.controller)))) {
@@ -240,9 +253,7 @@ export const createSwUpdateController=({
       trackWorker(reg.installing);
     }
     reg.addEventListener?.('updatefound',onUpdateFound);
-    if (intervalMs>0) {
-      timerId=setIntervalFn(()=>checkForUpdate('timer'),intervalMs);
-    }
+    resetTimer();
   };
 
   store.setState({
@@ -272,6 +283,7 @@ export const createSwUpdateController=({
       return;
     }
     disposed=true;
+    clearTimeout(applyTimeout);
     if (timerId!==null) {
       clearIntervalFn(timerId);
       timerId=null;
@@ -333,14 +345,28 @@ export const initSwUpdates=({isDev=false}={})=>{
   });
   activeController=controller;
 
-  const register=()=>{
-    navigator.serviceWorker.register('/sw.js').then((reg)=>{
-      console.log('SW registered:',reg);
-      controller.attachRegistration(reg);
-      navigator.serviceWorker.ready.then((readyReg)=>{
-        warmOfflineShell(navigator.serviceWorker.controller || readyReg.active,isDev);
-      }).catch(()=>{});
-    }).catch((err)=>console.log('SW registration failed:',err));
+  let retryTimer;
+  const register=async ()=>{
+    clearTimeout(retryTimer);
+    window.removeEventListener('online',register);
+    let reg;
+    try {
+      reg=await navigator.serviceWorker.register('/sw.js');
+    } catch (err) {
+      // При холодном старте вне сети регистрация может уже существовать.
+      reg=await navigator.serviceWorker.getRegistration().catch(()=>null);
+      if (!reg) {
+        // Без регистрации таймер reg.update() ещё не запущен.
+        window.addEventListener('online',register,{once:true});
+        retryTimer=setTimeout(register,SW_UPDATE_INTERVAL_MS);
+        return;
+      }
+    }
+    controller.attachRegistration(reg);
+    if (isDev) {
+      const readyReg=await navigator.serviceWorker.ready;
+      warmOfflineShell(navigator.serviceWorker.controller || readyReg.active,isDev);
+    }
   };
   if (document.readyState==='complete') {
     register();

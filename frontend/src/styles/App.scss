@@ -2950,6 +2950,7 @@ svg.smartphone {
   position: fixed;
   top: 10px;
   left: 50%;
+  width: max-content;
   transform: translateX(-50%);
   z-index: 1062;
   display: flex;
@@ -2998,7 +2999,6 @@ svg.smartphone {
 .update-banner {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   padding: 6px 10px 6px 14px;
@@ -3012,6 +3012,15 @@ svg.smartphone {
   pointer-events: auto;
   user-select: none;
   max-width: 100%;
+
+  &__text {
+    text-align: center;
+  }
+
+  &__btn,
+  &__close {
+    flex-shrink: 0;
+  }
 
   &__icon {
     font-size: 15px;
