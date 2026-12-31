@@ -443,7 +443,8 @@ test.describe('Установка PWA для авторизованного по
       });
       await loadGen(page);
       const cdp=await context.newCDPSession(page);
-      const manifestId=new URL('/',baseURL).href;
+      const startURL=new URL('/',baseURL);
+      const manifestId=startURL.href;
       const app={manifestId};
       const expectOffer=async ()=>{
         await expect.poll(()=>page.evaluate(()=>{
@@ -462,8 +463,9 @@ test.describe('Установка PWA для авторизованного по
           context.waitForEvent('page',{timeout:20_000}),
           cdp.send('PWA.launch',app)
         ]);
-        await windowPage.waitForLoadState('domcontentloaded');
-        expect(new URL(windowPage.url()).origin).toBe(new URL(manifestId).origin);
+        // Первым документом окна может быть about:blank. Маршрут в хэше зависит от сессии.
+        await windowPage.waitForURL(url=>(url.origin===startURL.origin) && (url.pathname===startURL.pathname),
+          {waitUntil:'domcontentloaded',timeout:20_000});
         expect(await windowPage.evaluate(()=>matchMedia('(display-mode: standalone)').matches)).toBe(true);
         return windowPage;
       };
@@ -491,6 +493,7 @@ test.describe('Установка PWA для авторизованного по
 
       for (const attempt of [1,2]) {
         await test.step((attempt===1)?'Установка и запуск PWA':'Повторная установка и запуск PWA',async ()=>{
+          const existingPages=new Set(context.pages());
           await cdp.send('PWA.install',{...app,installUrlOrBundleUrl:manifestId});
           try {
             await cdp.send('PWA.getOsAppState',app);
@@ -500,39 +503,36 @@ test.describe('Установка PWA для авторизованного по
             await page.reload({waitUntil:'domcontentloaded'});
             await expectSession(page);
             const online=await launch();
-            try {
-              await expectSession(online);
-              if (attempt===1) {
-                await waitForOfflineShell(online);
-              }
-            } finally {
-              await online.close().catch(()=>{});
-            }
+            await expectSession(online);
             if (attempt===1) {
-              await context.setOffline(true);
-              let offline:Page|null=null;
+              await waitForOfflineShell(online);
+              await online.close();
+              let offline:Page;
               try {
-                try {
-                  offline=await launch();
-                  await expect(offline.getByTestId('offline-shell')).toBeVisible({timeout:20_000});
-                  await expect(offline.getByTestId('connection-status')).toHaveAttribute('data-status','offline');
-                  await expect(offline.locator('.pro-sidebar, #user')).toHaveCount(0);
-                  expect(await offline.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
-                } finally {
-                  await context.setOffline(false);
-                }
-                await expectSession(offline);
-                await expect(offline.getByTestId('connection-status')).toBeHidden();
+                await context.setOffline(true);
+                offline=await launch();
+                await expect(offline.getByTestId('offline-shell')).toBeVisible({timeout:20_000});
+                await expect(offline.getByTestId('connection-status')).toHaveAttribute('data-status','offline');
+                await expect(offline.locator('.pro-sidebar, #user')).toHaveCount(0);
+                expect(await offline.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
               } finally {
-                await offline?.close().catch(()=>{});
+                await context.setOffline(false);
               }
+              await expectSession(offline);
+              await expect(offline.getByTestId('connection-status')).toBeHidden();
             }
             // Проверяем ещё раз перед удалением, чтобы запоздалое событие во вкладке
             // не прошло за новое предложение установки после PWA.uninstall.
             await expect(install(page)).toHaveCount(0);
             expect(await page.evaluate(()=>(window as any).__flowRaPwa.prompt)).toBeNull();
           } finally {
-            await cdp.send('PWA.uninstall',app);
+            // Если проверка внутри launch() упала, окно уже открыто, но ссылка на него не вернулась.
+            try {
+              const opened=context.pages().filter(p=>!existingPages.has(p));
+              await Promise.all(opened.map(p=>p.close()));
+            } finally {
+              await cdp.send('PWA.uninstall',app);
+            }
           }
           await expectAbsent();
         });
