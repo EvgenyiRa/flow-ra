@@ -2,36 +2,10 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import App from './App';
 import {getTableContactsRef} from './Aside';
+import {initSwUpdates} from './swUpdate.js';
 
 if ('serviceWorker' in navigator) {
-  //Прогрев кэша Service Worker ресурсами текущей страницы для офлайн-открытия PWA (включая dev-режим)
-  const warmOfflineShell=(sw)=>{
-    if ((!import.meta.env.DEV) || (!sw) || (typeof performance?.getEntriesByType!=='function')) {
-      return;
-    }
-    const urls=[];
-    for (const entry of performance.getEntriesByType('resource')) {
-      if ((typeof entry?.name==='string') && (['script','link','css','img'].includes(entry.initiatorType))) {
-        urls.push(entry.name);
-      }
-    }
-    if (urls.length>0) {
-      try {
-        sw.postMessage({type:'WARM_CACHE',urls});
-      } catch (err) {}
-    }
-  };
-  window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').then(reg => {
-          console.log('SW registered:', reg);
-          navigator.serviceWorker.ready.then((readyReg)=>{
-            warmOfflineShell(navigator.serviceWorker.controller || readyReg.active);
-          }).catch(()=>{});
-      }).catch(err => console.log('SW registration failed:', err));
-  });
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-    warmOfflineShell(navigator.serviceWorker.controller);
-  });
+  initSwUpdates({isDev:import.meta.env.DEV});
   navigator.serviceWorker.addEventListener('message',async (event) => {
     if (event.data?.type === 'MARK_MSG_READ') {
       const { groupId, msgIds } = event.data;

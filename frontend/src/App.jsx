@@ -6,6 +6,7 @@ import messages from './messages';
 import './styles/App.scss';
 import Enter from './Enter'
 import ConnectionBanner from './components/ConnectionBanner';
+import UpdateBanner from './components/UpdateBanner';
 import {getAuthorization,offlineBoot,getAuth,delAuth} from './system.js';
 import {Home} from './Main';
 import useConnectionStore from './store/connection';
@@ -75,7 +76,10 @@ function App() {
   }
   return (
     <IntlProvider locale={locale} defaultLocale={defLang} messages={messages[locale]}>
-      <ConnectionBanner isAuth={numAuth===1}/>
+      <div className="app-banners">
+        <ConnectionBanner isAuth={numAuth===1}/>
+        <UpdateBanner/>
+      </div>
       {caseStatus(numAuth)}
     </IntlProvider>
   );

@@ -391,6 +391,10 @@ const messages={
     //conn
     'conn.offline':'Нет соединения',
     'conn.connecting':'Подключение…',
+    'sw.updateAvailable':'Доступна новая версия',
+    'sw.updateAction':'Обновить',
+    'sw.updating':'Обновление…',
+    'sw.updateDismiss':'Скрыть уведомление об обновлении',
     'enter.fillLoginPwd':'Заполните поля "Логин" и "Пароль"',
     'enter.restoreAccess':'Восстановление доступа',
     'enter.resendCodeFailed':'Не удалось повторно отправить код на указанный Email, пожалуйста попробуйте позже',
@@ -1499,6 +1503,10 @@ const messages={
     //conn
     'conn.offline':'No connection',
     'conn.connecting':'Connecting…',
+    'sw.updateAvailable':'New version available',
+    'sw.updateAction':'Update',
+    'sw.updating':'Updating…',
+    'sw.updateDismiss':'Dismiss update notice',
     'enter.fillLoginPwd':'Fill in the "Login" and "Password" fields',
     'enter.restoreAccess':'Access recovery',
     'enter.resendCodeFailed':'Could not resend the code to this email, please try again later',
@@ -2607,6 +2615,10 @@ const messages={
     //conn
     'conn.offline':'无网络连接',
     'conn.connecting':'正在连接…',
+    'sw.updateAvailable':'有新版本可用',
+    'sw.updateAction':'更新',
+    'sw.updating':'正在更新…',
+    'sw.updateDismiss':'关闭更新提示',
     'enter.fillLoginPwd':'请填写“登录名”和“密码”',
     'enter.restoreAccess':'恢复访问',
     'enter.resendCodeFailed':'无法重新发送验证码到该邮箱，请稍后重试',

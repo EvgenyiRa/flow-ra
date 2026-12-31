@@ -1229,6 +1229,398 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       await guestCtx.close();
     }
   });
+
+  test('Обновление PWA (вариант Б): reg.update() раз в 30 мин, waiting SW, SKIP_WAITING и баннер обновления',async ()=>{
+    await loadGen(page1);
+
+    // 1) Детерминированная проверка контроллера swUpdate.js: троттлинг 30 мин, первая установка,
+    //    ожидание SKIP_WAITING, скрытие баннера и защита второй вкладки от принудительного reload.
+    const logic=await page1.evaluate(async ()=>{
+      const idxCode=await (await fetch('/src/index.jsx')).text();
+      const source=idxCode.match(/["']([^"']*\/src\/swUpdate\.js(?:\?[^"']*)?)["']/)?.[1] || '/src/swUpdate.js';
+      const {SW_UPDATE_INTERVAL_MS,createSwUpdateController}=await import(source);
+
+      const makeEmitter=()=>{
+        const map=new Map<string,Set<(...args:any[])=>void>>();
+        return {
+          addEventListener:(ev:string,fn:(...args:any[])=>void)=>{
+            if (!map.has(ev)) map.set(ev,new Set());
+            map.get(ev)!.add(fn);
+          },
+          removeEventListener:(ev:string,fn:(...args:any[])=>void)=>{
+            map.get(ev)?.delete(fn);
+          },
+          emit:(ev:string,...args:any[])=>{
+            for (const fn of Array.from(map.get(ev) || [])) fn(...args);
+          }
+        };
+      };
+      const makeStore=(init:any)=>{
+        let state={...init};
+        const subs=new Set<(s:any)=>void>();
+        return {
+          getState:()=>state,
+          setState:(patch:any)=>{
+            const next=(typeof patch==='function')?patch(state):patch;
+            state={...state,...next};
+            for (const fn of Array.from(subs)) fn(state);
+          },
+          subscribe:(fn:(s:any)=>void)=>{
+            subs.add(fn);
+            return ()=>subs.delete(fn);
+          }
+        };
+      };
+      const newWorker=(initial='installing')=>{
+        const em=makeEmitter();
+        const posted:any[]=[];
+        const w:any={
+          ...em,
+          state:initial,
+          posted,
+          postMessage:(msg:any)=>{posted.push(msg);},
+          setState:(next:string)=>{
+            w.state=next;
+            em.emit('statechange');
+          }
+        };
+        return w;
+      };
+
+      let nowMs=1_000_000;
+      let online=true;
+      let visibility='visible';
+      let intervalPassed=0;
+      let intervalCb:(()=>void)|null=null;
+      let updateCalls=0;
+      let failUpdate=false;
+      let reloads1=0;
+      const sw1:any={...makeEmitter(),controller:null};
+      const win1=makeEmitter();
+      const doc1=makeEmitter();
+      const connStore=makeStore({status:'connected',reconnectSeq:0});
+      const uiStore1=makeStore({updateReady:false,applying:false,dismissed:false});
+
+      const ctrl1=createSwUpdateController({
+        sw:sw1,
+        win:win1,
+        doc:doc1,
+        connectionStore:connStore,
+        store:uiStore1,
+        now:()=>nowMs,
+        setIntervalFn:(fn:()=>void,ms:number)=>{intervalCb=fn;intervalPassed=ms;return 1;},
+        clearIntervalFn:()=>{intervalCb=null;},
+        reloadPage:()=>{reloads1++;},
+        getOnline:()=>online,
+        getVisibility:()=>visibility
+      });
+
+      const reg:any={
+        ...makeEmitter(),
+        installing:null,
+        waiting:null,
+        update:async ()=>{
+          updateCalls++;
+          if (failUpdate) {
+            throw new Error('offline');
+          }
+        }
+      };
+      ctrl1.attachRegistration(reg);
+
+      // Первая установка SW (контроллера раньше не было): баннера и reload быть не должно.
+      const w1=newWorker('installing');
+      reg.installing=w1;
+      reg.emit('updatefound');
+      w1.setState('installed');
+      const afterFirstInstall={ready:uiStore1.getState().updateReady,reloads:reloads1};
+      sw1.controller=w1;
+      reg.installing=null;
+      sw1.emit('controllerchange');
+      const afterFirstClaim={ready:uiStore1.getState().updateReady,reloads:reloads1};
+
+      // Троттлинг 30 минут: до 30 мин update() не вызывается ни по visibility, ни по online, ни по reconnect, ни по timer.
+      nowMs+=29*60*1000+59_000;
+      doc1.emit('visibilitychange');
+      win1.emit('online');
+      connStore.setState({reconnectSeq:1});
+      intervalCb?.();
+      await Promise.resolve();
+      const callsBefore30m=updateCalls;
+
+      // На границе 30 мин при offline или hidden тоже пропускаем.
+      nowMs+=1000;
+      online=false;
+      await ctrl1.checkForUpdate('online');
+      online=true;
+      visibility='hidden';
+      await ctrl1.checkForUpdate('visibility');
+      const callsWhileOfflineOrHidden=updateCalls;
+
+      // При возврате видимости онлайн ровно через 30 мин выполняется reg.update().
+      visibility='visible';
+      await ctrl1.checkForUpdate('visibility');
+      const callsAt30m=updateCalls;
+
+      // Ещё 5 мин — троттлинг; ещё +25 мин (итого 30 мин) — вызов по reconnectSeq.
+      nowMs+=5*60*1000;
+      connStore.setState({reconnectSeq:2});
+      await Promise.resolve();
+      const callsAt35m=updateCalls;
+      nowMs+=25*60*1000;
+      connStore.setState({reconnectSeq:3});
+      await Promise.resolve();
+      const callsAt60m=updateCalls;
+
+      // Ошибка reg.update() при уходе в offline не сдвигает lastCheckAt -> после online сразу повтор.
+      nowMs+=30*60*1000;
+      failUpdate=true;
+      reg.update=async ()=>{
+        updateCalls++;
+        online=false;
+        throw new Error('net down');
+      };
+      await ctrl1.checkForUpdate('timer');
+      const callsAfterOfflineErr=updateCalls;
+      online=true;
+      failUpdate=false;
+      reg.update=async ()=>{updateCalls++;};
+      nowMs+=5000;
+      win1.emit('online');
+      await Promise.resolve();
+      const callsAfterOnlineRetry=updateCalls;
+
+      // Обновление (вариант Б): waiting SW показывает баннер без автоматического SKIP_WAITING.
+      const w2=newWorker('installing');
+      reg.installing=w2;
+      reg.emit('updatefound');
+      reg.waiting=w2;
+      reg.installing=null;
+      w2.setState('installed');
+      const afterV2Waiting={
+        ready:uiStore1.getState().updateReady,
+        dismissed:uiStore1.getState().dismissed,
+        posted:w2.posted.length
+      };
+
+      // Пока есть waiting, reg.update() не спамится даже спустя час.
+      nowMs+=60*60*1000;
+      await ctrl1.checkForUpdate('timer');
+      const callsWhileWaiting=updateCalls;
+
+      // Закрытие баннера скрывает его для w2, но новая версия w3 снова показывает баннер.
+      ctrl1.dismissUpdate();
+      const afterDismiss=uiStore1.getState().dismissed;
+      const w3=newWorker('installing');
+      reg.installing=w3;
+      reg.emit('updatefound');
+      reg.waiting=w3;
+      reg.installing=null;
+      w3.setState('installed');
+      const afterV3={ready:uiStore1.getState().updateReady,dismissed:uiStore1.getState().dismissed};
+
+      // Клик «Обновить» шлёт SKIP_WAITING и перезагружает вкладку только после controllerchange (ровно 1 раз).
+      const applied=ctrl1.applyUpdate();
+      const beforeCtrlChange={applied,applying:uiStore1.getState().applying,posted:w3.posted,reloads:reloads1};
+      sw1.controller=w3;
+      reg.waiting=null;
+      sw1.emit('controllerchange');
+      sw1.emit('controllerchange');
+      const afterCtrlChange={reloads:reloads1};
+      ctrl1.dispose();
+
+      // Вторая вкладка (не нажимала «Обновить»): при controllerchange от первой вкладки
+      // НЕ перезагружается принудительно, но показывает баннер; последующий applyUpdate перезагружает сразу.
+      let reloads2=0;
+      const sw2:any={...makeEmitter(),controller:w1};
+      const uiStore2=makeStore({updateReady:false,applying:false,dismissed:false});
+      const ctrl2=createSwUpdateController({
+        sw:sw2,
+        win:makeEmitter(),
+        doc:makeEmitter(),
+        connectionStore:makeStore({status:'connected',reconnectSeq:0}),
+        store:uiStore2,
+        now:()=>nowMs,
+        setIntervalFn:()=>2,
+        clearIntervalFn:()=>{},
+        reloadPage:()=>{reloads2++;},
+        getOnline:()=>true,
+        getVisibility:()=>'visible'
+      });
+      sw2.controller=w3;
+      sw2.emit('controllerchange');
+      const tab2AfterExternal={
+        reloads:reloads2,
+        ready:uiStore2.getState().updateReady,
+        dismissed:uiStore2.getState().dismissed
+      };
+      ctrl2.applyUpdate();
+      const tab2AfterClick={reloads:reloads2};
+      ctrl2.dispose();
+
+      return {
+        intervalMs:SW_UPDATE_INTERVAL_MS,
+        intervalPassed,
+        afterFirstInstall,
+        afterFirstClaim,
+        callsBefore30m,
+        callsWhileOfflineOrHidden,
+        callsAt30m,
+        callsAt35m,
+        callsAt60m,
+        callsAfterOfflineErr,
+        callsAfterOnlineRetry,
+        afterV2Waiting,
+        callsWhileWaiting,
+        afterDismiss,
+        afterV3,
+        beforeCtrlChange,
+        afterCtrlChange,
+        tab2AfterExternal,
+        tab2AfterClick
+      };
+    });
+
+    expect(logic).toEqual({
+      intervalMs:30*60*1000,
+      intervalPassed:30*60*1000,
+      afterFirstInstall:{ready:false,reloads:0},
+      afterFirstClaim:{ready:false,reloads:0},
+      callsBefore30m:0,
+      callsWhileOfflineOrHidden:0,
+      callsAt30m:1,
+      callsAt35m:1,
+      callsAt60m:2,
+      callsAfterOfflineErr:3,
+      callsAfterOnlineRetry:4,
+      afterV2Waiting:{ready:true,dismissed:false,posted:0},
+      callsWhileWaiting:4,
+      afterDismiss:true,
+      afterV3:{ready:true,dismissed:false},
+      beforeCtrlChange:{applied:true,applying:true,posted:[{type:'SKIP_WAITING'}],reloads:0},
+      afterCtrlChange:{reloads:1},
+      tab2AfterExternal:{reloads:0,ready:true,dismissed:false},
+      tab2AfterClick:{reloads:1}
+    });
+
+    // 2) Реальный E2E-цикл Service Worker в Chromium (2 вкладки, waiting SW, сохранение старого кэша до клика,
+    //    неперекрытие с баннером офлайна, SKIP_WAITING -> очистка старого кэша -> reload только нажавшей вкладки).
+    const swCtx=await createUserContext(env.browser,407);
+    let swVersion=1;
+    let swSource='';
+    let swFetches=0;
+    try {
+      await swCtx.route('**/sw.js',async route=>{
+        swFetches++;
+        if (!swSource) {
+          const resp=await route.fetch();
+          swSource=await resp.text();
+        }
+        const body=(swVersion===1)?swSource:`${swSource}\n// flow-ra-sw-v${swVersion}\n`;
+        await route.fulfill({
+          status:200,
+          contentType:'application/javascript; charset=utf-8',
+          headers:{'cache-control':'no-store'},
+          body
+        });
+      });
+
+      const tab1=await swCtx.newPage();
+      await loadGen(tab1);
+      await waitForOfflineShell(tab1);
+      const tab2=await swCtx.newPage();
+      await loadGen(tab2);
+      await expect.poll(()=>tab2.evaluate(()=>Boolean(navigator.serviceWorker?.controller)),{timeout:15_000}).toBe(true);
+
+      const banner1=tab1.getByTestId('sw-update-banner');
+      const banner2=tab2.getByTestId('sw-update-banner');
+      await expect(banner1).toHaveCount(0);
+      await expect(banner2).toHaveCount(0);
+
+      // Кладём маркерный старый кэш оболочки и метки жизни вкладок.
+      await tab1.evaluate(async ()=>{
+        (window as any).__swAlive='tab1';
+        const oldCache=await caches.open('flow-ra-shell-v2-oldtest');
+        await oldCache.put('/index.html',new Response('old'));
+      });
+      await tab2.evaluate(()=>{(window as any).__swAlive='tab2';});
+
+      // Имитируем выкат новой версии sw.js и запускаем reg.update().
+      swVersion=2;
+      const fetchesBefore=swFetches;
+      await tab1.bringToFront();
+      await tab1.evaluate(async ()=>{
+        const reg=await navigator.serviceWorker.getRegistration();
+        await reg?.update();
+      });
+      expect(swFetches).toBeGreaterThan(fetchesBefore);
+
+      // Новый SW должен остаться в waiting (без auto-skipWaiting), старый кэш ещё жив, обе вкладки видят баннер.
+      await expect(banner1).toBeVisible({timeout:15_000});
+      await expect(banner1).toContainText('Доступна новая версия');
+      await expect(banner2).toBeVisible({timeout:15_000});
+      const waitingCheck=await tab1.evaluate(async ()=>{
+        const reg=await navigator.serviceWorker.getRegistration();
+        const names=await caches.keys();
+        return {
+          hasWaiting:Boolean(reg?.waiting),
+          oldCacheKept:names.includes('flow-ra-shell-v2-oldtest'),
+          alive:(window as any).__swAlive
+        };
+      });
+      expect(waitingCheck).toEqual({hasWaiting:true,oldCacheKept:true,alive:'tab1'});
+
+      // В офлайне баннер обновления и баннер «Нет соединения» не перекрывают друг друга.
+      await swCtx.setOffline(true);
+      const connBanner=tab1.getByTestId('connection-status');
+      await expect(connBanner).toBeVisible({timeout:10_000});
+      const boxes=await Promise.all([connBanner.boundingBox(),banner1.boundingBox()]);
+      expect(boxes[0]).not.toBeNull();
+      expect(boxes[1]).not.toBeNull();
+      expect(boxes[0]!.y+boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y+1);
+      await swCtx.setOffline(false);
+      await expect(connBanner).toBeHidden({timeout:15_000});
+
+      // На второй вкладке скрываем баннер крестиком.
+      await tab2.bringToFront();
+      await banner2.locator('button.update-banner__close').click();
+      await expect(banner2).toHaveCount(0);
+
+      // На первой вкладке нажимаем «Обновить» -> SKIP_WAITING -> старый кэш удаляется -> tab1 перезагружается.
+      await tab1.bringToFront();
+      await Promise.all([
+        tab1.waitForNavigation({waitUntil:'domcontentloaded',timeout:20_000}),
+        banner1.getByRole('button',{name:'Обновить',exact:true}).click()
+      ]);
+      await expect(tab1.locator('#user')).toBeVisible({timeout:20_000});
+      await expect(banner1).toHaveCount(0);
+      const afterApply=await tab1.evaluate(async ()=>{
+        const reg=await navigator.serviceWorker.getRegistration();
+        const names=await caches.keys();
+        return {
+          alive:(window as any).__swAlive ?? null,
+          hasWaiting:Boolean(reg?.waiting),
+          oldCacheDeleted:!names.includes('flow-ra-shell-v2-oldtest')
+        };
+      });
+      expect(afterApply).toEqual({alive:null,hasWaiting:false,oldCacheDeleted:true});
+
+      // Вторая вкладка НЕ перезагрузилась принудительно, но снова показывает баннер обновления.
+      await tab2.bringToFront();
+      expect(await tab2.evaluate(()=>(window as any).__swAlive)).toBe('tab2');
+      await expect(banner2).toBeVisible({timeout:10_000});
+      await Promise.all([
+        tab2.waitForNavigation({waitUntil:'domcontentloaded',timeout:20_000}),
+        banner2.getByRole('button',{name:'Обновить',exact:true}).click()
+      ]);
+      await expect(tab2.locator('#user')).toBeVisible({timeout:20_000});
+      expect(await tab2.evaluate(()=>(window as any).__swAlive ?? null)).toBeNull();
+    } finally {
+      await swCtx.setOffline(false).catch(()=>{});
+      await swCtx.unroute('**/sw.js').catch(()=>{});
+      await swCtx.close();
+    }
+  });
   test('5. Пуш после закрытия приложения доступен до истечения срока сессии',async ()=>{
     const page=env.pages[2];
     await openAppFreshLogin(page,USERS[3]);

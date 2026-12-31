@@ -61,7 +61,12 @@ self.addEventListener('message', (event)=>{
         event.waitUntil(warmRuntimeCache(event.data.urls));
         return;
     }
-    //игнорируем служебные сообщения Workbox/расширений (например {type:'SKIP_WAITING'}), принимаем только уведомления от страницы
+    //подтверждённое пользователем обновление: активируем ожидающий SW по кнопке «Обновить»
+    if (event.data?.type==='SKIP_WAITING') {
+        event.waitUntil(self.skipWaiting());
+        return;
+    }
+    //игнорируем прочие служебные сообщения Workbox/расширений, принимаем только уведомления от страницы
     if ((!event.data) || (typeof event.data!=='object') || (event.data.type) || ((!event.data.title) && (!event.data.body))) {
         return;
     }
@@ -224,7 +229,9 @@ self.addEventListener('install',event=>{
     const cache=await caches.open(SHELL_CACHE);
     // addAll атомарен. Ошибка получения хотя бы одного ресурса оставляет прежний SW активным.
     await cache.addAll([...shellUrls].map(href=>new Request(href,{cache:'reload',redirect:'error'})));
-    await self.skipWaiting();
+    // При обновлении не вызываем skipWaiting() автоматически: старый SW и его кэш продолжают
+    // отдавать ленивые чанки открытым вкладкам, пока пользователь не нажмёт «Обновить»
+    // ({type:'SKIP_WAITING'}) или не закроет все вкладки. При первой установке SW активируется сразу.
   })());
 });
 

@@ -20,7 +20,8 @@ export default defineConfig({
         react(),
         VitePWA({
             strategies: 'injectManifest',  // Явно указываем стратегию
-            registerType: 'autoUpdate',   // автообновление service worker
+            registerType: 'prompt',        // обновление SW по подтверждению пользователя (SKIP_WAITING)
+            injectRegister: null,          // регистрация и проверка обновлений выполняются в src/index.jsx (swUpdate.js)
             includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
             injectManifest: {
                 swSrc: 'public/sw.js',        // исходный кастомный файл

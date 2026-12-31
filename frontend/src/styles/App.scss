@@ -2945,13 +2945,23 @@ svg.smartphone {
   z-index: 5;
 }
 
-//Индикатор состояния соединения («Нет соединения» / «Подключение…»)
-.connection-banner {
+//Контейнер верхних баннеров (индикатор соединения + уведомление об обновлении PWA)
+.app-banners {
   position: fixed;
   top: 10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1062;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 16px);
+  pointer-events: none;
+}
+
+//Индикатор состояния соединения («Нет соединения» / «Подключение…»)
+.connection-banner {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -2980,6 +2990,69 @@ svg.smartphone {
 
     &--spin {
       animation: connection-spin 1.1s linear infinite;
+    }
+  }
+}
+
+//Баннер доступного обновления приложения (ожидающий Service Worker)
+.update-banner {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 10px 6px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #fff;
+  background: #0f766e;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+  user-select: none;
+  max-width: 100%;
+
+  &__icon {
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+
+  &__btn {
+    border: none;
+    border-radius: 999px;
+    padding: 3px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #0f766e;
+    background: #fff;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: #f0fdfa;
+    }
+
+    &:disabled {
+      opacity: 0.75;
+      cursor: default;
+    }
+  }
+
+  &__close {
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.85);
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      color: #fff;
     }
   }
 }
