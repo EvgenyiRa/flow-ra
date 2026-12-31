@@ -42,14 +42,23 @@ export const createSwUpdateController=({
       controllerChanged=false,
       reloading=false,
       checking=false,
-      retryOnConnect=false,
-      retryOnVisible=false,
+      connectionSeq=0,
+      retryAfter=null,
       lastCheckAt=0,
       timerId=null,
       applyTimeout=null,
       disposed=false,
       unsubscribeConn=null;
   const trackedWorkers=new WeakSet();
+
+  // Связь могла восстановиться между началом запроса и его отказом.
+  // Один повтор покрывает все такие события, в том числе в скрытой вкладке.
+  const recovered=()=>((retryAfter!==null) && (connectionSeq!==retryAfter));
+  const retryIfRecovered=()=>{
+    if (recovered()) {
+      checkForUpdate('retry');
+    }
+  };
 
   const cancelApply=()=>{
     clearTimeout(applyTimeout);
@@ -79,11 +88,14 @@ export const createSwUpdateController=({
       return;
     }
     trackedWorkers.add(worker);
+    const reg=registration,startSeq=connectionSeq;
+    let installing=(worker.state==='installing');
     const onStateChange=()=>{
-      if (disposed) {
+      if ((disposed) || (reg!==registration)) {
         return;
       }
       if (worker.state==='installed') {
+        installing=false;
         // Показываем баннер только при обновлении (когда уже был активный контроллер),
         // но не при самой первой установке SW у нового пользователя.
         if ((hadController) || (Boolean(sw?.controller))) {
@@ -93,6 +105,15 @@ export const createSwUpdateController=({
             markWaiting(next);
           }
         }
+      }
+      else if ((worker.state==='redundant') && (installing) && (!reg.installing)) {
+        // update() уже мог завершиться, когда загрузка ресурсов в install оборвалась.
+        if (!reg.active) {
+          reg.removeEventListener?.('updatefound',onUpdateFound);
+          registration=null;
+        }
+        retryAfter=startSeq;
+        retryIfRecovered();
       }
       else if ((worker.state==='redundant') && (waitingWorker===worker)) {
         waitingWorker=null;
@@ -118,6 +139,8 @@ export const createSwUpdateController=({
   };
 
   const resetTimer=()=>{
+    // Отсчитываем интервал от начала запроса, чтобы время ответа не сдвигало проверку на следующий тик.
+    lastCheckAt=now();
     if (timerId!==null) {
       clearIntervalFn(timerId);
     }
@@ -126,50 +149,70 @@ export const createSwUpdateController=({
     }
   };
 
-  const checkForUpdate=async (reason='manual',{force=false}={})=>{
-    if ((disposed) || (!registration) || (checking) || (typeof registration.update!=='function')) {
+  const register=async (startSeq)=>{
+    const offline=(getOnline()===false) || (connectionStore?.getState?.()?.status==='offline');
+    let reg,failed=false;
+    try {
+      reg=await sw.register('/sw.js');
+    } catch {
+      // Старая регистрация может быть доступна и при неудачной загрузке скрипта.
+      failed=true;
+      reg=await sw.getRegistration();
+    }
+    if (!reg) {
+      retryAfter=startSeq;
       return false;
     }
-    if ((registration.waiting) && ((hadController) || (sw?.controller))) {
+    attachRegistration(reg,{retryOnConnect:(failed || offline),startSeq});
+    return !failed;
+  };
+
+  const checkForUpdate=async (reason='manual',{force=false}={})=>{
+    if (disposed) {
+      return false;
+    }
+    if ((reason==='online') || (reason==='reconnect')) {
+      connectionSeq++;
+    }
+    const initial=(reason==='load');
+    if ((checking) || ((!registration) && (!initial) && (retryAfter===null))) {
+      return false;
+    }
+    if ((registration?.waiting) && ((hadController) || (sw?.controller))) {
       markWaiting(registration.waiting);
     }
     // После закрытия баннера продолжаем искать более свежую сборку.
-    if ((registration.installing) || (reloadOnControllerChange) ||
+    if ((registration?.installing) || (reloadOnControllerChange) ||
         ((waitingWorker) && (waitingWorker!==dismissedWorker))) {
       return false;
     }
-    if (getOnline()===false) {
-      return false;
-    }
-    const isReconnect=((reason==='online') || (reason==='reconnect'));
-    if ((!force) && (getVisibility()==='hidden')) {
-      // Если связь восстановилась, пока вкладка была в фоне, повторим проверку при возврате.
-      if ((retryOnConnect) && (isReconnect)) {
-        retryOnVisible=true;
+    if (!initial) {
+      if ((getOnline()===false) || ((!force) && (getVisibility()==='hidden'))) {
+        return false;
       }
-      return false;
+      if ((!force) && (!recovered()) && ((now()-lastCheckAt)<intervalMs)) {
+        return false;
+      }
     }
-    const retry=((retryOnConnect) && (isReconnect)) || ((retryOnVisible) && (reason==='visibility'));
-    if ((!force) && (!retry) && ((now()-lastCheckAt)<intervalMs)) {
-      return false;
-    }
+    const startSeq=connectionSeq;
     checking=true;
-    retryOnConnect=false;
-    retryOnVisible=false;
-    // Отсчитываем интервал от начала запроса. Иначе время ответа отодвигает
-    // следующую проверку за ближайший тик таймера и получается час вместо 30 минут.
-    lastCheckAt=now();
+    retryAfter=null;
     resetTimer();
     try {
+      if (!registration) {
+        // Первую регистрацию и дальнейшие проверки повторяем по одним и тем же событиям.
+        return await register(startSeq);
+      }
       await registration.update();
-    } catch (err) {
+    } catch {
       // navigator.onLine может оставаться true при недоступном сервере.
-      retryOnConnect=true;
+      retryAfter=startSeq;
       return false;
     } finally {
       checking=false;
+      retryIfRecovered();
     }
-    if ((!disposed) && (registration.waiting) && ((hadController) || (Boolean(sw?.controller)))) {
+    if ((!disposed) && (registration?.waiting) && ((hadController) || (Boolean(sw?.controller)))) {
       hadController=true;
       markWaiting(registration.waiting);
     }
@@ -243,7 +286,7 @@ export const createSwUpdateController=({
     }
   };
 
-  const attachRegistration=(reg,{retryOnConnect:needRetry=false}={})=>{
+  const attachRegistration=(reg,{retryOnConnect=false,startSeq=connectionSeq}={})=>{
     if ((disposed) || (!reg)) {
       return;
     }
@@ -251,10 +294,8 @@ export const createSwUpdateController=({
       registration.removeEventListener?.('updatefound',onUpdateFound);
     }
     registration=reg;
-    lastCheckAt=now();
     // При холодном старте без сети/при ошибке register() отложим проверку до восстановления связи.
-    retryOnConnect=Boolean((needRetry) || (getOnline()===false));
-    retryOnVisible=false;
+    retryAfter=((retryOnConnect) || (getOnline()===false))?startSeq:null;
     if ((reg.waiting) && ((hadController) || (Boolean(sw?.controller)))) {
       hadController=true;
       markWaiting(reg.waiting);
@@ -263,7 +304,9 @@ export const createSwUpdateController=({
       trackWorker(reg.installing);
     }
     reg.addEventListener?.('updatefound',onUpdateFound);
-    resetTimer();
+    if (!checking) {
+      resetTimer();
+    }
   };
 
   store.setState({
@@ -361,28 +404,12 @@ export const initSwUpdates=({isDev=false}={})=>{
   });
   activeController=controller;
 
-  let retryTimer;
-  const register=async ()=>{
-    clearTimeout(retryTimer);
-    window.removeEventListener('online',register);
-    let reg,failed=false;
-    try {
-      reg=await navigator.serviceWorker.register('/sw.js');
-    } catch (err) {
-      failed=true;
-      // При холодном старте вне сети регистрация может уже существовать.
-      reg=await navigator.serviceWorker.getRegistration().catch(()=>null);
-      if (!reg) {
-        // Без регистрации таймер reg.update() ещё не запущен.
-        window.addEventListener('online',register,{once:true});
-        retryTimer=setTimeout(register,SW_UPDATE_INTERVAL_MS);
-        return;
-      }
-    }
-    controller.attachRegistration(reg,{retryOnConnect:failed});
+  const register=()=>{
+    controller.checkForUpdate('load');
     if (isDev) {
-      const readyReg=await navigator.serviceWorker.ready;
-      warmOfflineShell(navigator.serviceWorker.controller || readyReg.active,isDev);
+      navigator.serviceWorker.ready.then(reg=>{
+        warmOfflineShell(navigator.serviceWorker.controller || reg.active,isDev);
+      });
     }
   };
   if (document.readyState==='complete') {

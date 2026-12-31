@@ -1470,8 +1470,8 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       const nextWaiting={reloads:reloads2,posted:w4.posted};
       ctrl3.dispose();
 
-      // Холодный старт с ошибкой register() (или вне сети), возврат связи в фоне и восстановление Enter без online.
-      let retryNow=2_000_000,retryOnline=true,retryVis='hidden',retryCalls=0,retryFail=true;
+      // Холодный старт вне сети, возврат связи в фоне и восстановление Enter без online.
+      let retryNow=2_000_000,retryOnline=false,retryVis='hidden',retryCalls=0,retryFail=true;
       const win4=makeEmitter(),doc4=makeEmitter();
       const conn4=makeStore({status:'offline',reconnectSeq:0});
       const ctrl4=createSwUpdateController({
@@ -1489,6 +1489,7 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       });
       const reg4:any={
         ...makeEmitter(),
+        active:w1,
         installing:null,
         waiting:null,
         update:async ()=>{
@@ -1496,9 +1497,10 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
           if (retryFail) throw new Error('server 503');
         }
       };
-      ctrl4.attachRegistration(reg4,{retryOnConnect:true});
+      ctrl4.attachRegistration(reg4);
       // В фоне связь восстановилась: пока вкладка скрыта, update() не дёргаем.
       retryNow+=1000;
+      retryOnline=true;
       win4.emit('online');
       await Promise.resolve();
       const hiddenRetryCalls=retryCalls;
@@ -1519,7 +1521,64 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       conn4.setState({status:'connected'});
       await Promise.resolve();
       const afterGuestRecover=retryCalls;
+
+      // Два сигнала восстановления до отказа update() дают ровно один повтор.
+      retryFail=true;
+      const pending=ctrl4.checkForUpdate('manual',{force:true});
+      win4.emit('online');
+      conn4.setState({reconnectSeq:1});
+      retryFail=false;
+      await pending;
+      await Promise.resolve();
+      const afterPendingFailure=retryCalls;
+      // Если исходная проверка успешна, повтор не нужен.
+      const success=ctrl4.checkForUpdate('manual',{force:true});
+      win4.emit('online');
+      await success;
+      const afterPendingSuccess=retryCalls;
+
+      // Загрузка ресурсов SW может оборваться после успешного получения скрипта.
+      const installing=newWorker();
+      reg4.installing=installing;
+      reg4.emit('updatefound');
+      win4.emit('online');
+      reg4.installing=null;
+      installing.setState('redundant');
+      await Promise.resolve();
+      const afterInstallFailure=retryCalls;
       ctrl4.dispose();
+
+      // При ошибке register() связь может вернуться до ответа getRegistration()
+      // или позднее на странице входа, когда предыдущего SW ещё нет.
+      const recoverRegistration=async (existing:boolean)=>{
+        let registrations=0,updates=0;
+        const conn=makeStore({status:'offline',reconnectSeq:0});
+        const reg={...makeEmitter(),update:async ()=>{updates++;}};
+        const ctrl=createSwUpdateController({
+          sw:{
+            ...makeEmitter(),
+            controller:(existing)?w1:null,
+            register:async ()=>{
+              if (++registrations===1) throw new Error('503');
+              return reg;
+            },
+            getRegistration:async ()=>(existing)?reg:undefined
+          },
+          win:makeEmitter(),doc:makeEmitter(),connectionStore:conn,store:makeStore({}),
+          intervalMs:30*60*1000,setIntervalFn:()=>5,clearIntervalFn:()=>{},
+          getOnline:()=>true,getVisibility:()=>'visible'
+        });
+        const load=ctrl.checkForUpdate('load');
+        if (!existing) {
+          await load;
+        }
+        conn.setState({status:'connected'});
+        await load;
+        await Promise.resolve();
+        const attached=ctrl.getState().hasRegistration;
+        ctrl.dispose();
+        return {registrations,updates,attached};
+      };
 
       return {
         intervalMs:SW_UPDATE_INTERVAL_MS,
@@ -1547,7 +1606,12 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
         hiddenRetryCalls,
         afterReturnFail,
         afterTabSwitchNoSpam,
-        afterGuestRecover
+        afterGuestRecover,
+        afterPendingFailure,
+        afterPendingSuccess,
+        afterInstallFailure,
+        fallback:await recoverRegistration(true),
+        first:await recoverRegistration(false)
       };
     });
 
@@ -1577,7 +1641,12 @@ test.describe.serial('Криптопривязка сессий, 30 дней с 
       hiddenRetryCalls:0,
       afterReturnFail:1,
       afterTabSwitchNoSpam:1,
-      afterGuestRecover:2
+      afterGuestRecover:2,
+      afterPendingFailure:4,
+      afterPendingSuccess:5,
+      afterInstallFailure:6,
+      fallback:{registrations:1,updates:1,attached:true},
+      first:{registrations:2,updates:0,attached:true}
     });
 
     // Chromium не даёт Playwright перехватить обновление основного скрипта SW.

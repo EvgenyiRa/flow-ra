@@ -92,7 +92,7 @@ l2 call APIs: chat.getGroupMembersCall(groupId,auth){groupType,groupName,users} 
 - bcrypt + compareSync. confirmEmailCode locks by purpose/recipient and session on change (emailChangeAllowed_<authId>), used codes count for limits. Push IP/DNS guards (dev mock pinned 172.18.0.11). Captcha 3 tries. OLAP whitelist + escape before hidden inputs. No pwd/keys in logs. Dev/PG/noVNC bind loopback.
 - 02_createtable.sql one DO block: any error rolls back all; `--` inside EXECUTE '...' comments out rest of line.
 - /files signed fkey (Strict, Path=/files, authRes.filesKey, L1_FILES_SECRET per cluster, common.getFilesKey). Uploads also match token header. No nginx photo cache.
-- sw.js: __WB_MANIFEST→flow-ra-shell-v2-<hash>. swUpdate.js 30m, click→SKIP_WAITING. Old /assets/ by clientId until activate cleanup. WARM_CACHE→flow-ra-runtime-v2-dev.
+- sw.js __WB_MANIFEST→flow-ra-shell-v2-<hash>. swUpdate.js 30m+recovery, click→SKIP_WAITING. Old /assets/ by clientId, prune on activate. WARM_CACHE→flow-ra-runtime-v2-dev.
 - Dev TLS: run_docker_dev.sh → nginx-dev/certs/gen_dev_certs.sh (leaf cert/key mounted ro, certs/ excluded). run_pw.sh: CA → playwright/cert.pem.
 - keysSockets[key]=newest, socketsByKey=all. sendFrontToUser → all OPEN. sendChatToTabs: newest notifies, others chatBroadcastMsgSync.
 - socDestroy once (socCleaned). Ignore late auth, reset authInProgress in finally. Time out getMethodFront and l2 calls. packMessageMP needs bytes. Catch fire-and-forget errors.
