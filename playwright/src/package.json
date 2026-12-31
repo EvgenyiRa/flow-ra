@@ -11,6 +11,7 @@
     "test:sessions": "playwright test tests/sessionOfflineSync.spec.ts --project=chromium",
     "test:pwa": "playwright test tests/pwaInstall.spec.ts",
     "test:unit": "playwright test tests/isolatedBackend.spec.ts --project=chromium",
+    "test:metrics": "playwright test --config=playwright.metrics.config.ts",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug"
   },
