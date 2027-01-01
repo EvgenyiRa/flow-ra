@@ -213,7 +213,9 @@
 
       #public-page h1,
       #public-page h2,
-      #public-page h3 {
+      #public-page h3,
+      #public-page h4,
+      #public-page h5 {
         color: #171b2e;
         font-weight: 750;
         line-height: 1.25;
@@ -234,6 +236,16 @@
       #public-page h3 {
         margin: 1.8rem 0 0.75rem;
         font-size: 1.2rem;
+      }
+
+      #public-page h4 {
+        margin: 1.5rem 0 0.65rem;
+        font-size: 1.08rem;
+      }
+
+      #public-page h5 {
+        margin: 1.2rem 0 0.5rem;
+        font-size: 1rem;
       }
 
       #public-page p {
@@ -595,6 +607,7 @@
             <li><a href="#docs-license">Лицензия</a></li>
             <li><a href="#docs-windows-wsl">Windows 11 и WSL 2</a></li>
             <li><a href="#docs-hestia">Установка HestiaCP</a></li>
+            <li><a href="#docs-backup">Резервное копирование</a></li>
           </ul>
 
           <h2 id="docs-features">Возможности</h2>
@@ -873,7 +886,7 @@ docker run --rm hello-world</code></pre>
                   </ul>
                   <p><em>Проверка:</em> все четыре подзоны отображаются в общей таблице DNS без предупреждений об ошибках формата.</p>
                 </li>
-                <li><strong>Обратная запись <code>PTR</code>:</strong> у провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
+                <li><strong>Обратная запись <code>PTR</code>:</strong> у провайдера IP задайте обратную запись <code>PTR</code> на имя исходящего SMTP-сервера. Для этого имени нужна запись <code>A</code> или <code>AAAA</code> с тем же IP. Это требование почтовой доставки действует и при входе в HestiaCP по IP. Если сервер настраивается на домашнем сервере, обратитесь к своему интернет-провайдеру (обычно через техподдержку) и запросите изменение записи <code>PTR</code> для вашего статического IP на значение <code>mail.example.com</code>: по умолчанию там указано техническое имя провайдера, и письма с такого адреса часто попадают в спам или отклоняются. <a href="https://hestiacp.com/docs/server-administration/email">Почтовые записи DNS в HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Требования к прямому и обратному DNS</a></li>
               </ul>
             </li>
             <li><strong>Включите SSL для почты в HestiaCP (через 10–30 минут):</strong> дождитесь обновления DNS, затем в HestiaCP под пользователем <code>dockerapps</code> перейдите в <strong>Mail</strong> («Почта»), нажмите редактирование (<strong>Edit</strong>) напротив <code>example.com</code>, включите <strong>Enable SSL for this domain</strong> («Поддержка SSL») и <strong>Use Let's Encrypt to obtain SSL certificate</strong> («Использовать Let's Encrypt для получения SSL-сертификата») и нажмите <strong>Save</strong> («Сохранить»). <em>Проверка:</em> панель сохранила настройки без ошибок и отобразила выпущенный сертификат Let’s Encrypt.</li>
@@ -1003,6 +1016,650 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           </ul>
           <p>При отключённой самостоятельной регистрации страница входа может показывать пояснение о личном использовании со ссылками на российское законодательство. В <code>configs.json</code> за это отвечает <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> показывает пояснение (по умолчанию), <code>0</code> скрывает. Настройка применяется при сборке фронтенда, а в режиме разработки — при перезапуске фронтенда с новым окружением. Доступность регистрации определяет <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
           <p>Контакты под формой входа задаются первыми тремя полями в корне <code>configs.json</code>. Для <code>contactTelegram</code> укажите полную ссылку, например <code>https://t.me/flowra_support</code>, для <code>contactVk</code> — <code>https://vk.com/flowra_chat</code>, для <code>contactEmail</code> — адрес вида <code>support@example.org</code>. Пустая строка скрывает соответствующую ссылку. Если пусты все три поля, строка контактов скрыта целиком. Значения применяются при следующей сборке фронтенда или пересоздании dev-контейнера фронтенда.</p>
+
+          <h3 id="docs-backup">Резервное копирование Flow-ra и HestiaCP с отдельного ПК</h3>
+          <p>ПК с Linux инициирует все подключения по SSH. Ключа от ПК на сервере нет. Один успешный запуск создаёт один каталог в <code>~/server-backups/snapshots/</code>. Ссылка <code>latest</code> указывает на последний проверенный комплект. По умолчанию на ПК хранятся снимки за 14 суток и как минимум два последних успешных снимка.</p>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Что сохраняем</th><th>Где искать в снимке</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>База Flow-ra из <code>flow-ra_prod-pg</code></td><td><code>flowra.dump</code>, поток <code>pg_dump -Fc</code> без промежуточного файла на сервере</td></tr>
+                <tr><td>Сайты и почта <code>dockerapps</code>, включая <code>private/configs.json</code>, SSL и DKIM при их наличии</td><td><code>hestia/dockerapps.*.tar</code></td></tr>
+                <tr><td>Сайты, почта и зарегистрированные базы MySQL/MariaDB пользователя <code>hadmin</code></td><td><code>hestia/hadmin.*.tar</code> и список ожидаемых БД <code>mysql.txt</code></td></tr>
+                <tr><td>Вложения из <code>files.pathFilesMount</code></td><td><code>files/</code>, неизменившиеся файлы разделяют место с предыдущим снимком</td></tr>
+                <tr><td>Netplan, профили NetworkManager <code>isp-eth</code> и <code>isp-l2tp</code>, настройки NetworkManager, PPP-хуки и <code>l2tp-watchdog</code></td><td><code>sysconf.tar</code>, пути к профилям в <code>network-profiles.txt</code></td></tr>
+                <tr><td>Интерфейсы и MTU, маршруты, DNS, версии сетевых пакетов и состояния служб</td><td><code>network/</code> внутри <code>sysconf.tar</code></td></tr>
+                <tr><td>Шаблоны Nginx, настройки Docker, Fail2ban и файрвола HestiaCP</td><td><code>sysconf.tar</code> и перечень <code>sysconf.txt</code></td></tr>
+                <tr><td>Контрольные суммы содержимого</td><td><code>SHA256SUMS</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>Границы восстановления.</strong> Сохраняются данные приложения, двух пользователей панели и постоянные настройки сети для <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md" target="_blank" rel="noopener noreferrer">L2TP без IPsec</a>. ОС, пакеты, доступ администратора, Docker и HestiaCP устанавливаются заново. Активный туннель, динамические маршруты и правила, добавленные только в память, после перезагрузки придётся создать заново. Redis стартует с чистым томом, активные сессии и коды 2FA утрачиваются.</p>
+          <p><strong>В архиве могут быть пароли провайдера и Wi-Fi</strong>, включая данные других профилей из тех же каталогов. Доступ к ним получит владелец ключа <code>backuppull</code>. Храните снимки и носитель для аварийного восстановления в зашифрованном виде. Сохраните отдельно в менеджере паролей логин и пароль L2TP, доступ к DNS, ключам шифрования и репозиторию. Секреты, которые хранятся только в пользовательской связке ключей, в архив не попадут.</p>
+          <p>Дамп БД и копирование файлов происходят последовательно. При работающем сервисе между ними могут добавиться или исчезнуть вложения. Перед плановым переносом закройте внешний доступ, дождитесь окончания загрузок и остановите <code>backend_l1</code>, <code>backend_l2</code> и <code>files</code> на время финальной копии, оставив PostgreSQL запущенным. В обычном ночном режиме учитывайте и <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/files/services/cleanupUserFiles.js" target="_blank" rel="noopener noreferrer">фоновую очистку вложений</a>. Для защиты от потери ПК периодически сохраняйте проверенный комплект ещё и на отключаемый зашифрованный носитель.</p>
+
+          <h4>1. Подготовьте сервер и ПК</h4>
+          <p>Примеры для Ubuntu/Debian с Bash, GNU tar и systemd. Замените <code>example.com</code> и <code>SERVER_IP</code> во всех примерах. Предполагаются пользователи HestiaCP <code>dockerapps</code> и <code>hadmin</code>, минимум одна база MySQL у <code>hadmin</code> и <a href="#docs-nginx">стандартная установка проекта</a>.</p>
+          <p><strong>На сервере</strong>, из обычной административной сессии с <code>sudo</code>, проверьте пути и запишите отпечаток ключа SSH.</p>
+          <pre><code>sudo apt install -y rsync python3 acl jq util-linux iproute2
+test -x /bin/dash &amp;&amp; /usr/bin/rrsync -help
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sudo jq -r '.projects[] | .files.pathFilesMount // empty' /home/dockerapps/web/example.com/private/configs.json
+sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/files"}}{{.Source}}{{end}}{{end}}' flow-ra_prod-files
+sudo /usr/local/hestia/bin/v-list-databases hadmin
+sudo grep -E '^(BACKUP_SYSTEM|BACKUP)=' /usr/local/hestia/conf/hestia.conf
+sudo nmcli -f NAME,UUID,TYPE,DEVICE connection show
+sudo nmcli -g connection.secondaries connection show id isp-eth
+systemctl is-enabled l2tp-watchdog.timer
+systemctl is-active l2tp-watchdog.timer</code></pre>
+          <p>Оба пути к вложениям должны совпадать с <code>/home/dockerapps/data/example.com/files</code>. Если используете другой путь, измените ACL, команду <code>rrsync</code> и место восстановления. Проверьте, что <code>files/</code> содержит обычные файлы и каталоги без символьных ссылок. На сервере нужен актуальный пакет <code>rsync</code> с работающим <code>/usr/bin/rrsync</code>. В Ubuntu скрипт <code>rrsync</code> использует Python 3.</p>
+          <p>Сверьте UUID профиля <code>isp-l2tp</code> с <code>connection.secondaries</code> у <code>isp-eth</code>. Для автоматического переподключения по инструкции проекта таймер должен быть <code>enabled</code> и <code>active</code>. <a href="https://netplan.readthedocs.io/en/stable/netplan-everywhere/">Netplan</a> может сохранять профили в <code>/etc/netplan/90-NM-*.yaml</code>, а <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-keyfile.html">NetworkManager</a> — в <code>/etc/NetworkManager/system-connections/</code>. Копируем оба каталога при наличии. Временные файлы из <code>/run/NetworkManager/</code> для восстановления не используем.</p>
+          <p>В HestiaCP проверьте следующие настройки.</p>
+          <ol>
+            <li>Включите локальное хранилище <code>local</code>, проверьте каталог <code>/backup</code> и место для двух свежих архивов и временных файлов. В пакетах пользователей задайте хранение 1–2 локальных архивов. Разнесите по времени встроенный бэкап панели и запуск с ПК.</li>
+            <li>Для <code>dockerapps</code> откройте <strong>Backups → Backup Exclusion → Edit backup exclusions → User Directories</strong>. Добавьте <code>data</code>, только если весь <code>/home/dockerapps/data</code> отведён под эти вложения. Иначе сначала организуйте копирование остальных данных этого каталога. Не исключайте домен, <code>private</code> или почту.</li>
+            <li>Убедитесь, что нужные БД <code>hadmin</code> зарегистрированы в HestiaCP и не исключены из бэкапа. Внешние БД требуют отдельного задания. <a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-backup-user">Как HestiaCP формирует архив</a></li>
+          </ol>
+          <p><strong>На ПК</strong> используйте отдельную учётную запись или закрытый домашний каталог на зашифрованном диске. Файловая система должна поддерживать жёсткие ссылки. Нужен <code>pg_restore</code> версии 16 или новее для <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/Dockerfile" target="_blank" rel="noopener noreferrer">PostgreSQL проекта</a>. Если в вашем дистрибутиве метапакет ставит старую версию, установите клиент PostgreSQL 16 отдельно.</p>
+          <pre><code>sudo apt install -y openssh-client rsync postgresql-client jq zstd gzip tar util-linux
+pg_restore --version
+umask 077
+mkdir -p ~/.ssh ~/bin ~/server-backups
+chmod 700 ~/.ssh ~/server-backups
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519_server_backup -C flow-ra-backup
+cat ~/.ssh/id_ed25519_server_backup.pub</code></pre>
+          <p>Парольная фраза опущена для запуска без оператора. Не перезаписывайте существующий ключ. Закрытый ключ остаётся на ПК. Добавьте в начало <code>~/.ssh/config</code>, при необходимости укажите другой порт.</p>
+          <pre><code>Host flow-ra-backup
+  HostName SERVER_IP
+  Port 22
+  User backuppull
+  IdentityFile ~/.ssh/id_ed25519_server_backup
+  IdentitiesOnly yes
+  StrictHostKeyChecking yes
+  ConnectTimeout 20
+  ServerAliveInterval 30
+  ServerAliveCountMax 4
+  RequestTTY no</code></pre>
+
+          <h4>2. Ограничьте доступ на сервере</h4>
+          <p>Создайте на сервере отдельного пользователя <code>backuppull</code> и каталог для его ключа. Парольный вход этому пользователю не нужен.</p>
+          <pre><code>sudo useradd -M -U -d /var/lib/backuppull -s /bin/dash backuppull
+sudo install -d -m 755 -o root -g root /var/lib/backuppull /etc/ssh/authorized_keys
+id backuppull
+sudoedit /etc/ssh/authorized_keys/backuppull</code></pre>
+          <p>Вставьте одну строку, заменив пример публичным ключом с ПК. Оставьте префикс <code>restrict</code>. Пользователь не должен входить в <code>docker</code>, <code>sudo</code> или группу владельца сайта.</p>
+          <pre><code>restrict ssh-ed25519 AAAA... flow-ra-backup</code></pre>
+          <p>Дайте доступ на проход к каталогу и чтение вложений, включая будущие файлы. Применяйте ACL только к проверенным путям. Если на них уже есть ACL, проверьте маски прав через <code>getfacl</code> до и после изменения.</p>
+          <pre><code>sudo chown root:root /etc/ssh/authorized_keys/backuppull
+sudo chmod 644 /etc/ssh/authorized_keys/backuppull
+FILES=/home/dockerapps/data
+sudo setfacl -m u:backuppull:--x /home/dockerapps
+sudo setfacl -R -P -m u:backuppull:rX "$FILES"
+sudo find "$FILES" -type d -exec setfacl -m d:u:backuppull:rx {} +
+sudo -u backuppull find "$FILES" -type f ! -readable -print</code></pre>
+          <p>Последняя команда должна завершиться без вывода и ошибок. Если файлы перемещаются извне или приложение меняет права, проверяйте доступ повторно. Для копирования применяется <a href="https://download.samba.org/pub/rsync/rrsync.1">rrsync -ro</a> от <code>backuppull</code>. Все привилегированные операции перечислены отдельно.</p>
+
+          <h5>Серверный скрипт с фиксированными операциями</h5>
+          <p>Создайте через <code>sudoedit /usr/local/sbin/flow-ra-backup</code>. Каталог и оба серверных скрипта должны принадлежать root и быть недоступны другим пользователям для записи. Для нестандартного расположения архивов измените <code>BACKUP</code>.</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /
+BACKUP=/backup
+BIN=/usr/local/hestia/bin
+[[ $# == 1 ]] || exit 64
+exec 9&gt;/run/flow-ra-backup.lock
+flock -n 9 || { echo 'На сервере уже идёт копирование' &gt;&amp;2; exit 1; }
+
+case "$1" in
+  pg)
+    exec docker exec -u postgres flow-ra_prod-pg \
+      sh -ec 'exec pg_dump -U postgres -Fc -d "${PG_DB:?}"'
+    ;;
+  dockerapps|hadmin)
+    user=$1
+    marker=$(mktemp "$BACKUP/.flow-ra-start.XXXXXXXX")
+    trap 'rm -f -- "$marker"' EXIT
+    "$BIN/v-backup-user" "$user" no &gt;&amp;2
+    fresh=()
+    for file in "$BACKUP/$user".*.tar; do
+      [[ -f "$file" &amp;&amp; ! -L "$file" &amp;&amp; -s "$file" &amp;&amp; "$file" -nt "$marker" ]] || continue
+      fresh+=("$file")
+    done
+    (( ${#fresh[@]} == 1 )) || { echo "Нет единственного нового архива $user" &gt;&amp;2; exit 1; }
+    # Сначала имя одной строкой, затем сам архив. Журнал идёт в stderr.
+    printf '%s\n' "${fresh[0]##*/}"
+    cat -- "${fresh[0]}"
+    ;;
+  mysql)
+    "$BIN/v-list-databases" hadmin json |
+      jq -er 'to_entries[] | select(.value.TYPE == "mysql") | .key'
+    ;;
+  sysconf)
+    export LC_ALL=C
+    nginx=usr/local/hestia/data/templates/web/nginx
+    paths=("$nginx/flow-ra.tpl" "$nginx/flow-ra.stpl")
+    for path in "${paths[@]}"; do
+      [[ -s "$path" &amp;&amp; ! -L "$path" ]] || { echo "Проверьте /$path" &gt;&amp;2; exit 1; }
+    done
+    for path in etc/docker/daemon.json etc/fail2ban/jail.d etc/ppp/ip-up.d usr/local/hestia/data/firewall \
+      etc/netplan etc/NetworkManager/{NetworkManager.conf,conf.d,system-connections} \
+      etc/systemd/system/l2tp-watchdog.{service,timer}; do
+      if [[ -e "$path" ]]; then paths+=("$path"); else echo "Пропущен /$path" &gt;&amp;2; fi
+    done
+    for path in etc/systemd/system/l2tp-watchdog.{service,timer}.d; do
+      if [[ -d "$path" ]]; then paths+=("$path"); fi
+    done
+
+    # Временные файлы содержат только диагностику. Профили читаются tar напрямую.
+    tmp=$(mktemp -d /run/flow-ra-network.XXXXXXXX)
+    trap 'rm -rf -- "$tmp"' EXIT
+    mkdir "$tmp/network"
+    if command -v nmcli &gt;/dev/null &amp;&amp; systemctl is-active --quiet NetworkManager.service; then
+      nmcli -t -f UUID,TYPE,NAME connection show &gt; "$tmp/network/connections.txt"
+    fi
+    {
+      date -u
+      ip -o link show
+      ip -br address show
+      ip -4 route show table all
+      ip -6 route show table all || echo 'Маршруты IPv6 недоступны'
+      ip -4 rule show
+      ip -6 rule show || echo 'Правила IPv6 недоступны'
+      if [[ -f "$tmp/network/connections.txt" ]]; then
+        nmcli -f NAME,UUID,TYPE,DEVICE connection show --active
+        nmcli -f GENERAL.DEVICE,IP4.DNS,IP6.DNS device show
+      fi
+      if ! command -v resolvectl &gt;/dev/null || ! resolvectl status; then
+        grep -E '^(nameserver|search|domain)[[:space:]]' /etc/resolv.conf || true
+      fi
+      dpkg-query -W -f='${binary:Package}\t${Version}\t${db:Status-Status}\n' |
+        awk '$1 ~ /^(network-manager|network-manager-l2tp|netplan[.]io|ppp|xl2tpd|go-l2tp|iproute2|systemd-resolved)$/'
+      dpkg-divert --list /usr/sbin/kl2tpd
+      for unit in NetworkManager.service systemd-networkd.{service,socket} systemd-resolved.service \
+        xl2tpd.service l2tp-watchdog.{service,timer}; do
+        echo "[$unit]"
+        systemctl show -p LoadState -p UnitFileState -p ActiveState "$unit" || echo 'Статус недоступен'
+      done
+    } &gt; "$tmp/network/state.txt"
+    tar -cf - "${paths[@]}" -C "$tmp" network
+    ;;
+  *) exit 64 ;;
+esac</code></pre>
+          <p>Дамп использует <code>PG_DB</code> из <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">production-скрипта</a> и локальный сокет с <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/pg_hba.prod.conf" target="_blank" rel="noopener noreferrer">правилом local trust</a>. Пароль в аргументы процесса не попадает. Если вы меняли аутентификацию PostgreSQL, настройте доступ внутри контейнера, сохранив свои ограничения.</p>
+
+          <h5>Команда, принудительно выполняемая при входе по SSH</h5>
+          <p>Создайте через <code>sudoedit /usr/local/sbin/flow-ra-backup-ssh</code>. Входную строку нельзя передавать в <code>eval</code> или <code>sh -c</code>.</p>
+          <pre><code>#!/bin/dash
+set -eu
+case "${SSH_ORIGINAL_COMMAND-}" in
+  ping) echo flow-ra-backup ;;
+  pg|dockerapps|hadmin|mysql|sysconf)
+    exec /usr/bin/sudo -n -- /usr/local/sbin/flow-ra-backup "$SSH_ORIGINAL_COMMAND" &lt;/dev/null ;;
+  'rsync --server --sender '*)
+    exec /usr/bin/rrsync -ro /home/dockerapps/data ;;
+  *) echo 'Команда запрещена' &gt;&amp;2; exit 64 ;;
+esac</code></pre>
+          <pre><code>sudo chown root:root /usr/local/sbin/flow-ra-backup /usr/local/sbin/flow-ra-backup-ssh
+sudo chmod 700 /usr/local/sbin/flow-ra-backup
+sudo chmod 755 /usr/local/sbin/flow-ra-backup-ssh
+sudo bash -n /usr/local/sbin/flow-ra-backup
+sudo dash -n /usr/local/sbin/flow-ra-backup-ssh
+sudo visudo -f /etc/sudoers.d/pull-backup</code></pre>
+          <p>Добавьте в этот файл только следующие правила.</p>
+          <pre><code>backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup pg
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup dockerapps
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup hadmin
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup mysql
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup sysconf</code></pre>
+          <p>Через <code>sudoedit /etc/ssh/sshd_config</code> добавьте пользователя в существующий <code>AllowUsers</code>, если он задан. В самый конец файла добавьте <a href="https://man.openbsd.org/sshd_config#ForceCommand">блок Match</a>.</p>
+          <pre><code>Match User backuppull
+    AuthorizedKeysFile /etc/ssh/authorized_keys/backuppull
+    AuthenticationMethods publickey
+    DisableForwarding yes
+    PermitTTY no
+    PermitUserRC no
+    ForceCommand /usr/local/sbin/flow-ra-backup-ssh</code></pre>
+          <p>Оставьте административную сессию открытой. Проверьте, что в выводе <code>sudo</code> только пять операций, а настройки SSH для <code>backuppull</code> совпадают с блоком выше. При наличии других <code>Match</code> подставьте адрес ПК вместо <code>127.0.0.1</code>.</p>
+          <pre><code>sudo visudo -c
+sudo -l -U backuppull
+sudo sshd -T -C user=backuppull,host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|authorizedkeysfile|authenticationmethods|disableforwarding|permittty|permituserrc) '
+sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code></pre>
+          <p><strong>На ПК</strong> при первом подключении сравните отпечаток с записанным в шаге 1. Подтверждайте только при совпадении. Затем проверьте, что <code>ping</code> возвращает <code>flow-ra-backup</code>, команда <code>id</code> отклоняется с кодом 64, а <code>rsync</code> видит каталог вложений.</p>
+          <pre><code>ssh -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 flow-ra-backup ping
+ssh -o BatchMode=yes flow-ra-backup id
+echo "$?"
+rsync --list-only -e 'ssh -T -o BatchMode=yes' flow-ra-backup:./</code></pre>
+
+          <h4>3. Собирайте проверенные снимки на ПК</h4>
+          <p>Создайте <code>~/bin/backup-server.sh</code>. Измените <code>DOMAIN</code>. Для всех запусков используйте один локальный аккаунт. Если хранилище находится на отдельном диске, добавьте перед <code>mkdir</code> проверку <code>mountpoint -q</code> для точки монтирования, чтобы при отключённом диске не заполнить домашний раздел.</p>
+          <p>По умолчанию обязательны оба профиля и два файла <code>l2tp-watchdog</code>. Если вы <strong>осознанно</strong> не устанавливали таймер, задайте <code>REQUIRE_WATCHDOG=0</code>. Для хоста без L2TP задайте <code>REQUIRE_L2TP=0</code>. Эти флаги управляют проверками на ПК. Сервер всё равно передаёт имеющиеся сетевые настройки. При других именах профилей измените <code>ETH_PROFILE</code> и <code>VPN_PROFILE</code> и учитывайте их при восстановлении.</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+DOMAIN=example.com
+SERVER=flow-ra-backup
+ROOT="$HOME/server-backups"
+SNAPS="$ROOT/snapshots"
+KEEP_DAYS=14
+REQUIRE_L2TP=1
+REQUIRE_WATCHDOG=1
+ETH_PROFILE=isp-eth
+VPN_PROFILE=isp-l2tp
+mkdir -p "$SNAPS"
+chmod 700 "$ROOT" "$SNAPS"
+exec 9&gt;"$ROOT/.lock"
+flock -n 9 || { echo 'Копирование уже запущено' &gt;&amp;2; exit 1; }
+
+stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+dest="$SNAPS/$stamp"
+[[ ! -e "$dest" &amp;&amp; ! -L "$dest" ]]
+work=$(mktemp -d "$SNAPS/.partial.XXXXXXXX")
+trap 'rm -rf -- "$work" "$work.link"' EXIT
+mkdir "$work/hestia" "$work/files"
+prev=''
+link=()
+if [[ -L "$ROOT/latest" ]]; then
+  prev=$(realpath -e "$ROOT/latest")
+  [[ ${prev%/*} == "$SNAPS" &amp;&amp; -f "$prev/SHA256SUMS" &amp;&amp; -d "$prev/files" ]]
+  link=(--link-dest="$prev/files")
+elif [[ -e "$ROOT/latest" ]]; then
+  echo 'Проверьте путь latest' &gt;&amp;2
+  exit 1
+fi
+
+remote() { ssh -nT -o BatchMode=yes "$SERVER" "$1"; }
+
+# Сохраняем исходное имя HestiaCP, принимаем только известный формат.
+get_archive() {
+  local user=$1 name
+  remote "$user" | {
+    IFS= read -r name
+    [[ $name =~ ^${user}\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.tar$ ]] || exit 1
+    cat &gt; "$work/hestia/$name"
+  }
+}
+
+# Вложенные архивы HestiaCP бывают сжаты gzip или zstd.
+unpack_member() {
+  local archive=$1 list=$2 base=$3
+  if grep -Fxq -- "$base.zst" "$list"; then
+    tar -xOf "$archive" -- "$base.zst" | zstd -dc
+  elif grep -Fxq -- "$base.gz" "$list"; then
+    tar -xOf "$archive" -- "$base.gz" | gzip -dc
+  else
+    echo "В архиве отсутствует $base" &gt;&amp;2
+    return 1
+  fi
+}
+
+# Ищем собственный UUID профиля. Ссылка на VPN в connection.secondaries не подходит.
+check_profile() {
+  local profile=$1 type=$2 uuid path
+  uuid=$(tar -xOf "$work/sysconf.tar" network/connections.txt |
+    awk -F: -v id="$profile" -v type="$type" '$3 == id &amp;&amp; $2 ~ type {print $1}')
+  [[ $uuid =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ||
+    { echo "Нужен один профиль $profile в NetworkManager" &gt;&amp;2; exit 1; }
+  while IFS= read -r path; do
+    case "$path" in
+      */) continue ;;
+      etc/netplan/*.yaml|etc/NetworkManager/system-connections/*) ;;
+      *) continue ;;
+    esac
+    if tar -xOf "$work/sysconf.tar" -- "$path" |
+      awk -v id="$uuid" '{
+        gsub(/[[:space:]"\047]/, "")
+        if (tolower($0) == "uuid=" tolower(id) || tolower($0) == "uuid:" tolower(id)) found=1
+      } END {exit !found}'; then
+      printf '%s %s %s\n' "$profile" "$uuid" "$path" &gt;&gt; "$work/network-profiles.txt"
+      return 0
+    fi
+  done &lt; "$work/sysconf.txt"
+  echo "В архиве нет постоянного профиля $profile с UUID $uuid" &gt;&amp;2
+  exit 1
+}
+
+echo "Начало копирования $stamp"
+# Проверяем сеть до запуска больших архивов и их ротации на сервере.
+remote sysconf &gt; "$work/sysconf.tar"
+tar -tf "$work/sysconf.tar" &gt; "$work/sysconf.txt"
+for ext in tpl stpl; do
+  grep -Fxq "usr/local/hestia/data/templates/web/nginx/flow-ra.$ext" "$work/sysconf.txt"
+done
+tar -xOf "$work/sysconf.tar" network/state.txt &gt; "$work/network-state.txt"
+[[ -s "$work/network-state.txt" ]]
+if (( REQUIRE_L2TP )); then
+  grep -Fxq network/connections.txt "$work/sysconf.txt" ||
+    { echo 'В архиве нет списка профилей. Проверьте NetworkManager на сервере' &gt;&amp;2; exit 1; }
+  check_profile "$ETH_PROFILE" '^(ethernet|802-3-ethernet)$'
+  check_profile "$VPN_PROFILE" '^vpn$'
+  if (( REQUIRE_WATCHDOG )); then
+    for section in Service Timer; do
+      member="etc/systemd/system/l2tp-watchdog.${section,,}"
+      tar -xOf "$work/sysconf.tar" "$member" | grep -Fx "[$section]" &gt;/dev/null ||
+        { echo "Проверьте /$member" &gt;&amp;2; exit 1; }
+    done
+  fi
+fi
+
+remote pg &gt; "$work/flowra.dump"
+pg_restore --list "$work/flowra.dump" &gt; "$work/pg-list.txt"
+pg_restore --file=/dev/null "$work/flowra.dump"
+
+# Каждый раз заполняем пустой каталог. Старые снимки не изменяем.
+rsync -rtpc --chmod=D700,F600 "${link[@]}" -e 'ssh -T -o BatchMode=yes' \
+  "$SERVER:./" "$work/files/"
+if [[ -n "$prev" &amp;&amp; -n $(find "$prev/files" -type f -print -quit) &amp;&amp;
+      -z $(find "$work/files" -type f -print -quit) ]]; then
+  echo 'Исчезли все вложения. Проверьте путь, монтирование и ACL' &gt;&amp;2
+  exit 1
+fi
+
+get_archive dockerapps
+get_archive hadmin
+remote mysql &gt; "$work/mysql.txt"
+[[ -s "$work/mysql.txt" ]]
+
+(
+  cd "$work"
+  dockerapps=$(printf '%s' hestia/dockerapps.*.tar)
+  hadmin=$(printf '%s' hestia/hadmin.*.tar)
+  tar -tf "$dockerapps" &gt; dockerapps.txt
+  tar -tf "$hadmin" &gt; hadmin.txt
+  unpack_member "$dockerapps" dockerapps.txt "./web/$DOMAIN/domain_data.tar" |
+    tar -xOf - ./private/configs.json |
+    jq -se 'length == 1 and (.[0] |
+      [.postgres.database, .postgres.appUser, .postgres.appPassword, .postgres.adminPassword, .redis.password] |
+      all(.[]; type == "string" and length &gt; 0))' &gt;/dev/null
+  while IFS= read -r db; do
+    [[ $db =~ ^[A-Za-z0-9_-]+$ ]]
+    size=$(unpack_member "$hadmin" hadmin.txt "./db/$db/$db.mysql.sql" | wc -c)
+    (( size &gt; 0 )) || { echo "Пустой дамп $db" &gt;&amp;2; exit 1; }
+  done &lt; mysql.txt
+  find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum &gt; SHA256SUMS
+)
+
+# Переименование в пределах одной файловой системы и атомарная замена ссылки.
+mv -T -- "$work" "$dest"
+ln -s "snapshots/$stamp" "$work.link"
+mv -Tf -- "$work.link" "$ROOT/latest"
+trap - EXIT
+echo "Проверенный снимок $dest"
+
+# Ротация только после публикации. Предыдущий успешный снимок сохраняем.
+cutoff=$(date -u -d "$KEEP_DAYS days ago" +%Y-%m-%dT%H%M%SZ)
+for old in "$SNAPS"/*; do
+  [[ -d "$old" &amp;&amp; ! -L "$old" &amp;&amp; -f "$old/SHA256SUMS" ]] || continue
+  [[ ${old##*/} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
+  if [[ $old &lt; "$SNAPS/$cutoff" &amp;&amp; $old != "$prev" &amp;&amp; $old != "$dest" ]]; then
+    rm -rf -- "$old"
+  fi
+done</code></pre>
+          <p><code>rsync -c</code> читает содержимое файлов на обоих концах. Это увеличивает нагрузку на диск, но позволяет заметить замену при прежнем размере и времени изменения. <a href="https://download.samba.org/pub/rsync/rsync.1"><code>--link-dest</code></a> экономит место на вложениях. Дампы и архивы сохраняются целиком при каждом запуске. Не редактируйте файлы в снимках, не меняйте их права рекурсивно и не применяйте <code>--inplace</code>. У отдельных версий может быть общий inode.</p>
+          <p>Скрипт ожидает структуру HestiaCP с путями <code>./web/…</code> и <code>./db/…</code> и современный <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/configs_example.json" target="_blank" rel="noopener noreferrer">configs.json</a>. Если структура отличается, проверьте содержимое архива и адаптируйте проверку. Не отключайте её ради успешного статуса. При добавлении других обязательных системных файлов внесите их в массив <code>paths</code>.</p>
+
+          <h5>Первый запуск и проверка</h5>
+          <pre><code>chmod 700 ~/bin/backup-server.sh
+~/bin/backup-server.sh &amp;&amp; (
+  cd ~/server-backups/latest || exit 1
+  pwd -P
+  ls -lh flowra.dump hestia/
+  cat mysql.txt sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt; fi
+  grep -E 'ppp[0-9]|\[l2tp-watchdog|UnitFileState=|ActiveState=' network-state.txt
+  sha256sum --quiet -c SHA256SUMS
+)</code></pre>
+          <p>В <code>network-profiles.txt</code> должны быть две строки с именами, UUID и путями к файлам внутри архива. В <code>network-state.txt</code> сверьте MTU, маршруты, DNS, установленные пакеты и состояние таймера. Сравните с шагом 1. Проверка рассчитана на стандартные записи <code>uuid:</code> в YAML и <code>uuid=</code> в файлах NetworkManager. Она проверяет наличие профилей, но не проверяет пароль или доступность провайдера. Не выводите сами профили в журнал или чат.</p>
+          <p>Сверьте список баз с панелью, проверьте наличие почтового домена, сертификатов, DKIM и нескольких известных вложений. Убедитесь, что в <code>dockerapps.txt</code> нет повторной копии <code>user_dir/data.tar.*</code>. После второго запуска проверьте <code>ls -li</code> у одного неизменившегося вложения в обоих снимках. Номера inode должны совпасть. Для оценки общего места используйте <code>du -sh ~/server-backups</code>.</p>
+          <p>При прерывании до публикации <code>latest</code> сохранит прежнее значение. После аварийного выключения возможны остатки <code>.partial.*</code> в <code>snapshots/</code>. Проверяйте их вручную при остановленной службе. Контрольные суммы помогают заметить повреждение данных, но не доказывают их подлинность. Проверка <a href="https://www.postgresql.org/docs/16/app-pgrestore.html">pg_restore</a> без подключения к БД не проверяет исполнение SQL.</p>
+
+          <h4>4. Включите расписание на ПК</h4>
+          <p>Создайте пользовательские юниты systemd для ежедневного запуска копирования.</p>
+          <pre><code>mkdir -p ~/.config/systemd/user
+cat &gt; ~/.config/systemd/user/server-backup.service &lt;&lt;'EOF'
+[Unit]
+Description=Копирование Flow-ra и HestiaCP
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/bin/backup-server.sh
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=6h
+EOF
+
+cat &gt; ~/.config/systemd/user/server-backup.timer &lt;&lt;'EOF'
+[Unit]
+Description=Ежедневная копия Flow-ra и HestiaCP
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now server-backup.timer
+systemctl --user list-timers server-backup.timer
+journalctl --user -u server-backup.service -n 30 --no-pager</code></pre>
+          <p>Запуск по местному времени ПК с 03:30 до 03:40. <a href="https://man7.org/linux/man-pages/man5/systemd.timer.5.html">Persistent</a> компенсирует пропущенное расписание при активации таймера. <a href="https://man7.org/linux/man-pages/man1/loginctl.1.html">Linger</a> запускает пользовательский менеджер при загрузке. Домашний каталог, ключ и диск должны быть доступны до входа в систему. При ошибке <a href="https://man7.org/linux/man-pages/man5/systemd.service.5.html">служба повторит попытку</a> через 15 минут, максимум три старта за два часа. Подберите тайм-аут под размер копии. После исправления ошибки выполните <code>systemctl --user reset-failed server-backup.service</code> и <code>systemctl --user start server-backup.service</code>.</p>
+          <p><strong>Оповещения.</strong> Подключите к своему мониторингу проверку возраста <code>latest</code>. Следующая команда возвращает ошибку, если нет полного снимка моложе 36 часов. Проверяйте также доступность самого ПК с другого узла. Без внешнего мониторинга выключенный ПК не сообщит о пропуске.</p>
+          <pre><code>test -n "$(find -L "$HOME/server-backups/latest/SHA256SUMS" -maxdepth 0 -type f -mmin -2160 -print)"</code></pre>
+
+          <h4>5. Восстановление на чистом сервере</h4>
+          <p>Пройдите этот раздел на изолированном стенде после первой копии, после изменения схемы и затем регулярно. Отключите внешнюю отправку почты, push и задания cron на стенде. Используйте доверенный снимок. Восстановление запускает SQL, а позже и код из архива. Не выполняйте эти команды поверх работающего production.</p>
+
+          <h5>Перенос комплекта до настройки L2TP</h5>
+          <ol>
+            <li>Установите Ubuntu и подготовьте локальную консоль или удалённую консоль управления, административную учётную запись с <code>sudo</code> и временную сеть, например Wi-Fi. До выхода в интернет ограничьте входящие подключения и проверьте доступ по ключу. Для передачи по временной сети установите <code>rsync</code> на новый сервер, настройте на ПК SSH-имя <code>flow-ra-restore</code> и проверьте отпечаток нового сервера. Ключ <code>backuppull</code> для восстановления не подходит. Если сети ещё нет, перенесите комплект на зашифрованном носителе и проверьте <code>sha256sum --quiet -c SHA256SUMS</code> из корня копии.</li>
+            <li>
+              <p>На ПК выберите один каталог по времени UTC, например <code>2026-12-27T033000Z</code>. На время переноса исключите ротацию этого снимка. Команды ниже требуют, чтобы на сервере ещё не было каталога <code>~/flow-ra-restore</code>.</p>
+              <pre><code>(
+  set -euo pipefail
+  cd "$HOME/server-backups/snapshots/2026-12-27T033000Z"
+  sha256sum --quiet -c SHA256SUMS
+  ssh flow-ra-restore 'umask 077 &amp;&amp; mkdir ~/flow-ra-restore'
+  rsync -rtp --info=progress2 ./ flow-ra-restore:flow-ra-restore/
+  ssh flow-ra-restore 'cd ~/flow-ra-restore &amp;&amp; sha256sum --quiet -c SHA256SUMS'
+)</code></pre>
+            </li>
+            <li>
+              <p>На новом сервере от администратора распакуйте настройки в закрытый каталог. Оригинальные права видны через <code>tar -tvf sysconf.tar</code>. Не распаковывайте архив поверх <code>/</code>.</p>
+              <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd ~/flow-ra-restore
+  mkdir -m 700 review
+  tar -xf sysconf.tar -C review --no-same-owner
+  cat sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt network-state.txt; fi
+)</code></pre>
+            </li>
+          </ol>
+
+          <h5>Восстановление интернета через L2TP</h5>
+          <p>Выполняйте <strong>с консоли</strong> до установки Docker и HestiaCP. Сохраните временный канал связи до проверки внешнего SSH и перезагрузки. На тестовом стенде не подключайте второй сервер к провайдеру с боевыми реквизитами и тем же статическим IP.</p>
+          <p><strong>1. Подготовьте пакеты и запасной вариант подключения.</strong> Сравните имена и MAC-адреса интерфейсов с <code>network-state.txt</code>. Сохраните текущие рабочие настройки нового сервера в отдельном закрытом каталоге. При откате понадобятся и файлы временной сети, и прежнее состояние служб.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  ip -br link
+  mkdir -m 700 before-network
+  for dir in /etc/netplan /etc/NetworkManager; do
+    if sudo test -d "$dir"; then sudo cp -a "$dir" before-network/; fi
+  done
+  systemctl list-unit-files 'NetworkManager*' 'systemd-networkd*' 'xl2tpd*' &gt; before-network/units.txt
+  sudo apt update
+  sudo apt install -y netplan.io network-manager network-manager-l2tp xl2tpd ppp curl
+)</code></pre>
+          <p>Для схемы проекта <code>xl2tpd</code> запускается плагином NetworkManager. Если в отчёте отдельная служба <code>xl2tpd.service</code> была <code>masked</code>, выполните <code>sudo systemctl mask --now xl2tpd.service</code>. Сверьте наличие <code>go-l2tp</code> и перенаправление <code>kl2tpd</code> через <code>dpkg-divert</code> с <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-1-переход-на-networkmanager-и-установка-пакетов-через-wi-fi" target="_blank" rel="noopener noreferrer">этапом 1 настройки L2TP</a>. Не отключайте службу, от которой зависит временная сеть.</p>
+          <p><strong>2. Перенесите только нужные настройки.</strong> В <code>review/etc/netplan/</code> найдите базовый YAML с <code>renderer: NetworkManager</code>. Объедините его с действующим конфигом нового сервера через <code>sudoedit</code>, сохранив временный интерфейс. Проверьте и при необходимости перенесите отдельные параметры из <code>review/etc/NetworkManager/NetworkManager.conf</code> и <code>conf.d/</code>. Учитывайте файлы cloud-init и уже существующие профили с тем же именем или UUID.</p>
+          <p>Сверьте оба пути из <code>network-profiles.txt</code>. При замене сетевой карты поправьте привязки к имени интерфейса и MAC в <strong>рабочих копиях</strong> под <code>review/</code>. Сохраните UUID обоих профилей и <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html">привязку VPN через connection.secondaries</a>. Если YAML содержит несколько интерфейсов или совмещён с основным конфигом, объедините настройки вручную.</p>
+          <p>Для отдельных файлов выполните следующий блок по одному разу на каждый уникальный путь. Введите относительный путь из третьего столбца, например <code>etc/NetworkManager/system-connections/isp-l2tp.nmconnection</code>. Блок не перезаписывает существующие файлы. Если файл уже есть, сравните его локально и внесите нужные изменения через <code>sudoedit</code>. У профилей должны быть владелец <code>root:root</code> и права <code>600</code>.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  read -r -p 'Путь из network-profiles.txt &gt; ' path
+  [[ $path =~ ^etc/(netplan/[^/]+\.yaml|NetworkManager/system-connections/[^/]+)$ ]]
+  [[ -f "review/$path" &amp;&amp; -s "review/$path" &amp;&amp; ! -L "review/$path" ]]
+  if sudo test -e "/$path" || sudo test -L "/$path"; then
+    echo "Проверьте существующий файл /$path" &gt;&amp;2
+    exit 1
+  fi
+  sudo install -o root -g root -m 600 "review/$path" "/$path"
+)</code></pre>
+          <p>Проверьте пользовательские хуки <code>review/etc/ppp/ip-up.d/</code>, в том числе <code>99-docker-tcpmss</code>, если он применялся. Восстанавливайте только проверенные скрипты с владельцем <code>root:root</code> и правами <code>755</code> до поднятия туннеля. Системные скрипты установленных пакетов сохраните.</p>
+          <p><strong>3. Проверьте и примените сеть.</strong> После каждого шага убедитесь в его успехе. <a href="https://netplan.readthedocs.io/en/stable/netplan-generate/"><code>netplan generate</code></a> проверяет и генерирует конфигурацию. Подтверждайте <a href="https://netplan.readthedocs.io/en/stable/netplan-try/"><code>netplan try</code></a> только после проверки связи из второй консоли.</p>
+          <pre><code>sudo netplan generate
+sudo systemctl enable --now NetworkManager.service
+sudo netplan try --timeout 120</code></pre>
+          <p>Если связь пропала или вы отменили применение, проверьте фактический откат с консоли. <code>netplan try</code> не гарантирует откат вручную установленных файлов NetworkManager и изменений служб. Уберите добавленные профили из рабочих каталогов, верните изменённые файлы и режимы служб из <code>before-network/</code>, затем проверьте и примените прежнюю конфигурацию. До восстановления доступа дальше не переходите.</p>
+          <pre><code>sudo nmcli general reload
+sudo nmcli connection reload
+nmcli -f NAME,UUID,TYPE,DEVICE connection show
+nmcli -g connection.secondaries connection show id isp-eth
+nmcli connection show --active</code></pre>
+          <p>Сверьте UUID с копией. Если <code>isp-eth</code> ещё не активен, выполните <code>sudo nmcli connection up isp-eth</code>. Проверьте <code>getent hosts l2tp.freedom</code>, подставив адрес своего провайдера. Если VPN не поднялся автоматически, выполните <code>sudo nmcli --ask connection up isp-l2tp</code>. <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html">Опция <code>--ask</code></a> позволяет ввести недостающий пароль без передачи в аргументах. Для автоматического старта убедитесь, что секрет сохранён в системном профиле и ввод после перезагрузки не требуется.</p>
+          <p><strong>4. Верните автоматическое переподключение.</strong> Проверьте <code>ExecStart</code>, имена подключений и интервалы в сохранённых юнитах. Если использовались переопределения <code>.d/*.conf</code>, перенесите проверенные файлы в соответствующие каталоги <code>/etc/systemd/system/</code> перед <code>daemon-reload</code>. Следующий блок нужен для ранее включённого таймера на чистом хосте.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore/review/etc/systemd/system
+  sudo install -o root -g root -m 644 l2tp-watchdog.service l2tp-watchdog.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now l2tp-watchdog.timer
+  systemctl is-active NetworkManager.service
+  systemctl is-active l2tp-watchdog.timer
+)</code></pre>
+          <p><strong>5. Проверьте доступ.</strong> Подставьте актуальное имя PPP-интерфейса. Для конфигурации проекта ожидаются <code>mtu 1400</code>, внешний IP провайдера на <code>ppp0</code>, маршрут через него и успешное HTTPS-подключение.</p>
+          <pre><code>ip address show dev ppp0
+ip route get 1.1.1.1
+curl -4fsSI --interface ppp0 https://registry.npmjs.org/
+sudo ss -tlnp</code></pre>
+          <p>Проверьте SSH по внешнему IP с другого ПК. При необходимости обновите адрес <code>flow-ra-restore</code> и заново сверьте отпечаток. Когда временная сеть больше не нужна, сопоставьте состояние <code>systemd-networkd.service</code> и <code>systemd-networkd.socket</code> с отчётом. Выполните <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-7-финальная-проверка-после-перезагрузки" target="_blank" rel="noopener noreferrer">финальную проверку после перезагрузки</a>. Для продолжения нужны автоматическое подключение без запроса пароля, рабочие DNS, HTTPS и SSH.</p>
+
+          <h5>Установка Docker и восстановление HestiaCP</h5>
+          <ol>
+            <li>Установите совместимые версии HestiaCP с нужными службами, Docker и зависимости по разделу <a href="#docs-production">«Запуск на сервере»</a>. Закройте внешний доступ к сайтам до окончания проверки. Сверьте параметры Docker, Fail2ban и файрвола с новой сетью. Переносите их выборочно, сохраняя доступ по SSH. Если меняете <code>/etc/docker/daemon.json</code>, перезапустите Docker до создания контейнеров. После запуска Docker проверьте MTU и правила TCPMSS, если они использовались.</li>
+            <li>
+              <p>Установите оба шаблона <strong>до</strong> восстановления пользователей. При отсутствии шаблона <a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-restore-user#L309-L325">v-restore-user</a> может назначить <code>default</code>. Проверьте конфликты имён пользователей и доменов, особенно если <code>hadmin</code> уже существует. Для отличий имени администратора, NAT и PHP-FPM см. <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/hestiacp_restore.md" target="_blank" rel="noopener noreferrer">памятку по переносу HestiaCP</a>.</p>
+              <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  tpl=/usr/local/hestia/data/templates/web/nginx
+  sudo install -m 644 "review$tpl/flow-ra.tpl" "review$tpl/flow-ra.stpl" "$tpl/"
+  sudo mkdir -p /backup
+  for user in hadmin dockerapps; do
+    archives=(hestia/"$user".*.tar)
+    [[ ${#archives[@]} == 1 &amp;&amp; -s "${archives[0]}" ]]
+    name=${archives[0]##*/}
+    sudo install -o root -g root -m 600 "${archives[0]}" "/backup/$name"
+    sudo /usr/local/hestia/bin/v-restore-user "$user" "$name"
+  done
+  sudo /usr/local/hestia/bin/v-list-databases hadmin
+  cat mysql.txt
+  sudo /usr/local/hestia/bin/v-list-web-domains dockerapps
+  sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps
+  sudo nginx -t
+)</code></pre>
+            </li>
+          </ol>
+          <p>Сверьте списки баз, данные сайтов и журналы восстановления HestiaCP. Проверьте почтовые ящики, DKIM, TLS и назначение <code>flow-ra</code> в поле <strong>Proxy Template</strong>. При необходимости выполните <code>sudo /usr/local/hestia/bin/v-change-web-domain-proxy-tpl dockerapps example.com flow-ra</code>.</p>
+
+          <h5>Возврат вложений и конфигурации</h5>
+          <p>От администратора проверьте расположение <code>private/configs.json</code> и путь к файлам. Скопируйте вложения в пустой каталог. Убедитесь, что на диске хватает места для переданного комплекта, распакованных сайтов и базы.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  home=/home/dockerapps
+  cfg="$home/web/example.com/private/configs.json"
+  data="$home/data"
+  files="$data/example.com/files"
+  sudo -u dockerapps jq -e --arg path "$files" \
+    'any(.projects[]; .files.pathFilesMount == $path)' "$cfg" &gt;/dev/null
+  sudo install -d -o dockerapps -g dockerapps -m 700 "$data"
+  existing=$(sudo find "$data" -mindepth 1 -print -quit)
+  [[ -z "$existing" ]]
+  sudo rsync -rtog --chown=dockerapps:dockerapps files/ "$data/"
+  sudo test -d "$files"
+  sudo install -o dockerapps -g dockerapps -m 600 flowra.dump "$home/flowra-restore.dump"
+)</code></pre>
+          <p>Верните доверенному пользователю <code>dockerapps</code> доступ к Docker по разделу <a href="#docs-docker">«Установка Docker Engine на Ubuntu 26.04 LTS»</a> и откройте новую сессию <code>sudo -iu dockerapps</code>. Участие в группе <code>docker</code> даёт административные возможности. У <code>backuppull</code> этих прав быть не должно.</p>
+
+          <h5>PostgreSQL без запуска приложения</h5>
+          <p>Далее работайте как <code>dockerapps</code>. Проверьте восстановленный код и конфигурацию. Нужны та же версия проекта, чистая ветка из <code>branch</code>, владелец <code>configs.json</code> — <code>dockerapps</code>, права <code>600</code>, исходное имя БД и роль <code>postgres.appUser</code>. Если Git-репозиторий отсутствует, восстановите его из доверенного источника на нужном коммите, сохранив конфиг. В <code>configs.json</code> задайте <code>"restartOneProject": 0</code> для последующего полного запуска. При длительном простое проверьте <code>files.env.USER_FILES_TTL_DAYS</code>. Значение <code>0</code> временно отключает удаление старых вложений при проверке.</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+git status --short --branch
+git rev-parse HEAD
+chmod 600 configs.json
+docker info &gt;/dev/null</code></pre>
+          <p><a href="https://www.postgresql.org/docs/16/app-pgdump.html">pg_dump одной базы</a> не включает роли кластера. Пример ниже использует <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/01_add_user_db.sh" target="_blank" rel="noopener noreferrer">инициализацию проекта</a> для создания роли, БД и установки конфигурации. Вместо начальной схемы в <strong>одноразовый контейнер</strong> монтируется пустой SQL-файл. Таблицы и данные целиком поступят из дампа. Файлы проекта не изменяются. Если вручную создавали дополнительные роли или расширения, подготовьте их отдельно.</p>
+          <p><strong>Только для нового хоста без старых томов Flow-ra.</strong> Проверьте, что параллельно никто не запускает развёртывание. Команды прервутся при наличии production-тома PostgreSQL или Redis. Не удаляйте существующие тома для обхода проверки.</p>
+          <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd /home/dockerapps/web/example.com/private
+  dump=/home/dockerapps/flowra-restore.dump
+  pg="$PWD/backend_l2/sql/postgres"
+  volume=flow-ra-prod-pg-data
+  name=flow-ra-restore-pg
+  [[ -s "$dump" ]]
+  volumes=$(docker volume ls --format '{{.Name}}')
+  if grep -Exq 'flow-ra-prod-(pg|redis)-data' &lt;&lt;&lt; "$volumes"; then
+    echo 'Обнаружены прежние данные Flow-ra. Остановитесь и проверьте сервер' &gt;&amp;2
+    exit 1
+  fi
+  tmp=$(mktemp -d /tmp/flow-ra-restore.XXXXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  bash scripts/database-env.sh postgres "$PWD/configs.json" |
+    jq -r 'to_entries[] | "\(.key)=\(.value)"' &gt; "$tmp/pg.env"
+  : &gt; "$tmp/empty.sql"
+  chmod 644 "$tmp/empty.sql"
+  docker build -t flow-ra-prod-postgres:latest "$pg"
+  docker volume create --label flow-ra.environment=production "$volume"
+  docker run -d --rm --name "$name" --network none --env-file "$tmp/pg.env" \
+    -v "$volume:/var/lib/postgresql/data" \
+    -v "$pg/01_add_user_db.sh:/docker-entrypoint-initdb.d/01_add_user_db.sh:ro" \
+    -v "$tmp/empty.sql:/tmp/02_createtable.sql:ro" \
+    -v "$pg/postgresql.conf:/tmp/postgresql.conf:ro" \
+    -v "$pg/pg_hba.prod.conf:/tmp/pg_hba.conf:ro" \
+    flow-ra-prod-postgres:latest
+  trap 'docker stop --time 120 "$name" &gt;/dev/null || true; rm -rf -- "$tmp"' EXIT
+
+  # Ждём основной процесс postgres, чтобы не попасть на временный сервер инициализации.
+  deadline=$((SECONDS + 300))
+  until docker exec -u postgres "$name" sh -ec \
+    'test "$(cat /proc/1/comm)" = postgres &amp;&amp; pg_isready -U postgres -d "$PG_DB"' &gt;/dev/null; do
+    [[ $(docker inspect -f '{{.State.Running}}' "$name") == true ]]
+    (( SECONDS &lt; deadline )) || { docker logs --tail 30 "$name" &gt;&amp;2; exit 1; }
+    sleep 2
+  done
+
+  docker exec -i -u postgres "$name" sh -ec \
+    'exec pg_restore -U postgres --single-transaction --exit-on-error -d "${PG_DB:?}"' &lt; "$dump"
+  docker exec -u postgres "$name" sh -ec \
+    'exec psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -c "SELECT count(*) FROM rep_users" -c "SELECT count(*) FROM chat_msgs"'
+  docker stop --time 120 "$name"
+  trap 'rm -rf -- "$tmp"' EXIT
+)</code></pre>
+          <p>При ошибке <strong>не запускайте приложение</strong>. Том останется для диагностики. Для повторной проверки используйте чистую изолированную среду. После успеха <a href="https://docs.docker.com/reference/cli/docker/container/run/#rm">именованный том сохраняется</a>, и <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">run_docker_prod.sh</a> подхватит его по имени и метке <code>flow-ra.environment=production</code>. Сопоставьте число пользователей и сообщений с ожидаемым. Если восстанавливаете данные на более новом коде, сначала проверьте и примените требуемые миграции.</p>
+
+          <h5>Контрольный запуск</h5>
+          <p>Только после проверки БД выполните от <code>dockerapps</code> полный запуск. Он создаст новый Redis и заново опубликует фронтенд в <code>public_html</code>.</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+./run_docker_prod.sh</code></pre>
+          <p>С административной машины проверьте HTTPS и <code>/auth/getconfig</code> через адрес нового сервера. До смены DNS можно использовать <code>curl --resolve example.com:443:SERVER_IP https://example.com/auth/getconfig</code>. Проверьте вход, старый чат, открытие нескольких вложений, загрузку нового файла, работу почты и сайтов <code>hadmin</code>. Только затем возвращайте трафик и штатный срок хранения файлов.</p>
+          <p>После успешной проверки уберите временные копии дампа и архивов с нового сервера, сохранив исходный снимок на ПК. Заново настройте доступ <code>backuppull</code> и ACL из шага 2, проверьте отпечаток SSH нового сервера и выполните очередной бэкап. Запишите дату, длительность и результат пробного восстановления.</p>
 
           <h2 id="docs-ldap">Вход через корпоративный домен (LDAP / Active Directory)</h2>
           <p>
@@ -1162,6 +1819,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             <li><a href="#en-docs-license">License</a></li>
             <li><a href="#en-docs-windows-wsl">Windows 11 and WSL 2</a></li>
             <li><a href="#en-docs-hestia">Install HestiaCP</a></li>
+            <li><a href="#en-docs-backup">Backups</a></li>
           </ul>
 
           <h2 id="en-docs-features">Features</h2>
@@ -1440,7 +2098,7 @@ docker run --rm hello-world</code></pre>
                   </ul>
                   <p><em>Check:</em> all four subzones appear in the DNS table with no format warnings.</p>
                 </li>
-                <li><strong>Reverse <code>PTR</code> record:</strong> ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
+                <li><strong>Reverse <code>PTR</code> record:</strong> ask your IP provider to set a reverse <code>PTR</code> record to the outgoing SMTP server’s hostname. That hostname needs an <code>A</code> or <code>AAAA</code> record pointing to the same IP. This mail delivery requirement applies even when you access HestiaCP by IP. If you are setting up a home server, contact your internet service provider (usually via technical support) and ask them to change the <code>PTR</code> record for your static IP to <code>mail.example.com</code>: by default it contains the provider’s technical hostname, and mail from such an address is often marked as spam or rejected. <a href="https://hestiacp.com/docs/server-administration/email">Mail DNS records in HestiaCP</a> · <a href="https://support.google.com/mail/answer/81126">Forward and reverse DNS requirements</a></li>
               </ul>
             </li>
             <li><strong>Enable SSL for mail in HestiaCP (after 10–30 minutes):</strong> wait for DNS to propagate, then open <strong>Mail</strong> under <code>dockerapps</code> in HestiaCP, click <strong>Edit</strong> next to <code>example.com</code>, check <strong>Enable SSL for this domain</strong> and <strong>Use Let's Encrypt to obtain SSL certificate</strong>, and click <strong>Save</strong>. <em>Check:</em> the panel saves the settings without errors and displays the issued Let’s Encrypt certificate.</li>
@@ -1570,6 +2228,650 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           </ul>
           <p>When self-registration is disabled, the sign-in page can display a personal-use notice with references to Russian legislation. In <code>configs.json</code>, this is controlled by <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code>: <code>1</code> shows the notice (default) and <code>0</code> hides it. The setting takes effect when the frontend is built, or in development mode when the frontend restarts with the new environment. Registration availability itself is controlled by <code>backend_l1.env.REGISTRATION_OFF</code>.</p>
           <p>Contact links below the sign-in form are configured by the first three fields at the root of <code>configs.json</code>. Set <code>contactTelegram</code> to a full URL such as <code>https://t.me/flowra_support</code>, <code>contactVk</code> to <code>https://vk.com/flowra_chat</code>, and <code>contactEmail</code> to an email address such as <code>support@example.org</code>. An empty string hides the corresponding link. If all three fields are empty, the entire contacts row is hidden. Changes apply on the next frontend build or when the development frontend container is recreated.</p>
+
+          <h3 id="en-docs-backup">Pull backups of Flow-ra and HestiaCP from a separate PC</h3>
+          <p>A Linux PC initiates all SSH connections. No key for the PC is stored on the server. Each successful run creates one directory under <code>~/server-backups/snapshots/</code>. The <code>latest</code> symlink points to the most recent verified set. By default, the PC keeps snapshots for 14 days and at least the two latest successful snapshots.</p>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>What is saved</th><th>Where to find it in the snapshot</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Flow-ra database from <code>flow-ra_prod-pg</code></td><td><code>flowra.dump</code>, streamed <code>pg_dump -Fc</code> with no intermediate file on the server</td></tr>
+                <tr><td>Sites and mail of <code>dockerapps</code>, including <code>private/configs.json</code>, SSL, and DKIM if present</td><td><code>hestia/dockerapps.*.tar</code></td></tr>
+                <tr><td>Sites, mail, and registered MySQL/MariaDB databases of the <code>hadmin</code> user</td><td><code>hestia/hadmin.*.tar</code> and the list of expected DBs <code>mysql.txt</code></td></tr>
+                <tr><td>Attachments from <code>files.pathFilesMount</code></td><td><code>files/</code>, unchanged files share disk space with the previous snapshot</td></tr>
+                <tr><td>Netplan, NetworkManager profiles <code>isp-eth</code> and <code>isp-l2tp</code>, NetworkManager settings, PPP hooks, and <code>l2tp-watchdog</code></td><td><code>sysconf.tar</code>, profile paths in <code>network-profiles.txt</code></td></tr>
+                <tr><td>Interfaces and MTU, routes, DNS, network package versions, and service states</td><td><code>network/</code> inside <code>sysconf.tar</code></td></tr>
+                <tr><td>Nginx templates, Docker, Fail2ban, and HestiaCP firewall settings</td><td><code>sysconf.tar</code> and file list <code>sysconf.txt</code></td></tr>
+                <tr><td>Content checksums</td><td><code>SHA256SUMS</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>Restore boundaries.</strong> Application data, both panel users, and persistent network configuration for <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md" target="_blank" rel="noopener noreferrer">L2TP without IPsec</a> are preserved. The OS, packages, administrator access, Docker, and HestiaCP are installed from scratch. An active tunnel, dynamic routes, and rules added only in memory must be recreated after a reboot. Redis starts with a clean volume; active sessions and 2FA codes are lost.</p>
+          <p><strong>The archive may contain ISP and Wi-Fi passwords</strong>, including data from other profiles in the same directories. Anyone with the <code>backuppull</code> key will have access to them. Store snapshots and emergency recovery media encrypted. Keep the L2TP username and password, DNS access, encryption keys, and repository access separately in a password manager. Secrets stored only in a user keyring will not be included in the archive.</p>
+          <p>The database dump and file copy run sequentially. While the service is live, attachments may be added or removed between them. Before a planned migration, close external access, wait for uploads to finish, and stop <code>backend_l1</code>, <code>backend_l2</code>, and <code>files</code> during the final backup while leaving PostgreSQL running. In normal nightly operation, also account for <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/files/services/cleanupUserFiles.js" target="_blank" rel="noopener noreferrer">background attachment cleanup</a>. To protect against losing the PC itself, periodically copy a verified set onto removable encrypted media as well.</p>
+
+          <h4>1. Prepare the server and the PC</h4>
+          <p>The examples target Ubuntu/Debian with Bash, GNU tar, and systemd. Replace <code>example.com</code> and <code>SERVER_IP</code> in all examples. This assumes HestiaCP users <code>dockerapps</code> and <code>hadmin</code>, at least one MySQL database under <code>hadmin</code>, and the <a href="#en-docs-nginx">standard project setup</a>.</p>
+          <p><strong>On the server</strong>, from a regular administrative session with <code>sudo</code>, check the paths and record the SSH host key fingerprint.</p>
+          <pre><code>sudo apt install -y rsync python3 acl jq util-linux iproute2
+test -x /bin/dash &amp;&amp; /usr/bin/rrsync -help
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sudo jq -r '.projects[] | .files.pathFilesMount // empty' /home/dockerapps/web/example.com/private/configs.json
+sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/files"}}{{.Source}}{{end}}{{end}}' flow-ra_prod-files
+sudo /usr/local/hestia/bin/v-list-databases hadmin
+sudo grep -E '^(BACKUP_SYSTEM|BACKUP)=' /usr/local/hestia/conf/hestia.conf
+sudo nmcli -f NAME,UUID,TYPE,DEVICE connection show
+sudo nmcli -g connection.secondaries connection show id isp-eth
+systemctl is-enabled l2tp-watchdog.timer
+systemctl is-active l2tp-watchdog.timer</code></pre>
+          <p>Both attachment paths must match <code>/home/dockerapps/data/example.com/files</code>. If you use a different path, update the ACLs, the <code>rrsync</code> command, and the restore target. Make sure <code>files/</code> contains only regular files and directories with no symlinks. The server needs an up-to-date <code>rsync</code> package with a working <code>/usr/bin/rrsync</code>. On Ubuntu, the <code>rrsync</code> script uses Python 3.</p>
+          <p>Verify that the UUID of the <code>isp-l2tp</code> profile matches <code>connection.secondaries</code> on <code>isp-eth</code>. For automatic reconnection as configured in the project guide, the timer must be <code>enabled</code> and <code>active</code>. <a href="https://netplan.readthedocs.io/en/stable/netplan-everywhere/">Netplan</a> may store profiles in <code>/etc/netplan/90-NM-*.yaml</code>, while <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-keyfile.html">NetworkManager</a> stores them in <code>/etc/NetworkManager/system-connections/</code>. Both directories are copied when present. Temporary files from <code>/run/NetworkManager/</code> are not used for recovery.</p>
+          <p>Check the following settings in HestiaCP.</p>
+          <ol>
+            <li>Enable local storage (<code>local</code>), check the <code>/backup</code> directory, and ensure there is enough disk space for two fresh archives plus temporary files. In user packages, set local retention to 1–2 archives. Schedule the panel’s built-in backup and the PC backup run at different times.</li>
+            <li>For <code>dockerapps</code>, open <strong>Backups → Backup Exclusion → Edit backup exclusions → User Directories</strong>. Add <code>data</code> only if all of <code>/home/dockerapps/data</code> is dedicated to these attachments. Otherwise, first arrange backups for the remaining data in that directory. Do not exclude the domain, <code>private</code>, or mail.</li>
+            <li>Make sure the required <code>hadmin</code> databases are registered in HestiaCP and not excluded from backups. External databases require a separate job. <a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-backup-user">How HestiaCP builds an archive</a></li>
+          </ol>
+          <p><strong>On the PC</strong>, use a dedicated account or a private home directory on an encrypted disk. The filesystem must support hard links. You need <code>pg_restore</code> version 16 or newer for the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/Dockerfile" target="_blank" rel="noopener noreferrer">project’s PostgreSQL</a>. If your distribution’s metapackage installs an older version, install the PostgreSQL 16 client separately.</p>
+          <pre><code>sudo apt install -y openssh-client rsync postgresql-client jq zstd gzip tar util-linux
+pg_restore --version
+umask 077
+mkdir -p ~/.ssh ~/bin ~/server-backups
+chmod 700 ~/.ssh ~/server-backups
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519_server_backup -C flow-ra-backup
+cat ~/.ssh/id_ed25519_server_backup.pub</code></pre>
+          <p>The passphrase is omitted for unattended runs. Do not overwrite an existing key. The private key stays on the PC. Add the following to the top of <code>~/.ssh/config</code>, changing the port if needed.</p>
+          <pre><code>Host flow-ra-backup
+  HostName SERVER_IP
+  Port 22
+  User backuppull
+  IdentityFile ~/.ssh/id_ed25519_server_backup
+  IdentitiesOnly yes
+  StrictHostKeyChecking yes
+  ConnectTimeout 20
+  ServerAliveInterval 30
+  ServerAliveCountMax 4
+  RequestTTY no</code></pre>
+
+          <h4>2. Restrict access on the server</h4>
+          <p>Create a dedicated <code>backuppull</code> user on the server and a directory for its key. This user does not need password login.</p>
+          <pre><code>sudo useradd -M -U -d /var/lib/backuppull -s /bin/dash backuppull
+sudo install -d -m 755 -o root -g root /var/lib/backuppull /etc/ssh/authorized_keys
+id backuppull
+sudoedit /etc/ssh/authorized_keys/backuppull</code></pre>
+          <p>Paste a single line, replacing the placeholder with the public key from the PC. Keep the <code>restrict</code> prefix. The user must not belong to <code>docker</code>, <code>sudo</code>, or the site owner’s group.</p>
+          <pre><code>restrict ssh-ed25519 AAAA... flow-ra-backup</code></pre>
+          <p>Grant directory traversal and read access to attachments, including future files. Apply ACLs only to verified paths. If ACLs already exist there, check the permission masks with <code>getfacl</code> before and after making changes.</p>
+          <pre><code>sudo chown root:root /etc/ssh/authorized_keys/backuppull
+sudo chmod 644 /etc/ssh/authorized_keys/backuppull
+FILES=/home/dockerapps/data
+sudo setfacl -m u:backuppull:--x /home/dockerapps
+sudo setfacl -R -P -m u:backuppull:rX "$FILES"
+sudo find "$FILES" -type d -exec setfacl -m d:u:backuppull:rx {} +
+sudo -u backuppull find "$FILES" -type f ! -readable -print</code></pre>
+          <p>The last command must finish with no output and no errors. If files are moved in from outside or the application changes permissions, recheck access. Copying uses <a href="https://download.samba.org/pub/rsync/rrsync.1">rrsync -ro</a> as <code>backuppull</code>. All privileged operations are listed separately.</p>
+
+          <h5>Server script with fixed operations</h5>
+          <p>Create it with <code>sudoedit /usr/local/sbin/flow-ra-backup</code>. The directory and both server scripts must be owned by root and not writable by other users. For a non-standard archive directory, change <code>BACKUP</code>.</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /
+BACKUP=/backup
+BIN=/usr/local/hestia/bin
+[[ $# == 1 ]] || exit 64
+exec 9&gt;/run/flow-ra-backup.lock
+flock -n 9 || { echo 'A backup is already running on the server' &gt;&amp;2; exit 1; }
+
+case "$1" in
+  pg)
+    exec docker exec -u postgres flow-ra_prod-pg \
+      sh -ec 'exec pg_dump -U postgres -Fc -d "${PG_DB:?}"'
+    ;;
+  dockerapps|hadmin)
+    user=$1
+    marker=$(mktemp "$BACKUP/.flow-ra-start.XXXXXXXX")
+    trap 'rm -f -- "$marker"' EXIT
+    "$BIN/v-backup-user" "$user" no &gt;&amp;2
+    fresh=()
+    for file in "$BACKUP/$user".*.tar; do
+      [[ -f "$file" &amp;&amp; ! -L "$file" &amp;&amp; -s "$file" &amp;&amp; "$file" -nt "$marker" ]] || continue
+      fresh+=("$file")
+    done
+    (( ${#fresh[@]} == 1 )) || { echo "No single new archive for $user" &gt;&amp;2; exit 1; }
+    # First the filename on one line, then the archive itself. Logs go to stderr.
+    printf '%s\n' "${fresh[0]##*/}"
+    cat -- "${fresh[0]}"
+    ;;
+  mysql)
+    "$BIN/v-list-databases" hadmin json |
+      jq -er 'to_entries[] | select(.value.TYPE == "mysql") | .key'
+    ;;
+  sysconf)
+    export LC_ALL=C
+    nginx=usr/local/hestia/data/templates/web/nginx
+    paths=("$nginx/flow-ra.tpl" "$nginx/flow-ra.stpl")
+    for path in "${paths[@]}"; do
+      [[ -s "$path" &amp;&amp; ! -L "$path" ]] || { echo "Check /$path" &gt;&amp;2; exit 1; }
+    done
+    for path in etc/docker/daemon.json etc/fail2ban/jail.d etc/ppp/ip-up.d usr/local/hestia/data/firewall \
+      etc/netplan etc/NetworkManager/{NetworkManager.conf,conf.d,system-connections} \
+      etc/systemd/system/l2tp-watchdog.{service,timer}; do
+      if [[ -e "$path" ]]; then paths+=("$path"); else echo "Skipped /$path" &gt;&amp;2; fi
+    done
+    for path in etc/systemd/system/l2tp-watchdog.{service,timer}.d; do
+      if [[ -d "$path" ]]; then paths+=("$path"); fi
+    done
+
+    # Temporary files hold diagnostics only. Profiles are read directly by tar.
+    tmp=$(mktemp -d /run/flow-ra-network.XXXXXXXX)
+    trap 'rm -rf -- "$tmp"' EXIT
+    mkdir "$tmp/network"
+    if command -v nmcli &gt;/dev/null &amp;&amp; systemctl is-active --quiet NetworkManager.service; then
+      nmcli -t -f UUID,TYPE,NAME connection show &gt; "$tmp/network/connections.txt"
+    fi
+    {
+      date -u
+      ip -o link show
+      ip -br address show
+      ip -4 route show table all
+      ip -6 route show table all || echo 'IPv6 routes unavailable'
+      ip -4 rule show
+      ip -6 rule show || echo 'IPv6 rules unavailable'
+      if [[ -f "$tmp/network/connections.txt" ]]; then
+        nmcli -f NAME,UUID,TYPE,DEVICE connection show --active
+        nmcli -f GENERAL.DEVICE,IP4.DNS,IP6.DNS device show
+      fi
+      if ! command -v resolvectl &gt;/dev/null || ! resolvectl status; then
+        grep -E '^(nameserver|search|domain)[[:space:]]' /etc/resolv.conf || true
+      fi
+      dpkg-query -W -f='${binary:Package}\t${Version}\t${db:Status-Status}\n' |
+        awk '$1 ~ /^(network-manager|network-manager-l2tp|netplan[.]io|ppp|xl2tpd|go-l2tp|iproute2|systemd-resolved)$/'
+      dpkg-divert --list /usr/sbin/kl2tpd
+      for unit in NetworkManager.service systemd-networkd.{service,socket} systemd-resolved.service \
+        xl2tpd.service l2tp-watchdog.{service,timer}; do
+        echo "[$unit]"
+        systemctl show -p LoadState -p UnitFileState -p ActiveState "$unit" || echo 'Status unavailable'
+      done
+    } &gt; "$tmp/network/state.txt"
+    tar -cf - "${paths[@]}" -C "$tmp" network
+    ;;
+  *) exit 64 ;;
+esac</code></pre>
+          <p>The dump uses <code>PG_DB</code> from the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">production script</a> and the local socket with the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/pg_hba.prod.conf" target="_blank" rel="noopener noreferrer">local trust rule</a>. No password appears in process arguments. If you changed PostgreSQL authentication, configure access inside the container while preserving your restrictions.</p>
+
+          <h5>Forced command on SSH login</h5>
+          <p>Create it with <code>sudoedit /usr/local/sbin/flow-ra-backup-ssh</code>. The incoming string must never be passed to <code>eval</code> or <code>sh -c</code>.</p>
+          <pre><code>#!/bin/dash
+set -eu
+case "${SSH_ORIGINAL_COMMAND-}" in
+  ping) echo flow-ra-backup ;;
+  pg|dockerapps|hadmin|mysql|sysconf)
+    exec /usr/bin/sudo -n -- /usr/local/sbin/flow-ra-backup "$SSH_ORIGINAL_COMMAND" &lt;/dev/null ;;
+  'rsync --server --sender '*)
+    exec /usr/bin/rrsync -ro /home/dockerapps/data ;;
+  *) echo 'Command forbidden' &gt;&amp;2; exit 64 ;;
+esac</code></pre>
+          <pre><code>sudo chown root:root /usr/local/sbin/flow-ra-backup /usr/local/sbin/flow-ra-backup-ssh
+sudo chmod 700 /usr/local/sbin/flow-ra-backup
+sudo chmod 755 /usr/local/sbin/flow-ra-backup-ssh
+sudo bash -n /usr/local/sbin/flow-ra-backup
+sudo dash -n /usr/local/sbin/flow-ra-backup-ssh
+sudo visudo -f /etc/sudoers.d/pull-backup</code></pre>
+          <p>Add only the following rules to that file.</p>
+          <pre><code>backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup pg
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup dockerapps
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup hadmin
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup mysql
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup sysconf</code></pre>
+          <p>With <code>sudoedit /etc/ssh/sshd_config</code>, add the user to an existing <code>AllowUsers</code> directive if one is configured. At the very end of the file, add a <a href="https://man.openbsd.org/sshd_config#ForceCommand">Match block</a>.</p>
+          <pre><code>Match User backuppull
+    AuthorizedKeysFile /etc/ssh/authorized_keys/backuppull
+    AuthenticationMethods publickey
+    DisableForwarding yes
+    PermitTTY no
+    PermitUserRC no
+    ForceCommand /usr/local/sbin/flow-ra-backup-ssh</code></pre>
+          <p>Keep your administrative session open. Check that <code>sudo</code> lists only the five operations and that the SSH settings for <code>backuppull</code> match the block above. If other <code>Match</code> blocks exist, substitute the PC’s address instead of <code>127.0.0.1</code>.</p>
+          <pre><code>sudo visudo -c
+sudo -l -U backuppull
+sudo sshd -T -C user=backuppull,host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|authorizedkeysfile|authenticationmethods|disableforwarding|permittty|permituserrc) '
+sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code></pre>
+          <p><strong>On the PC</strong>, on the first connection, compare the fingerprint with the one recorded in step 1. Confirm only if it matches. Then verify that <code>ping</code> returns <code>flow-ra-backup</code>, <code>id</code> is rejected with exit code 64, and <code>rsync</code> sees the attachments directory.</p>
+          <pre><code>ssh -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 flow-ra-backup ping
+ssh -o BatchMode=yes flow-ra-backup id
+echo "$?"
+rsync --list-only -e 'ssh -T -o BatchMode=yes' flow-ra-backup:./</code></pre>
+
+          <h4>3. Collect verified snapshots on the PC</h4>
+          <p>Create <code>~/bin/backup-server.sh</code>. Update <code>DOMAIN</code>. Use the same local account for all runs. If the backup storage lives on a separate disk, add a <code>mountpoint -q</code> check for the mount point before <code>mkdir</code> so an unmounted disk does not fill up the home partition.</p>
+          <p>By default, both profiles and both <code>l2tp-watchdog</code> files are required. If you <strong>deliberately</strong> did not install the timer, set <code>REQUIRE_WATCHDOG=0</code>. For a host without L2TP, set <code>REQUIRE_L2TP=0</code>. These flags control verification on the PC; the server still transfers whatever network configuration is present. If your profiles have different names, update <code>ETH_PROFILE</code> and <code>VPN_PROFILE</code> and account for them during recovery.</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+DOMAIN=example.com
+SERVER=flow-ra-backup
+ROOT="$HOME/server-backups"
+SNAPS="$ROOT/snapshots"
+KEEP_DAYS=14
+REQUIRE_L2TP=1
+REQUIRE_WATCHDOG=1
+ETH_PROFILE=isp-eth
+VPN_PROFILE=isp-l2tp
+mkdir -p "$SNAPS"
+chmod 700 "$ROOT" "$SNAPS"
+exec 9&gt;"$ROOT/.lock"
+flock -n 9 || { echo 'Backup is already running' &gt;&amp;2; exit 1; }
+
+stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+dest="$SNAPS/$stamp"
+[[ ! -e "$dest" &amp;&amp; ! -L "$dest" ]]
+work=$(mktemp -d "$SNAPS/.partial.XXXXXXXX")
+trap 'rm -rf -- "$work" "$work.link"' EXIT
+mkdir "$work/hestia" "$work/files"
+prev=''
+link=()
+if [[ -L "$ROOT/latest" ]]; then
+  prev=$(realpath -e "$ROOT/latest")
+  [[ ${prev%/*} == "$SNAPS" &amp;&amp; -f "$prev/SHA256SUMS" &amp;&amp; -d "$prev/files" ]]
+  link=(--link-dest="$prev/files")
+elif [[ -e "$ROOT/latest" ]]; then
+  echo 'Check the latest path' &gt;&amp;2
+  exit 1
+fi
+
+remote() { ssh -nT -o BatchMode=yes "$SERVER" "$1"; }
+
+# Preserve the original HestiaCP name; accept only the known format.
+get_archive() {
+  local user=$1 name
+  remote "$user" | {
+    IFS= read -r name
+    [[ $name =~ ^${user}\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.tar$ ]] || exit 1
+    cat &gt; "$work/hestia/$name"
+  }
+}
+
+# Nested HestiaCP archives can be compressed with gzip or zstd.
+unpack_member() {
+  local archive=$1 list=$2 base=$3
+  if grep -Fxq -- "$base.zst" "$list"; then
+    tar -xOf "$archive" -- "$base.zst" | zstd -dc
+  elif grep -Fxq -- "$base.gz" "$list"; then
+    tar -xOf "$archive" -- "$base.gz" | gzip -dc
+  else
+    echo "Missing $base in archive" &gt;&amp;2
+    return 1
+  fi
+}
+
+# Look up the profile's own UUID. A VPN reference in connection.secondaries does not qualify.
+check_profile() {
+  local profile=$1 type=$2 uuid path
+  uuid=$(tar -xOf "$work/sysconf.tar" network/connections.txt |
+    awk -F: -v id="$profile" -v type="$type" '$3 == id &amp;&amp; $2 ~ type {print $1}')
+  [[ $uuid =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ||
+    { echo "Expected a single $profile profile in NetworkManager" &gt;&amp;2; exit 1; }
+  while IFS= read -r path; do
+    case "$path" in
+      */) continue ;;
+      etc/netplan/*.yaml|etc/NetworkManager/system-connections/*) ;;
+      *) continue ;;
+    esac
+    if tar -xOf "$work/sysconf.tar" -- "$path" |
+      awk -v id="$uuid" '{
+        gsub(/[[:space:]"\047]/, "")
+        if (tolower($0) == "uuid=" tolower(id) || tolower($0) == "uuid:" tolower(id)) found=1
+      } END {exit !found}'; then
+      printf '%s %s %s\n' "$profile" "$uuid" "$path" &gt;&gt; "$work/network-profiles.txt"
+      return 0
+    fi
+  done &lt; "$work/sysconf.txt"
+  echo "Persistent profile $profile with UUID $uuid not found in archive" &gt;&amp;2
+  exit 1
+}
+
+echo "Starting backup $stamp"
+# Check networking before creating large archives and rotating them on the server.
+remote sysconf &gt; "$work/sysconf.tar"
+tar -tf "$work/sysconf.tar" &gt; "$work/sysconf.txt"
+for ext in tpl stpl; do
+  grep -Fxq "usr/local/hestia/data/templates/web/nginx/flow-ra.$ext" "$work/sysconf.txt"
+done
+tar -xOf "$work/sysconf.tar" network/state.txt &gt; "$work/network-state.txt"
+[[ -s "$work/network-state.txt" ]]
+if (( REQUIRE_L2TP )); then
+  grep -Fxq network/connections.txt "$work/sysconf.txt" ||
+    { echo 'Profile list missing from archive. Check NetworkManager on the server' &gt;&amp;2; exit 1; }
+  check_profile "$ETH_PROFILE" '^(ethernet|802-3-ethernet)$'
+  check_profile "$VPN_PROFILE" '^vpn$'
+  if (( REQUIRE_WATCHDOG )); then
+    for section in Service Timer; do
+      member="etc/systemd/system/l2tp-watchdog.${section,,}"
+      tar -xOf "$work/sysconf.tar" "$member" | grep -Fx "[$section]" &gt;/dev/null ||
+        { echo "Check /$member" &gt;&amp;2; exit 1; }
+    done
+  fi
+fi
+
+remote pg &gt; "$work/flowra.dump"
+pg_restore --list "$work/flowra.dump" &gt; "$work/pg-list.txt"
+pg_restore --file=/dev/null "$work/flowra.dump"
+
+# Populate a fresh directory each time. Never modify older snapshots.
+rsync -rtpc --chmod=D700,F600 "${link[@]}" -e 'ssh -T -o BatchMode=yes' \
+  "$SERVER:./" "$work/files/"
+if [[ -n "$prev" &amp;&amp; -n $(find "$prev/files" -type f -print -quit) &amp;&amp;
+      -z $(find "$work/files" -type f -print -quit) ]]; then
+  echo 'All attachments disappeared. Check path, mount, and ACLs' &gt;&amp;2
+  exit 1
+fi
+
+get_archive dockerapps
+get_archive hadmin
+remote mysql &gt; "$work/mysql.txt"
+[[ -s "$work/mysql.txt" ]]
+
+(
+  cd "$work"
+  dockerapps=$(printf '%s' hestia/dockerapps.*.tar)
+  hadmin=$(printf '%s' hestia/hadmin.*.tar)
+  tar -tf "$dockerapps" &gt; dockerapps.txt
+  tar -tf "$hadmin" &gt; hadmin.txt
+  unpack_member "$dockerapps" dockerapps.txt "./web/$DOMAIN/domain_data.tar" |
+    tar -xOf - ./private/configs.json |
+    jq -se 'length == 1 and (.[0] |
+      [.postgres.database, .postgres.appUser, .postgres.appPassword, .postgres.adminPassword, .redis.password] |
+      all(.[]; type == "string" and length &gt; 0))' &gt;/dev/null
+  while IFS= read -r db; do
+    [[ $db =~ ^[A-Za-z0-9_-]+$ ]]
+    size=$(unpack_member "$hadmin" hadmin.txt "./db/$db/$db.mysql.sql" | wc -c)
+    (( size &gt; 0 )) || { echo "Empty dump for $db" &gt;&amp;2; exit 1; }
+  done &lt; mysql.txt
+  find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum &gt; SHA256SUMS
+)
+
+# Rename within the same filesystem and atomically replace the symlink.
+mv -T -- "$work" "$dest"
+ln -s "snapshots/$stamp" "$work.link"
+mv -Tf -- "$work.link" "$ROOT/latest"
+trap - EXIT
+echo "Verified snapshot $dest"
+
+# Rotate only after publishing. Always keep the previous successful snapshot.
+cutoff=$(date -u -d "$KEEP_DAYS days ago" +%Y-%m-%dT%H%M%SZ)
+for old in "$SNAPS"/*; do
+  [[ -d "$old" &amp;&amp; ! -L "$old" &amp;&amp; -f "$old/SHA256SUMS" ]] || continue
+  [[ ${old##*/} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
+  if [[ $old &lt; "$SNAPS/$cutoff" &amp;&amp; $old != "$prev" &amp;&amp; $old != "$dest" ]]; then
+    rm -rf -- "$old"
+  fi
+done</code></pre>
+          <p><code>rsync -c</code> reads file contents on both ends. This increases disk I/O, but catches content replacement even when size and modification time stay unchanged. <a href="https://download.samba.org/pub/rsync/rsync.1"><code>--link-dest</code></a> saves disk space on attachments. Dumps and archives are stored in full on every run. Do not edit files inside snapshots, do not change their permissions recursively, and do not use <code>--inplace</code>: different versions may share an inode.</p>
+          <p>The script expects HestiaCP’s structure with <code>./web/…</code> and <code>./db/…</code> paths and the current <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/configs_example.json" target="_blank" rel="noopener noreferrer">configs.json</a> format. If the structure differs, inspect the archive contents and adapt the check; do not disable it just to get a green status. When adding other mandatory system files, include them in the <code>paths</code> array.</p>
+
+          <h5>First run and verification</h5>
+          <pre><code>chmod 700 ~/bin/backup-server.sh
+~/bin/backup-server.sh &amp;&amp; (
+  cd ~/server-backups/latest || exit 1
+  pwd -P
+  ls -lh flowra.dump hestia/
+  cat mysql.txt sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt; fi
+  grep -E 'ppp[0-9]|\[l2tp-watchdog|UnitFileState=|ActiveState=' network-state.txt
+  sha256sum --quiet -c SHA256SUMS
+)</code></pre>
+          <p><code>network-profiles.txt</code> should contain two lines with the names, UUIDs, and paths to files inside the archive. In <code>network-state.txt</code>, check the MTU, routes, DNS, installed packages, and timer state, and compare with step 1. The check expects standard <code>uuid:</code> entries in YAML and <code>uuid=</code> in NetworkManager files. It verifies that profiles are present, but does not validate passwords or provider reachability. Never print the profile files themselves to logs or chat.</p>
+          <p>Compare the database list with the panel, and check that the mail domain, certificates, DKIM, and several known attachments are present. Confirm that <code>dockerapps.txt</code> does not contain a duplicate <code>user_dir/data.tar.*</code>. After the second run, check <code>ls -li</code> on one unchanged attachment in both snapshots: the inode numbers must match. Use <code>du -sh ~/server-backups</code> to measure total disk usage.</p>
+          <p>If interrupted before publishing, <code>latest</code> keeps its previous target. After an abrupt power loss, leftover <code>.partial.*</code> directories may remain in <code>snapshots/</code>; inspect them manually while the service is stopped. Checksums help detect data corruption, but do not prove authenticity. Running <a href="https://www.postgresql.org/docs/16/app-pgrestore.html">pg_restore</a> without connecting to a database does not verify SQL execution.</p>
+
+          <h4>4. Enable the schedule on the PC</h4>
+          <p>Create systemd user units to run the backup daily.</p>
+          <pre><code>mkdir -p ~/.config/systemd/user
+cat &gt; ~/.config/systemd/user/server-backup.service &lt;&lt;'EOF'
+[Unit]
+Description=Backup Flow-ra and HestiaCP
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/bin/backup-server.sh
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=6h
+EOF
+
+cat &gt; ~/.config/systemd/user/server-backup.timer &lt;&lt;'EOF'
+[Unit]
+Description=Daily backup of Flow-ra and HestiaCP
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now server-backup.timer
+systemctl --user list-timers server-backup.timer
+journalctl --user -u server-backup.service -n 30 --no-pager</code></pre>
+          <p>Runs between 03:30 and 03:40 in the PC’s local time. <a href="https://man7.org/linux/man-pages/man5/systemd.timer.5.html">Persistent</a> catches up on a missed run when the timer becomes active. <a href="https://man7.org/linux/man-pages/man1/loginctl.1.html">Linger</a> starts the user manager at boot. The home directory, SSH key, and backup disk must be available before login. On failure, <a href="https://man7.org/linux/man-pages/man5/systemd.service.5.html">the service retries</a> after 15 minutes, up to three starts in two hours. Adjust the timeout to fit your backup size. After fixing an error, run <code>systemctl --user reset-failed server-backup.service</code> and <code>systemctl --user start server-backup.service</code>.</p>
+          <p><strong>Alerts.</strong> Add a freshness check on <code>latest</code> to your monitoring. The following command returns an error if there is no complete snapshot newer than 36 hours. Also monitor the PC’s availability from another host: without external monitoring, a powered-off PC will not report a missed run.</p>
+          <pre><code>test -n "$(find -L "$HOME/server-backups/latest/SHA256SUMS" -maxdepth 0 -type f -mmin -2160 -print)"</code></pre>
+
+          <h4>5. Restore on a clean server</h4>
+          <p>Walk through this section on an isolated test machine after the first backup, after schema changes, and regularly thereafter. Disable outgoing mail, push notifications, and cron jobs on the test machine. Use a trusted snapshot: restoring runs SQL and later executes code from the archive. Never run these commands on top of a live production server.</p>
+
+          <h5>Transfer the backup set before configuring L2TP</h5>
+          <ol>
+            <li>Install Ubuntu and prepare a local or out-of-band management console, an administrative account with <code>sudo</code>, and a temporary network such as Wi-Fi. Before going online, restrict incoming connections and verify key-based SSH access. To transfer over the temporary network, install <code>rsync</code> on the new server, add an SSH host entry <code>flow-ra-restore</code> on the PC, and verify the new server’s fingerprint. The <code>backuppull</code> key cannot be used for restore. If there is no network yet, carry the set over on encrypted media and run <code>sha256sum --quiet -c SHA256SUMS</code> from the backup root.</li>
+            <li>
+              <p>On the PC, choose a single UTC snapshot directory, such as <code>2026-12-27T033000Z</code>. Prevent that snapshot from being rotated during the transfer. The commands below require that <code>~/flow-ra-restore</code> does not yet exist on the server.</p>
+              <pre><code>(
+  set -euo pipefail
+  cd "$HOME/server-backups/snapshots/2026-12-27T033000Z"
+  sha256sum --quiet -c SHA256SUMS
+  ssh flow-ra-restore 'umask 077 &amp;&amp; mkdir ~/flow-ra-restore'
+  rsync -rtp --info=progress2 ./ flow-ra-restore:flow-ra-restore/
+  ssh flow-ra-restore 'cd ~/flow-ra-restore &amp;&amp; sha256sum --quiet -c SHA256SUMS'
+)</code></pre>
+            </li>
+            <li>
+              <p>On the new server as an administrator, unpack the configuration into a private directory. Original permissions can be inspected via <code>tar -tvf sysconf.tar</code>. Never unpack the archive directly over <code>/</code>.</p>
+              <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd ~/flow-ra-restore
+  mkdir -m 700 review
+  tar -xf sysconf.tar -C review --no-same-owner
+  cat sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt network-state.txt; fi
+)</code></pre>
+            </li>
+          </ol>
+
+          <h5>Restore internet access over L2TP</h5>
+          <p>Run this <strong>from the console</strong> before installing Docker and HestiaCP. Keep the temporary network link until external SSH and a reboot have been verified. On a test machine, do not connect a second server to the ISP with production credentials and the same static IP.</p>
+          <p><strong>1. Prepare packages and a fallback connection.</strong> Compare interface names and MAC addresses with <code>network-state.txt</code>. Save the new server’s current working network settings in a separate private directory. A rollback requires both the temporary network files and the previous service states.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  ip -br link
+  mkdir -m 700 before-network
+  for dir in /etc/netplan /etc/NetworkManager; do
+    if sudo test -d "$dir"; then sudo cp -a "$dir" before-network/; fi
+  done
+  systemctl list-unit-files 'NetworkManager*' 'systemd-networkd*' 'xl2tpd*' &gt; before-network/units.txt
+  sudo apt update
+  sudo apt install -y netplan.io network-manager network-manager-l2tp xl2tpd ppp curl
+)</code></pre>
+          <p>In the project’s setup, <code>xl2tpd</code> is launched by the NetworkManager plugin. If the standalone <code>xl2tpd.service</code> was <code>masked</code> in the report, run <code>sudo systemctl mask --now xl2tpd.service</code>. Check the presence of <code>go-l2tp</code> and the <code>dpkg-divert</code> diversion of <code>kl2tpd</code> against <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-1-переход-на-networkmanager-и-установка-пакетов-через-wi-fi" target="_blank" rel="noopener noreferrer">Stage 1 of the L2TP setup</a>. Do not disable the service that the temporary network depends on.</p>
+          <p><strong>2. Copy only the settings you need.</strong> In <code>review/etc/netplan/</code>, locate the base YAML with <code>renderer: NetworkManager</code>. Merge it with the new server’s active config via <code>sudoedit</code> while keeping the temporary interface. Review and selectively copy parameters from <code>review/etc/NetworkManager/NetworkManager.conf</code> and <code>conf.d/</code> as needed. Account for cloud-init files and any existing profiles with the same name or UUID.</p>
+          <p>Check both paths in <code>network-profiles.txt</code>. If the network card changed, update interface name and MAC bindings in the <strong>working copies</strong> under <code>review/</code>. Preserve the UUIDs of both profiles and the <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html">VPN binding via connection.secondaries</a>. If a YAML file contains multiple interfaces or is combined with the main config, merge the settings manually.</p>
+          <p>For standalone profile files, run the following block once per unique path. Enter the relative path from the third column, for example <code>etc/NetworkManager/system-connections/isp-l2tp.nmconnection</code>. This block does not overwrite existing files; if a file is already present, compare it locally and apply the needed edits with <code>sudoedit</code>. Profiles must be owned by <code>root:root</code> with mode <code>600</code>.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  read -r -p 'Path from network-profiles.txt &gt; ' path
+  [[ $path =~ ^etc/(netplan/[^/]+\.yaml|NetworkManager/system-connections/[^/]+)$ ]]
+  [[ -f "review/$path" &amp;&amp; -s "review/$path" &amp;&amp; ! -L "review/$path" ]]
+  if sudo test -e "/$path" || sudo test -L "/$path"; then
+    echo "Check existing file /$path" &gt;&amp;2
+    exit 1
+  fi
+  sudo install -o root -g root -m 600 "review/$path" "/$path"
+)</code></pre>
+          <p>Inspect custom hooks in <code>review/etc/ppp/ip-up.d/</code>, including <code>99-docker-tcpmss</code> if used. Restore only verified scripts with owner <code>root:root</code> and mode <code>755</code> before bringing up the tunnel. Keep system scripts installed by packages intact.</p>
+          <p><strong>3. Validate and apply networking.</strong> Verify each step succeeds before moving on. <a href="https://netplan.readthedocs.io/en/stable/netplan-generate/"><code>netplan generate</code></a> validates and generates the configuration. Confirm <a href="https://netplan.readthedocs.io/en/stable/netplan-try/"><code>netplan try</code></a> only after checking connectivity from a second console.</p>
+          <pre><code>sudo netplan generate
+sudo systemctl enable --now NetworkManager.service
+sudo netplan try --timeout 120</code></pre>
+          <p>If connectivity drops or you cancel the apply, verify the actual rollback from the console. <code>netplan try</code> does not guarantee rollback of manually installed NetworkManager files or service changes. Remove the added profiles from the active directories, restore the modified files and service states from <code>before-network/</code>, then validate and apply the previous configuration. Do not proceed until access is restored.</p>
+          <pre><code>sudo nmcli general reload
+sudo nmcli connection reload
+nmcli -f NAME,UUID,TYPE,DEVICE connection show
+nmcli -g connection.secondaries connection show id isp-eth
+nmcli connection show --active</code></pre>
+          <p>Compare the UUIDs with the backup. If <code>isp-eth</code> is not yet active, run <code>sudo nmcli connection up isp-eth</code>. Check <code>getent hosts l2tp.freedom</code>, substituting your ISP’s server address. If the VPN did not come up automatically, run <code>sudo nmcli --ask connection up isp-l2tp</code>. <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html">The <code>--ask</code> option</a> prompts for a missing password without exposing it in command arguments. For unattended boot, verify the secret is saved in the system profile and no prompt is needed after reboot.</p>
+          <p><strong>4. Restore automatic reconnection.</strong> Inspect <code>ExecStart</code>, connection names, and intervals in the saved unit files. If <code>.d/*.conf</code> overrides were used, copy the verified files into the matching directories under <code>/etc/systemd/system/</code> before running <code>daemon-reload</code>. The following block restores a previously enabled timer on a clean host.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore/review/etc/systemd/system
+  sudo install -o root -g root -m 644 l2tp-watchdog.service l2tp-watchdog.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now l2tp-watchdog.timer
+  systemctl is-active NetworkManager.service
+  systemctl is-active l2tp-watchdog.timer
+)</code></pre>
+          <p><strong>5. Verify connectivity.</strong> Substitute the actual PPP interface name. In the project’s setup, expect <code>mtu 1400</code>, the ISP’s public IP on <code>ppp0</code>, a route through it, and a working HTTPS connection.</p>
+          <pre><code>ip address show dev ppp0
+ip route get 1.1.1.1
+curl -4fsSI --interface ppp0 https://registry.npmjs.org/
+sudo ss -tlnp</code></pre>
+          <p>Test SSH over the public IP from another PC. Update the address for <code>flow-ra-restore</code> if needed and re-verify the fingerprint. Once the temporary network is no longer needed, compare the states of <code>systemd-networkd.service</code> and <code>systemd-networkd.socket</code> against the saved report. Complete the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-7-финальная-проверка-после-перезагрузки" target="_blank" rel="noopener noreferrer">final post-reboot check</a>. Automatic connection without a password prompt, working DNS, HTTPS, and SSH are required before continuing.</p>
+
+          <h5>Install Docker and restore HestiaCP</h5>
+          <ol>
+            <li>Install compatible versions of HestiaCP with the required services, Docker, and dependencies following <a href="#en-docs-production">“Server deployment”</a>. Keep external access to sites closed until verification finishes. Compare Docker, Fail2ban, and firewall settings against the new network and migrate them selectively while keeping SSH access. If you edit <code>/etc/docker/daemon.json</code>, restart Docker before creating containers. After starting Docker, check MTU and TCPMSS rules if they were used.</li>
+            <li>
+              <p>Install both templates <strong>before</strong> restoring users. If a template is missing, <a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-restore-user#L309-L325">v-restore-user</a> may fall back to <code>default</code>. Check for user and domain name conflicts, especially if <code>hadmin</code> already exists. For differences in admin username, NAT, and PHP-FPM, see the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/hestiacp_restore.md" target="_blank" rel="noopener noreferrer">HestiaCP migration notes</a>.</p>
+              <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  tpl=/usr/local/hestia/data/templates/web/nginx
+  sudo install -m 644 "review$tpl/flow-ra.tpl" "review$tpl/flow-ra.stpl" "$tpl/"
+  sudo mkdir -p /backup
+  for user in hadmin dockerapps; do
+    archives=(hestia/"$user".*.tar)
+    [[ ${#archives[@]} == 1 &amp;&amp; -s "${archives[0]}" ]]
+    name=${archives[0]##*/}
+    sudo install -o root -g root -m 600 "${archives[0]}" "/backup/$name"
+    sudo /usr/local/hestia/bin/v-restore-user "$user" "$name"
+  done
+  sudo /usr/local/hestia/bin/v-list-databases hadmin
+  cat mysql.txt
+  sudo /usr/local/hestia/bin/v-list-web-domains dockerapps
+  sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps
+  sudo nginx -t
+)</code></pre>
+            </li>
+          </ol>
+          <p>Compare the database lists, site data, and HestiaCP restore logs. Check mailboxes, DKIM, TLS, and that <strong>Proxy Template</strong> is set to <code>flow-ra</code>. If needed, run <code>sudo /usr/local/hestia/bin/v-change-web-domain-proxy-tpl dockerapps example.com flow-ra</code>.</p>
+
+          <h5>Restore attachments and configuration</h5>
+          <p>As an administrator, check the location of <code>private/configs.json</code> and the files path. Copy attachments into an empty directory. Make sure there is enough disk space for the transferred backup set, extracted sites, and database.</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  home=/home/dockerapps
+  cfg="$home/web/example.com/private/configs.json"
+  data="$home/data"
+  files="$data/example.com/files"
+  sudo -u dockerapps jq -e --arg path "$files" \
+    'any(.projects[]; .files.pathFilesMount == $path)' "$cfg" &gt;/dev/null
+  sudo install -d -o dockerapps -g dockerapps -m 700 "$data"
+  existing=$(sudo find "$data" -mindepth 1 -print -quit)
+  [[ -z "$existing" ]]
+  sudo rsync -rtog --chown=dockerapps:dockerapps files/ "$data/"
+  sudo test -d "$files"
+  sudo install -o dockerapps -g dockerapps -m 600 flowra.dump "$home/flowra-restore.dump"
+)</code></pre>
+          <p>Restore Docker access for the trusted <code>dockerapps</code> user following <a href="#en-docs-docker">“Install Docker Engine on Ubuntu 26.04 LTS”</a> and open a new session with <code>sudo -iu dockerapps</code>. Membership in the <code>docker</code> group grants administrative capabilities; <code>backuppull</code> must never have those rights.</p>
+
+          <h5>PostgreSQL without starting the application</h5>
+          <p>Continue as <code>dockerapps</code>. Verify the restored code and configuration: you need the same project version, a clean working tree on the branch specified by <code>branch</code>, <code>configs.json</code> owned by <code>dockerapps</code> with mode <code>600</code>, the original database name, and the <code>postgres.appUser</code> role. If the Git repository is missing, restore it from a trusted source at the right commit while keeping the config file. Set <code>"restartOneProject": 0</code> in <code>configs.json</code> for the full launch that follows. After long downtime, check <code>files.env.USER_FILES_TTL_DAYS</code>; setting it to <code>0</code> temporarily disables pruning of old attachments during verification.</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+git status --short --branch
+git rev-parse HEAD
+chmod 600 configs.json
+docker info &gt;/dev/null</code></pre>
+          <p>A <a href="https://www.postgresql.org/docs/16/app-pgdump.html">single-database pg_dump</a> does not include cluster roles. The example below uses the <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/01_add_user_db.sh" target="_blank" rel="noopener noreferrer">project’s initialization script</a> to create the role, database, and configuration. Instead of the initial schema, an empty SQL file is mounted into a <strong>one-off container</strong> so all tables and data come entirely from the dump. Project files are not modified. If you manually created extra roles or extensions, prepare them separately.</p>
+          <p><strong>Only for a new host with no existing Flow-ra volumes.</strong> Make sure no one is running a deployment in parallel. The commands will abort if a production PostgreSQL or Redis volume already exists. Do not delete existing volumes to bypass this guard.</p>
+          <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd /home/dockerapps/web/example.com/private
+  dump=/home/dockerapps/flowra-restore.dump
+  pg="$PWD/backend_l2/sql/postgres"
+  volume=flow-ra-prod-pg-data
+  name=flow-ra-restore-pg
+  [[ -s "$dump" ]]
+  volumes=$(docker volume ls --format '{{.Name}}')
+  if grep -Exq 'flow-ra-prod-(pg|redis)-data' &lt;&lt;&lt; "$volumes"; then
+    echo 'Existing Flow-ra data detected. Stop and inspect the server' &gt;&amp;2
+    exit 1
+  fi
+  tmp=$(mktemp -d /tmp/flow-ra-restore.XXXXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  bash scripts/database-env.sh postgres "$PWD/configs.json" |
+    jq -r 'to_entries[] | "\(.key)=\(.value)"' &gt; "$tmp/pg.env"
+  : &gt; "$tmp/empty.sql"
+  chmod 644 "$tmp/empty.sql"
+  docker build -t flow-ra-prod-postgres:latest "$pg"
+  docker volume create --label flow-ra.environment=production "$volume"
+  docker run -d --rm --name "$name" --network none --env-file "$tmp/pg.env" \
+    -v "$volume:/var/lib/postgresql/data" \
+    -v "$pg/01_add_user_db.sh:/docker-entrypoint-initdb.d/01_add_user_db.sh:ro" \
+    -v "$tmp/empty.sql:/tmp/02_createtable.sql:ro" \
+    -v "$pg/postgresql.conf:/tmp/postgresql.conf:ro" \
+    -v "$pg/pg_hba.prod.conf:/tmp/pg_hba.conf:ro" \
+    flow-ra-prod-postgres:latest
+  trap 'docker stop --time 120 "$name" &gt;/dev/null || true; rm -rf -- "$tmp"' EXIT
+
+  # Wait for the main postgres process so we do not connect to the temporary init server.
+  deadline=$((SECONDS + 300))
+  until docker exec -u postgres "$name" sh -ec \
+    'test "$(cat /proc/1/comm)" = postgres &amp;&amp; pg_isready -U postgres -d "$PG_DB"' &gt;/dev/null; do
+    [[ $(docker inspect -f '{{.State.Running}}' "$name") == true ]]
+    (( SECONDS &lt; deadline )) || { docker logs --tail 30 "$name" &gt;&amp;2; exit 1; }
+    sleep 2
+  done
+
+  docker exec -i -u postgres "$name" sh -ec \
+    'exec pg_restore -U postgres --single-transaction --exit-on-error -d "${PG_DB:?}"' &lt; "$dump"
+  docker exec -u postgres "$name" sh -ec \
+    'exec psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -c "SELECT count(*) FROM rep_users" -c "SELECT count(*) FROM chat_msgs"'
+  docker stop --time 120 "$name"
+  trap 'rm -rf -- "$tmp"' EXIT
+)</code></pre>
+          <p>On error, <strong>do not start the application</strong>. The volume remains available for diagnosis. Use a clean isolated environment for another test. After success, the <a href="https://docs.docker.com/reference/cli/docker/container/run/#rm">named volume is preserved</a>, and <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">run_docker_prod.sh</a> will pick it up by name and the <code>flow-ra.environment=production</code> label. Compare the user and message counts with expected numbers. If you are restoring onto newer code, review and apply the required migrations first.</p>
+
+          <h5>Test launch</h5>
+          <p>Only after verifying the database, run a full launch as <code>dockerapps</code>. It will create a fresh Redis volume and republish the frontend to <code>public_html</code>.</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+./run_docker_prod.sh</code></pre>
+          <p>From your admin workstation, test HTTPS and <code>/auth/getconfig</code> against the new server’s address. Before switching DNS, you can use <code>curl --resolve example.com:443:SERVER_IP https://example.com/auth/getconfig</code>. Test sign-in, an older chat, opening several attachments, uploading a new file, mail delivery, and <code>hadmin</code> sites. Only then restore live traffic and your normal attachment retention period.</p>
+          <p>After a successful check, remove temporary copies of the dump and archives from the new server while keeping the original snapshot on the PC. Re-configure <code>backuppull</code> access and ACLs from step 2, verify the new server’s SSH fingerprint, and run a fresh backup. Record the date, duration, and outcome of the test restore.</p>
 
           <h2 id="en-docs-ldap">Corporate domain sign-in (LDAP / Active Directory)</h2>
           <p>
@@ -1727,6 +3029,7 @@ realpath "$HOME/flow-ra-data/files"</code></pre>
             <li><a href="#zh-docs-license">许可证</a></li>
             <li><a href="#zh-docs-windows-wsl">Windows 11 和 WSL 2</a></li>
             <li><a href="#zh-docs-hestia">安装 HestiaCP</a></li>
+            <li><a href="#zh-docs-backup">备份</a></li>
           </ul>
 
           <h2 id="zh-docs-features">功能</h2>
@@ -2005,7 +3308,7 @@ docker run --rm hello-world</code></pre>
                   </ul>
                   <p><em>检查：</em>四个子区域均显示在 DNS 总表中，且没有格式错误提示。</p>
                 </li>
-                <li><strong>反向记录 <code>PTR</code>：</strong>请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
+                <li><strong>反向记录 <code>PTR</code>：</strong>请在 IP 服务商处将反向记录 <code>PTR</code> 设置为出站 SMTP 服务器的主机名。该主机名还需要一条指向同一 IP 的 <code>A</code> 或 <code>AAAA</code> 记录。即使通过 IP 登录 HestiaCP，这项邮件投递要求同样适用。如果在家庭服务器上进行配置，请联系您的网络服务提供商（通常通过技术支持），申请将您静态 IP 的 <code>PTR</code> 记录修改为 <code>mail.example.com</code>：默认情况下该记录是服务商的技术主机名，来自此类地址的邮件常被归为垃圾邮件或被拒收。<a href="https://hestiacp.com/docs/server-administration/email">HestiaCP 邮件 DNS 记录</a> · <a href="https://support.google.com/mail/answer/81126">正向与反向 DNS 要求</a></li>
               </ul>
             </li>
             <li><strong>在 HestiaCP 中为邮件启用 SSL（10–30 分钟后）：</strong>等待 DNS 生效，然后在 HestiaCP 中切换到 <code>dockerapps</code> 用户并打开 <strong>Mail</strong>，点击 <code>example.com</code> 旁的编辑按钮（<strong>Edit</strong>），勾选 <strong>Enable SSL for this domain</strong> 和 <strong>Use Let's Encrypt to obtain SSL certificate</strong>，点击 <strong>Save</strong>。<em>检查：</em>面板无报错保存配置，并显示已签发的 Let’s Encrypt 证书。</li>
@@ -2135,6 +3438,650 @@ sudo /usr/local/hestia/bin/v-add-firewall-rule ACCEPT 0.0.0.0/0 44444-44445 TCP 
           </ul>
           <p>当自助注册被禁用时，登录页面可以显示附带俄罗斯联邦法律链接的个人使用说明。在 <code>configs.json</code> 中，这由 <code>frontend.env.VITE_PERSONAL_USE_NOTICE</code> 控制：<code>1</code> 显示说明（默认），<code>0</code> 隐藏。该设置在构建前端时生效，在开发模式下则在以新环境变量重启前端时生效。是否允许注册由 <code>backend_l1.env.REGISTRATION_OFF</code> 决定。</p>
           <p>登录表单下方的联系链接由 <code>configs.json</code> 根目录的前三个字段配置：<code>contactTelegram</code> 填写完整链接（例如 <code>https://t.me/flowra_support</code>），<code>contactVk</code> 填写 <code>https://vk.com/flowra_chat</code>，<code>contactEmail</code> 填写邮箱地址（例如 <code>support@example.org</code>）。空字符串会隐藏对应链接；如果三个字段均为空，则整行联系方式都会隐藏。修改会在下次构建前端或重建开发前端容器时生效。</p>
+
+          <h3 id="zh-docs-backup">从独立电脑备份 Flow-ra 和 HestiaCP</h3>
+          <p>由一台 Linux 电脑主动发起所有 SSH 连接。服务器上不保存该电脑的密钥。每次成功运行都会在 <code>~/server-backups/snapshots/</code> 中创建一个目录。符号链接 <code>latest</code> 指向最新通过校验的备份集。默认情况下，电脑上保留最近 14 天的快照，并且至少保留最近两个成功的快照。</p>
+          <div class="public-table-wrap">
+            <table>
+              <thead>
+                <tr><th>备份内容</th><th>在快照中的位置</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>来自 <code>flow-ra_prod-pg</code> 的 Flow-ra 数据库</td><td><code>flowra.dump</code>，以流方式执行 <code>pg_dump -Fc</code>，服务器上不产生中间文件</td></tr>
+                <tr><td><code>dockerapps</code> 的站点和邮件，包括 <code>private/configs.json</code>，以及现有的 SSL 和 DKIM</td><td><code>hestia/dockerapps.*.tar</code></td></tr>
+                <tr><td>用户 <code>hadmin</code> 的站点、邮件和已注册的 MySQL/MariaDB 数据库</td><td><code>hestia/hadmin.*.tar</code> 及预期数据库列表 <code>mysql.txt</code></td></tr>
+                <tr><td>来自 <code>files.pathFilesMount</code> 的附件</td><td><code>files/</code>，未变化的文件与上一个快照共享磁盘空间</td></tr>
+                <tr><td>Netplan、NetworkManager 配置 <code>isp-eth</code> 和 <code>isp-l2tp</code>、NetworkManager 设置、PPP 钩子和 <code>l2tp-watchdog</code></td><td><code>sysconf.tar</code>，配置文件路径记录在 <code>network-profiles.txt</code> 中</td></tr>
+                <tr><td>网络接口与 MTU、路由、DNS、网络软件包版本及服务状态</td><td><code>sysconf.tar</code> 内的 <code>network/</code></td></tr>
+                <tr><td>Nginx 模板、Docker、Fail2ban 及 HestiaCP 防火墙设置</td><td><code>sysconf.tar</code> 及清单 <code>sysconf.txt</code></td></tr>
+                <tr><td>内容校验和</td><td><code>SHA256SUMS</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>恢复边界。</strong>备份保存应用数据、两个面板用户的数据以及<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md" target="_blank" rel="noopener noreferrer">无 IPsec 的 L2TP</a> 的持久化网络配置。操作系统、软件包、管理员访问权限、Docker 和 HestiaCP 需要重新安装。活动隧道、动态路由以及仅添加到内存中的规则在重启后需要重新创建。Redis 会以全新数据卷启动，活动会话和 2FA 验证码都会丢失。</p>
+          <p><strong>归档中可能包含网络服务商密码和 Wi-Fi 密码</strong>，包括同一目录下其他配置文件中的数据。持有 <code>backuppull</code> 密钥的人都能访问这些内容。请以加密方式保存快照和应急恢复介质。请将 L2TP 用户名和密码、DNS 访问凭据、加密密钥及代码仓库凭据单独保存在密码管理器中。仅保存在用户密钥环中的机密信息不会被纳入归档。</p>
+          <p>数据库转储和文件复制按顺序执行。在服务运行期间，两者之间可能会新增或删除附件。进行计划内迁移前，请关闭外部访问、等待上传完成，并在执行最后一次备份期间停止 <code>backend_l1</code>、<code>backend_l2</code> 和 <code>files</code>，仅保持 PostgreSQL 运行。在常规夜间备份模式下，还需考虑<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/files/services/cleanupUserFiles.js" target="_blank" rel="noopener noreferrer">后台附件清理</a>。为防范电脑本身丢失或损坏，请定期将通过校验的备份集额外复制到可断开连接的加密介质上。</p>
+
+          <h4>1. 准备服务器和电脑</h4>
+          <p>以下示例适用于配备 Bash、GNU tar 和 systemd 的 Ubuntu/Debian 系统。请将所有示例中的 <code>example.com</code> 和 <code>SERVER_IP</code> 替换为实际值。示例假设存在 HestiaCP 用户 <code>dockerapps</code> 和 <code>hadmin</code>、<code>hadmin</code> 下至少有一个 MySQL 数据库，并且按<a href="#zh-docs-nginx">标准项目部署</a>完成安装。</p>
+          <p><strong>在服务器上</strong>，从具备 <code>sudo</code> 权限的普通管理员会话中检查路径并记下 SSH 主机密钥指纹。</p>
+          <pre><code>sudo apt install -y rsync python3 acl jq util-linux iproute2
+test -x /bin/dash &amp;&amp; /usr/bin/rrsync -help
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sudo jq -r '.projects[] | .files.pathFilesMount // empty' /home/dockerapps/web/example.com/private/configs.json
+sudo docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/files"}}{{.Source}}{{end}}{{end}}' flow-ra_prod-files
+sudo /usr/local/hestia/bin/v-list-databases hadmin
+sudo grep -E '^(BACKUP_SYSTEM|BACKUP)=' /usr/local/hestia/conf/hestia.conf
+sudo nmcli -f NAME,UUID,TYPE,DEVICE connection show
+sudo nmcli -g connection.secondaries connection show id isp-eth
+systemctl is-enabled l2tp-watchdog.timer
+systemctl is-active l2tp-watchdog.timer</code></pre>
+          <p>上述两条附件路径都必须与 <code>/home/dockerapps/data/example.com/files</code> 一致。如果使用其他路径，请同步修改 ACL、<code>rrsync</code> 命令和恢复目标位置。请确认 <code>files/</code> 中只包含普通文件和目录，没有符号链接。服务器需要较新的 <code>rsync</code> 软件包及可正常运行的 <code>/usr/bin/rrsync</code>。在 Ubuntu 上，<code>rrsync</code> 脚本依赖 Python 3。</p>
+          <p>核对 <code>isp-l2tp</code> 配置的 UUID 是否与 <code>isp-eth</code> 的 <code>connection.secondaries</code> 一致。若按项目说明启用了自动重连，定时器状态应为 <code>enabled</code> 且 <code>active</code>。<a href="https://netplan.readthedocs.io/en/stable/netplan-everywhere/">Netplan</a> 可能将配置文件保存在 <code>/etc/netplan/90-NM-*.yaml</code>，而 <a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-keyfile.html">NetworkManager</a> 保存在 <code>/etc/NetworkManager/system-connections/</code>。只要目录存在，两者都会备份。恢复时不使用 <code>/run/NetworkManager/</code> 中的临时文件。</p>
+          <p>在 HestiaCP 中检查以下设置。</p>
+          <ol>
+            <li>启用本地存储 <code>local</code>，检查 <code>/backup</code> 目录，并确保有足够空间存放两份最新归档和临时文件。在用户套餐中将本地归档保留数量设为 1–2 份。将面板内置备份与电脑端备份的运行时间错开。</li>
+            <li>针对 <code>dockerapps</code>，打开 <strong>Backups → Backup Exclusion → Edit backup exclusions → User Directories</strong>。仅当整个 <code>/home/dockerapps/data</code> 都专门用于存放这些附件时，才添加 <code>data</code>；否则请先安排该目录中其余数据的备份。切勿排除域名、<code>private</code> 或邮件。</li>
+            <li>确认所需的 <code>hadmin</code> 数据库已在 HestiaCP 中注册且未被排除出备份。外部数据库需要单独配置备份任务。<a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-backup-user">HestiaCP 如何生成归档</a></li>
+          </ol>
+          <p><strong>在电脑上</strong>，请使用独立账户或加密磁盘上的私有主目录。文件系统必须支持硬链接。需要 16 或更高版本的 <code>pg_restore</code> 以匹配<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/Dockerfile" target="_blank" rel="noopener noreferrer">项目的 PostgreSQL</a>。如果您的发行版元包安装的是旧版本，请单独安装 PostgreSQL 16 客户端。</p>
+          <pre><code>sudo apt install -y openssh-client rsync postgresql-client jq zstd gzip tar util-linux
+pg_restore --version
+umask 077
+mkdir -p ~/.ssh ~/bin ~/server-backups
+chmod 700 ~/.ssh ~/server-backups
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519_server_backup -C flow-ra-backup
+cat ~/.ssh/id_ed25519_server_backup.pub</code></pre>
+          <p>为了无人值守运行，这里省略了密钥口令。不要覆盖现有密钥。私钥仅保存在电脑上。将以下内容添加到 <code>~/.ssh/config</code> 开头，必要时修改端口。</p>
+          <pre><code>Host flow-ra-backup
+  HostName SERVER_IP
+  Port 22
+  User backuppull
+  IdentityFile ~/.ssh/id_ed25519_server_backup
+  IdentitiesOnly yes
+  StrictHostKeyChecking yes
+  ConnectTimeout 20
+  ServerAliveInterval 30
+  ServerAliveCountMax 4
+  RequestTTY no</code></pre>
+
+          <h4>2. 在服务器上限制访问权限</h4>
+          <p>在服务器上创建专用用户 <code>backuppull</code> 以及存放其密钥的目录。该用户不需要密码登录。</p>
+          <pre><code>sudo useradd -M -U -d /var/lib/backuppull -s /bin/dash backuppull
+sudo install -d -m 755 -o root -g root /var/lib/backuppull /etc/ssh/authorized_keys
+id backuppull
+sudoedit /etc/ssh/authorized_keys/backuppull</code></pre>
+          <p>粘贴一行内容，将示例替换为电脑上的公钥。保留 <code>restrict</code> 前缀。该用户不得加入 <code>docker</code>、<code>sudo</code> 或站点所有者所在的组。</p>
+          <pre><code>restrict ssh-ed25519 AAAA... flow-ra-backup</code></pre>
+          <p>授予其进入目录及读取附件（包括未来新增文件）的权限。仅对已确认的路径应用 ACL。如果这些路径上已有 ACL，请在修改前后通过 <code>getfacl</code> 检查权限掩码。</p>
+          <pre><code>sudo chown root:root /etc/ssh/authorized_keys/backuppull
+sudo chmod 644 /etc/ssh/authorized_keys/backuppull
+FILES=/home/dockerapps/data
+sudo setfacl -m u:backuppull:--x /home/dockerapps
+sudo setfacl -R -P -m u:backuppull:rX "$FILES"
+sudo find "$FILES" -type d -exec setfacl -m d:u:backuppull:rx {} +
+sudo -u backuppull find "$FILES" -type f ! -readable -print</code></pre>
+          <p>最后一条命令应无输出且无报错地结束。如果有文件从外部移入，或应用修改了权限，请重新检查访问权限。文件复制以 <code>backuppull</code> 身份使用 <a href="https://download.samba.org/pub/rsync/rrsync.1">rrsync -ro</a> 执行。所有特权操作均单独列出。</p>
+
+          <h5>仅允许固定操作的服务器端脚本</h5>
+          <p>使用 <code>sudoedit /usr/local/sbin/flow-ra-backup</code> 创建该脚本。目录和两个服务器端脚本都必须归 root 所有，且其他用户不可写。如果归档目录不是默认路径，请修改 <code>BACKUP</code>。</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+cd /
+BACKUP=/backup
+BIN=/usr/local/hestia/bin
+[[ $# == 1 ]] || exit 64
+exec 9&gt;/run/flow-ra-backup.lock
+flock -n 9 || { echo '服务器上已在执行备份' &gt;&amp;2; exit 1; }
+
+case "$1" in
+  pg)
+    exec docker exec -u postgres flow-ra_prod-pg \
+      sh -ec 'exec pg_dump -U postgres -Fc -d "${PG_DB:?}"'
+    ;;
+  dockerapps|hadmin)
+    user=$1
+    marker=$(mktemp "$BACKUP/.flow-ra-start.XXXXXXXX")
+    trap 'rm -f -- "$marker"' EXIT
+    "$BIN/v-backup-user" "$user" no &gt;&amp;2
+    fresh=()
+    for file in "$BACKUP/$user".*.tar; do
+      [[ -f "$file" &amp;&amp; ! -L "$file" &amp;&amp; -s "$file" &amp;&amp; "$file" -nt "$marker" ]] || continue
+      fresh+=("$file")
+    done
+    (( ${#fresh[@]} == 1 )) || { echo "未找到唯一的 $user 新归档" &gt;&amp;2; exit 1; }
+    # 先输出一行文件名，再输出归档本身。日志写入 stderr。
+    printf '%s\n' "${fresh[0]##*/}"
+    cat -- "${fresh[0]}"
+    ;;
+  mysql)
+    "$BIN/v-list-databases" hadmin json |
+      jq -er 'to_entries[] | select(.value.TYPE == "mysql") | .key'
+    ;;
+  sysconf)
+    export LC_ALL=C
+    nginx=usr/local/hestia/data/templates/web/nginx
+    paths=("$nginx/flow-ra.tpl" "$nginx/flow-ra.stpl")
+    for path in "${paths[@]}"; do
+      [[ -s "$path" &amp;&amp; ! -L "$path" ]] || { echo "请检查 /$path" &gt;&amp;2; exit 1; }
+    done
+    for path in etc/docker/daemon.json etc/fail2ban/jail.d etc/ppp/ip-up.d usr/local/hestia/data/firewall \
+      etc/netplan etc/NetworkManager/{NetworkManager.conf,conf.d,system-connections} \
+      etc/systemd/system/l2tp-watchdog.{service,timer}; do
+      if [[ -e "$path" ]]; then paths+=("$path"); else echo "已跳过 /$path" &gt;&amp;2; fi
+    done
+    for path in etc/systemd/system/l2tp-watchdog.{service,timer}.d; do
+      if [[ -d "$path" ]]; then paths+=("$path"); fi
+    done
+
+    # 临时文件仅存放诊断信息。配置文件由 tar 直接读取。
+    tmp=$(mktemp -d /run/flow-ra-network.XXXXXXXX)
+    trap 'rm -rf -- "$tmp"' EXIT
+    mkdir "$tmp/network"
+    if command -v nmcli &gt;/dev/null &amp;&amp; systemctl is-active --quiet NetworkManager.service; then
+      nmcli -t -f UUID,TYPE,NAME connection show &gt; "$tmp/network/connections.txt"
+    fi
+    {
+      date -u
+      ip -o link show
+      ip -br address show
+      ip -4 route show table all
+      ip -6 route show table all || echo 'IPv6 路由不可用'
+      ip -4 rule show
+      ip -6 rule show || echo 'IPv6 规则不可用'
+      if [[ -f "$tmp/network/connections.txt" ]]; then
+        nmcli -f NAME,UUID,TYPE,DEVICE connection show --active
+        nmcli -f GENERAL.DEVICE,IP4.DNS,IP6.DNS device show
+      fi
+      if ! command -v resolvectl &gt;/dev/null || ! resolvectl status; then
+        grep -E '^(nameserver|search|domain)[[:space:]]' /etc/resolv.conf || true
+      fi
+      dpkg-query -W -f='${binary:Package}\t${Version}\t${db:Status-Status}\n' |
+        awk '$1 ~ /^(network-manager|network-manager-l2tp|netplan[.]io|ppp|xl2tpd|go-l2tp|iproute2|systemd-resolved)$/'
+      dpkg-divert --list /usr/sbin/kl2tpd
+      for unit in NetworkManager.service systemd-networkd.{service,socket} systemd-resolved.service \
+        xl2tpd.service l2tp-watchdog.{service,timer}; do
+        echo "[$unit]"
+        systemctl show -p LoadState -p UnitFileState -p ActiveState "$unit" || echo '状态不可用'
+      done
+    } &gt; "$tmp/network/state.txt"
+    tar -cf - "${paths[@]}" -C "$tmp" network
+    ;;
+  *) exit 64 ;;
+esac</code></pre>
+          <p>转储使用<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">生产启动脚本</a>中的 <code>PG_DB</code>，并通过带<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/pg_hba.prod.conf" target="_blank" rel="noopener noreferrer">本地 trust 规则</a>的本地套接字连接。密码不会出现在进程参数中。如果您修改了 PostgreSQL 认证方式，请在容器内配置访问权限，同时保留您的安全限制。</p>
+
+          <h5>SSH 登录时强制执行的命令</h5>
+          <p>使用 <code>sudoedit /usr/local/sbin/flow-ra-backup-ssh</code> 创建该脚本。切勿将输入字符串传给 <code>eval</code> 或 <code>sh -c</code>。</p>
+          <pre><code>#!/bin/dash
+set -eu
+case "${SSH_ORIGINAL_COMMAND-}" in
+  ping) echo flow-ra-backup ;;
+  pg|dockerapps|hadmin|mysql|sysconf)
+    exec /usr/bin/sudo -n -- /usr/local/sbin/flow-ra-backup "$SSH_ORIGINAL_COMMAND" &lt;/dev/null ;;
+  'rsync --server --sender '*)
+    exec /usr/bin/rrsync -ro /home/dockerapps/data ;;
+  *) echo '命令被禁止' &gt;&amp;2; exit 64 ;;
+esac</code></pre>
+          <pre><code>sudo chown root:root /usr/local/sbin/flow-ra-backup /usr/local/sbin/flow-ra-backup-ssh
+sudo chmod 700 /usr/local/sbin/flow-ra-backup
+sudo chmod 755 /usr/local/sbin/flow-ra-backup-ssh
+sudo bash -n /usr/local/sbin/flow-ra-backup
+sudo dash -n /usr/local/sbin/flow-ra-backup-ssh
+sudo visudo -f /etc/sudoers.d/pull-backup</code></pre>
+          <p>仅在该文件中添加以下规则。</p>
+          <pre><code>backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup pg
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup dockerapps
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup hadmin
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup mysql
+backuppull ALL=(root) NOPASSWD: /usr/local/sbin/flow-ra-backup sysconf</code></pre>
+          <p>使用 <code>sudoedit /etc/ssh/sshd_config</code>，如果已有 <code>AllowUsers</code> 配置，请将 <code>backuppull</code> 加入其中。在文件最末尾添加 <a href="https://man.openbsd.org/sshd_config#ForceCommand">Match 块</a>。</p>
+          <pre><code>Match User backuppull
+    AuthorizedKeysFile /etc/ssh/authorized_keys/backuppull
+    AuthenticationMethods publickey
+    DisableForwarding yes
+    PermitTTY no
+    PermitUserRC no
+    ForceCommand /usr/local/sbin/flow-ra-backup-ssh</code></pre>
+          <p>保持当前管理员会话处于打开状态。确认 <code>sudo</code> 输出中只有这五项操作，且 <code>backuppull</code> 的 SSH 设置与上面的配置块一致。如果存在其他 <code>Match</code> 块，请将 <code>127.0.0.1</code> 替换为电脑的 IP 地址。</p>
+          <pre><code>sudo visudo -c
+sudo -l -U backuppull
+sudo sshd -T -C user=backuppull,host=localhost,addr=127.0.0.1 | grep -E '^(forcecommand|authorizedkeysfile|authenticationmethods|disableforwarding|permittty|permituserrc) '
+sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code></pre>
+          <p><strong>在电脑上</strong>首次连接时，请核对主机指纹是否与第 1 步记下的一致，仅在完全匹配时确认。随后检查：<code>ping</code> 返回 <code>flow-ra-backup</code>，<code>id</code> 命令被拒绝且退出码为 64，<code>rsync</code> 可以列出附件目录。</p>
+          <pre><code>ssh -o StrictHostKeyChecking=ask -o HostKeyAlgorithms=ssh-ed25519 flow-ra-backup ping
+ssh -o BatchMode=yes flow-ra-backup id
+echo "$?"
+rsync --list-only -e 'ssh -T -o BatchMode=yes' flow-ra-backup:./</code></pre>
+
+          <h4>3. 在电脑上收集并校验快照</h4>
+          <p>创建 <code>~/bin/backup-server.sh</code> 并修改 <code>DOMAIN</code>。所有运行都应使用同一个本地账户。如果备份存储位于单独的磁盘上，请在 <code>mkdir</code> 之前为挂载点添加 <code>mountpoint -q</code> 检查，以免磁盘未挂载时写满主目录分区。</p>
+          <p>默认要求两个网络配置文件和两个 <code>l2tp-watchdog</code> 文件同时存在。如果您<strong>有意</strong>未安装该定时器，请设置 <code>REQUIRE_WATCHDOG=0</code>。对于不使用 L2TP 的主机，请设置 <code>REQUIRE_L2TP=0</code>。这些开关仅控制电脑端的校验，服务器仍会传回现有的网络配置。如果配置文件名称不同，请修改 <code>ETH_PROFILE</code> 和 <code>VPN_PROFILE</code>，并在恢复时相应调整。</p>
+          <pre><code>#!/bin/bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+DOMAIN=example.com
+SERVER=flow-ra-backup
+ROOT="$HOME/server-backups"
+SNAPS="$ROOT/snapshots"
+KEEP_DAYS=14
+REQUIRE_L2TP=1
+REQUIRE_WATCHDOG=1
+ETH_PROFILE=isp-eth
+VPN_PROFILE=isp-l2tp
+mkdir -p "$SNAPS"
+chmod 700 "$ROOT" "$SNAPS"
+exec 9&gt;"$ROOT/.lock"
+flock -n 9 || { echo '备份已在运行中' &gt;&amp;2; exit 1; }
+
+stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+dest="$SNAPS/$stamp"
+[[ ! -e "$dest" &amp;&amp; ! -L "$dest" ]]
+work=$(mktemp -d "$SNAPS/.partial.XXXXXXXX")
+trap 'rm -rf -- "$work" "$work.link"' EXIT
+mkdir "$work/hestia" "$work/files"
+prev=''
+link=()
+if [[ -L "$ROOT/latest" ]]; then
+  prev=$(realpath -e "$ROOT/latest")
+  [[ ${prev%/*} == "$SNAPS" &amp;&amp; -f "$prev/SHA256SUMS" &amp;&amp; -d "$prev/files" ]]
+  link=(--link-dest="$prev/files")
+elif [[ -e "$ROOT/latest" ]]; then
+  echo '请检查 latest 路径' &gt;&amp;2
+  exit 1
+fi
+
+remote() { ssh -nT -o BatchMode=yes "$SERVER" "$1"; }
+
+# 保留 HestiaCP 原始文件名，仅接受已知格式。
+get_archive() {
+  local user=$1 name
+  remote "$user" | {
+    IFS= read -r name
+    [[ $name =~ ^${user}\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}\.tar$ ]] || exit 1
+    cat &gt; "$work/hestia/$name"
+  }
+}
+
+# HestiaCP 的嵌套归档可能使用 gzip 或 zstd 压缩。
+unpack_member() {
+  local archive=$1 list=$2 base=$3
+  if grep -Fxq -- "$base.zst" "$list"; then
+    tar -xOf "$archive" -- "$base.zst" | zstd -dc
+  elif grep -Fxq -- "$base.gz" "$list"; then
+    tar -xOf "$archive" -- "$base.gz" | gzip -dc
+  else
+    echo "归档中缺少 $base" &gt;&amp;2
+    return 1
+  fi
+}
+
+# 查找配置文件自身的 UUID。connection.secondaries 中对 VPN 的引用不符合条件。
+check_profile() {
+  local profile=$1 type=$2 uuid path
+  uuid=$(tar -xOf "$work/sysconf.tar" network/connections.txt |
+    awk -F: -v id="$profile" -v type="$type" '$3 == id &amp;&amp; $2 ~ type {print $1}')
+  [[ $uuid =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] ||
+    { echo "NetworkManager 中必须恰好存在一个 $profile 配置" &gt;&amp;2; exit 1; }
+  while IFS= read -r path; do
+    case "$path" in
+      */) continue ;;
+      etc/netplan/*.yaml|etc/NetworkManager/system-connections/*) ;;
+      *) continue ;;
+    esac
+    if tar -xOf "$work/sysconf.tar" -- "$path" |
+      awk -v id="$uuid" '{
+        gsub(/[[:space:]"\047]/, "")
+        if (tolower($0) == "uuid=" tolower(id) || tolower($0) == "uuid:" tolower(id)) found=1
+      } END {exit !found}'; then
+      printf '%s %s %s\n' "$profile" "$uuid" "$path" &gt;&gt; "$work/network-profiles.txt"
+      return 0
+    fi
+  done &lt; "$work/sysconf.txt"
+  echo "归档中缺少 UUID 为 $uuid 的持久化配置 $profile" &gt;&amp;2
+  exit 1
+}
+
+echo "开始备份 $stamp"
+# 在服务器上生成大归档及触发轮转之前先检查网络配置。
+remote sysconf &gt; "$work/sysconf.tar"
+tar -tf "$work/sysconf.tar" &gt; "$work/sysconf.txt"
+for ext in tpl stpl; do
+  grep -Fxq "usr/local/hestia/data/templates/web/nginx/flow-ra.$ext" "$work/sysconf.txt"
+done
+tar -xOf "$work/sysconf.tar" network/state.txt &gt; "$work/network-state.txt"
+[[ -s "$work/network-state.txt" ]]
+if (( REQUIRE_L2TP )); then
+  grep -Fxq network/connections.txt "$work/sysconf.txt" ||
+    { echo '归档中缺少配置列表。请检查服务器上的 NetworkManager' &gt;&amp;2; exit 1; }
+  check_profile "$ETH_PROFILE" '^(ethernet|802-3-ethernet)$'
+  check_profile "$VPN_PROFILE" '^vpn$'
+  if (( REQUIRE_WATCHDOG )); then
+    for section in Service Timer; do
+      member="etc/systemd/system/l2tp-watchdog.${section,,}"
+      tar -xOf "$work/sysconf.tar" "$member" | grep -Fx "[$section]" &gt;/dev/null ||
+        { echo "请检查 /$member" &gt;&amp;2; exit 1; }
+    done
+  fi
+fi
+
+remote pg &gt; "$work/flowra.dump"
+pg_restore --list "$work/flowra.dump" &gt; "$work/pg-list.txt"
+pg_restore --file=/dev/null "$work/flowra.dump"
+
+# 每次填充新的空目录，不修改旧快照。
+rsync -rtpc --chmod=D700,F600 "${link[@]}" -e 'ssh -T -o BatchMode=yes' \
+  "$SERVER:./" "$work/files/"
+if [[ -n "$prev" &amp;&amp; -n $(find "$prev/files" -type f -print -quit) &amp;&amp;
+      -z $(find "$work/files" -type f -print -quit) ]]; then
+  echo '所有附件均已消失。请检查路径、挂载点和 ACL' &gt;&amp;2
+  exit 1
+fi
+
+get_archive dockerapps
+get_archive hadmin
+remote mysql &gt; "$work/mysql.txt"
+[[ -s "$work/mysql.txt" ]]
+
+(
+  cd "$work"
+  dockerapps=$(printf '%s' hestia/dockerapps.*.tar)
+  hadmin=$(printf '%s' hestia/hadmin.*.tar)
+  tar -tf "$dockerapps" &gt; dockerapps.txt
+  tar -tf "$hadmin" &gt; hadmin.txt
+  unpack_member "$dockerapps" dockerapps.txt "./web/$DOMAIN/domain_data.tar" |
+    tar -xOf - ./private/configs.json |
+    jq -se 'length == 1 and (.[0] |
+      [.postgres.database, .postgres.appUser, .postgres.appPassword, .postgres.adminPassword, .redis.password] |
+      all(.[]; type == "string" and length &gt; 0))' &gt;/dev/null
+  while IFS= read -r db; do
+    [[ $db =~ ^[A-Za-z0-9_-]+$ ]]
+    size=$(unpack_member "$hadmin" hadmin.txt "./db/$db/$db.mysql.sql" | wc -c)
+    (( size &gt; 0 )) || { echo "$db 转储为空" &gt;&amp;2; exit 1; }
+  done &lt; mysql.txt
+  find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum &gt; SHA256SUMS
+)
+
+# 在同一文件系统内重命名并原子替换符号链接。
+mv -T -- "$work" "$dest"
+ln -s "snapshots/$stamp" "$work.link"
+mv -Tf -- "$work.link" "$ROOT/latest"
+trap - EXIT
+echo "已校验快照 $dest"
+
+# 仅在发布完成后执行轮转，始终保留上一个成功的快照。
+cutoff=$(date -u -d "$KEEP_DAYS days ago" +%Y-%m-%dT%H%M%SZ)
+for old in "$SNAPS"/*; do
+  [[ -d "$old" &amp;&amp; ! -L "$old" &amp;&amp; -f "$old/SHA256SUMS" ]] || continue
+  [[ ${old##*/} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
+  if [[ $old &lt; "$SNAPS/$cutoff" &amp;&amp; $old != "$prev" &amp;&amp; $old != "$dest" ]]; then
+    rm -rf -- "$old"
+  fi
+done</code></pre>
+          <p><code>rsync -c</code> 会在两端读取文件内容。这会增加磁盘负载，但即使文件大小和修改时间未变，也能检测到内容被替换。<a href="https://download.samba.org/pub/rsync/rsync.1"><code>--link-dest</code></a> 可为附件节省空间。数据库转储和归档在每次运行时都会完整保存。切勿编辑快照中的文件、递归修改其权限或使用 <code>--inplace</code>，因为不同版本可能共享同一个 inode。</p>
+          <p>脚本预期 HestiaCP 归档包含 <code>./web/…</code> 和 <code>./db/…</code> 路径以及当前格式的 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/configs_example.json" target="_blank" rel="noopener noreferrer">configs.json</a>。如果结构不同，请检查归档内容并调整校验逻辑，不要为了通过状态而关闭校验。如需添加其他必选系统文件，请将其加入 <code>paths</code> 数组。</p>
+
+          <h5>首次运行与校验</h5>
+          <pre><code>chmod 700 ~/bin/backup-server.sh
+~/bin/backup-server.sh &amp;&amp; (
+  cd ~/server-backups/latest || exit 1
+  pwd -P
+  ls -lh flowra.dump hestia/
+  cat mysql.txt sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt; fi
+  grep -E 'ppp[0-9]|\[l2tp-watchdog|UnitFileState=|ActiveState=' network-state.txt
+  sha256sum --quiet -c SHA256SUMS
+)</code></pre>
+          <p><code>network-profiles.txt</code> 中应有两行，记录配置名称、UUID 和归档内的文件路径。在 <code>network-state.txt</code> 中核对 MTU、路由、DNS、已安装软件包和定时器状态，并与第 1 步的结果对照。该校验针对 YAML 中的标准 <code>uuid:</code> 和 NetworkManager 文件中的 <code>uuid=</code> 编写。它只检查配置文件是否存在，不验证密码或服务商网络可达性。切勿将配置文件本身输出到日志或聊天中。</p>
+          <p>将数据库列表与面板核对，检查邮件域、证书、DKIM 及若干已知附件是否存在。确认 <code>dockerapps.txt</code> 中没有重复的 <code>user_dir/data.tar.*</code>。第二次运行后，对两个快照中同一个未变化的附件执行 <code>ls -li</code>，其 inode 编号应当相同。可使用 <code>du -sh ~/server-backups</code> 估算总占用空间。</p>
+          <p>如果在发布前中断，<code>latest</code> 会保持原值。意外断电后，<code>snapshots/</code> 中可能残留 <code>.partial.*</code> 目录，请在服务停止后手动检查。校验和有助于发现数据损坏，但不能证明数据真实性。不连接数据库执行 <a href="https://www.postgresql.org/docs/16/app-pgrestore.html">pg_restore</a> 无法验证 SQL 的实际执行情况。</p>
+
+          <h4>4. 在电脑上启用定时任务</h4>
+          <p>创建 systemd 用户单元，实现每日自动备份。</p>
+          <pre><code>mkdir -p ~/.config/systemd/user
+cat &gt; ~/.config/systemd/user/server-backup.service &lt;&lt;'EOF'
+[Unit]
+Description=备份 Flow-ra 和 HestiaCP
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/bin/backup-server.sh
+Restart=on-failure
+RestartSec=15min
+TimeoutStartSec=6h
+EOF
+
+cat &gt; ~/.config/systemd/user/server-backup.timer &lt;&lt;'EOF'
+[Unit]
+Description=每日备份 Flow-ra 和 HestiaCP
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+sudo loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now server-backup.timer
+systemctl --user list-timers server-backup.timer
+journalctl --user -u server-backup.service -n 30 --no-pager</code></pre>
+          <p>备份在电脑本地时间 03:30 至 03:40 之间启动。<a href="https://man7.org/linux/man-pages/man5/systemd.timer.5.html">Persistent</a> 会在定时器激活时补跑错过的计划任务。<a href="https://man7.org/linux/man-pages/man1/loginctl.1.html">Linger</a> 会在系统启动时拉起用户管理器。主目录、SSH 密钥和备份磁盘必须在登录前就可用。发生错误时，<a href="https://man7.org/linux/man-pages/man5/systemd.service.5.html">服务会重试</a>：间隔 15 分钟，两小时内最多启动三次。请根据备份大小调整超时时间。修复错误后，运行 <code>systemctl --user reset-failed server-backup.service</code> 和 <code>systemctl --user start server-backup.service</code>。</p>
+          <p><strong>告警。</strong>将检查 <code>latest</code> 时效性的命令接入您的监控系统。如果没有 36 小时内的完整快照，以下命令将返回错误。请同时从另一台主机监控这台电脑本身是否在线：没有外部监控时，已关机的电脑不会上报漏备。</p>
+          <pre><code>test -n "$(find -L "$HOME/server-backups/latest/SHA256SUMS" -maxdepth 0 -type f -mmin -2160 -print)"</code></pre>
+
+          <h4>5. 在全新服务器上恢复</h4>
+          <p>请在首次备份后、数据库结构变更后以及此后定期在隔离的测试环境中完整演练本节。在测试环境中关闭对外发信、推送通知和 cron 任务。请使用可信快照：恢复过程会执行 SQL，并在之后运行归档中的代码。切勿在运行中的生产服务器上直接执行这些命令。</p>
+
+          <h5>在配置 L2TP 之前传输备份集</h5>
+          <ol>
+            <li>安装 Ubuntu，并准备本地控制台或远程管理控制台、带 <code>sudo</code> 的管理员账户以及临时网络（例如 Wi-Fi）。在接入公网前限制入站连接并验证基于密钥的 SSH 登录。若通过临时网络传输，请在新服务器上安装 <code>rsync</code>，在电脑上配置 SSH 主机名 <code>flow-ra-restore</code> 并核对新服务器的指纹。<code>backuppull</code> 密钥不能用于恢复。如果尚无网络，请通过加密介质转移备份集，并在备份根目录执行 <code>sha256sum --quiet -c SHA256SUMS</code> 进行校验。</li>
+            <li>
+              <p>在电脑上选择一个 UTC 时间命名的快照目录，例如 <code>2026-12-27T033000Z</code>。传输期间请防止该快照被轮转删除。以下命令要求新服务器上尚不存在 <code>~/flow-ra-restore</code> 目录。</p>
+              <pre><code>(
+  set -euo pipefail
+  cd "$HOME/server-backups/snapshots/2026-12-27T033000Z"
+  sha256sum --quiet -c SHA256SUMS
+  ssh flow-ra-restore 'umask 077 &amp;&amp; mkdir ~/flow-ra-restore'
+  rsync -rtp --info=progress2 ./ flow-ra-restore:flow-ra-restore/
+  ssh flow-ra-restore 'cd ~/flow-ra-restore &amp;&amp; sha256sum --quiet -c SHA256SUMS'
+)</code></pre>
+            </li>
+            <li>
+              <p>在新服务器上以管理员身份将配置文件解压到私有目录。可通过 <code>tar -tvf sysconf.tar</code> 查看原始权限。切勿将归档直接解压覆盖到 <code>/</code>。</p>
+              <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd ~/flow-ra-restore
+  mkdir -m 700 review
+  tar -xf sysconf.tar -C review --no-same-owner
+  cat sysconf.txt
+  if [[ -f network-profiles.txt ]]; then cat network-profiles.txt network-state.txt; fi
+)</code></pre>
+            </li>
+          </ol>
+
+          <h5>通过 L2TP 恢复互联网连接</h5>
+          <p>请在安装 Docker 和 HestiaCP 之前<strong>在控制台</strong>执行。在验证外网 SSH 和系统重启前，请保留临时网络通道。在测试环境中，切勿使用生产凭据和相同静态 IP 将第二台服务器接入网络服务商。</p>
+          <p><strong>1. 准备软件包和备用连接。</strong>将接口名称和 MAC 地址与 <code>network-state.txt</code> 进行比对。将新服务器当前可用的网络配置保存到单独的私有目录中。回滚时既需要临时网络文件，也需要原先的服务状态。</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  ip -br link
+  mkdir -m 700 before-network
+  for dir in /etc/netplan /etc/NetworkManager; do
+    if sudo test -d "$dir"; then sudo cp -a "$dir" before-network/; fi
+  done
+  systemctl list-unit-files 'NetworkManager*' 'systemd-networkd*' 'xl2tpd*' &gt; before-network/units.txt
+  sudo apt update
+  sudo apt install -y netplan.io network-manager network-manager-l2tp xl2tpd ppp curl
+)</code></pre>
+          <p>在项目方案中，<code>xl2tpd</code> 由 NetworkManager 插件启动。如果报告中独立的 <code>xl2tpd.service</code> 状态为 <code>masked</code>，请执行 <code>sudo systemctl mask --now xl2tpd.service</code>。对照<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-1-переход-на-networkmanager-и-установка-пакетов-через-wi-fi" target="_blank" rel="noopener noreferrer">L2TP 配置第 1 阶段</a>核对 <code>go-l2tp</code> 是否已安装以及通过 <code>dpkg-divert</code> 对 <code>kl2tpd</code> 的重定向。切勿禁用临时网络所依赖的服务。</p>
+          <p><strong>2. 仅迁移所需配置。</strong>在 <code>review/etc/netplan/</code> 中找到包含 <code>renderer: NetworkManager</code> 的基础 YAML。使用 <code>sudoedit</code> 将其与新服务器当前的配置合并，同时保留临时接口。按需检查并迁移 <code>review/etc/NetworkManager/NetworkManager.conf</code> 和 <code>conf.d/</code> 中的具体参数。注意 cloud-init 文件以及已存在的同名或同 UUID 配置。</p>
+          <p>核对 <code>network-profiles.txt</code> 中的两条路径。如果更换了网卡，请在 <code>review/</code> 下的<strong>工作副本</strong>中修正接口名和 MAC 绑定。保留两个配置的 UUID 以及<a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html">通过 connection.secondaries 建立的 VPN 关联</a>。如果 YAML 包含多个接口或与主配置合并在一起，请手动合并设置。</p>
+          <p>对于独立的配置文件，对每条唯一路径各执行一次以下代码块。输入第三列中的相对路径，例如 <code>etc/NetworkManager/system-connections/isp-l2tp.nmconnection</code>。该代码块不会覆盖已有文件。如果目标文件已存在，请在本地比对并用 <code>sudoedit</code> 修改。配置文件的所有者必须为 <code>root:root</code>，权限为 <code>600</code>。</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  read -r -p '来自 network-profiles.txt 的路径 &gt; ' path
+  [[ $path =~ ^etc/(netplan/[^/]+\.yaml|NetworkManager/system-connections/[^/]+)$ ]]
+  [[ -f "review/$path" &amp;&amp; -s "review/$path" &amp;&amp; ! -L "review/$path" ]]
+  if sudo test -e "/$path" || sudo test -L "/$path"; then
+    echo "请检查已存在的文件 /$path" &gt;&amp;2
+    exit 1
+  fi
+  sudo install -o root -g root -m 600 "review/$path" "/$path"
+)</code></pre>
+          <p>检查 <code>review/etc/ppp/ip-up.d/</code> 中的自定义钩子，包括 <code>99-docker-tcpmss</code>（如果此前启用过）。在拉起隧道之前，仅恢复经核验的脚本，所有者设为 <code>root:root</code>、权限设为 <code>755</code>。保留软件包自带的系统脚本。</p>
+          <p><strong>3. 校验并应用网络配置。</strong>每一步都确认成功后再继续。<a href="https://netplan.readthedocs.io/en/stable/netplan-generate/"><code>netplan generate</code></a> 用于校验并生成配置。仅在第二个控制台确认连通后，再确认 <a href="https://netplan.readthedocs.io/en/stable/netplan-try/"><code>netplan try</code></a>。</p>
+          <pre><code>sudo netplan generate
+sudo systemctl enable --now NetworkManager.service
+sudo netplan try --timeout 120</code></pre>
+          <p>如果连接中断或您取消了应用，请在控制台核实实际回滚情况。<code>netplan try</code> 不保证回滚手动安装的 NetworkManager 文件和服务状态更改。请从工作目录移除新增的配置文件，从 <code>before-network/</code> 还原修改过的文件和服务状态，然后校验并应用原先的配置。在访问恢复之前不要继续后续步骤。</p>
+          <pre><code>sudo nmcli general reload
+sudo nmcli connection reload
+nmcli -f NAME,UUID,TYPE,DEVICE connection show
+nmcli -g connection.secondaries connection show id isp-eth
+nmcli connection show --active</code></pre>
+          <p>将 UUID 与备份对照。如果 <code>isp-eth</code> 尚未激活，请执行 <code>sudo nmcli connection up isp-eth</code>。执行 <code>getent hosts l2tp.freedom</code>（替换为您的网络服务商地址）进行检查。如果 VPN 未自动拉起，请执行 <code>sudo nmcli --ask connection up isp-l2tp</code>。<a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html"><code>--ask</code> 选项</a>允许交互式输入缺失的密码，而不会在命令参数中暴露密码。若要开机自动连接，请确认凭据已保存在系统配置中且重启后无需手动输入。</p>
+          <p><strong>4. 恢复自动重连。</strong>检查备份单元文件中的 <code>ExecStart</code>、连接名称和时间间隔。如果使用了 <code>.d/*.conf</code> 覆盖配置，请在 <code>daemon-reload</code> 之前将核验过的文件放到 <code>/etc/systemd/system/</code> 对应目录。以下代码块用于在全新主机上恢复此前启用的定时器。</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore/review/etc/systemd/system
+  sudo install -o root -g root -m 644 l2tp-watchdog.service l2tp-watchdog.timer /etc/systemd/system/
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now l2tp-watchdog.timer
+  systemctl is-active NetworkManager.service
+  systemctl is-active l2tp-watchdog.timer
+)</code></pre>
+          <p><strong>5. 检查网络连通性。</strong>替换为实际的 PPP 接口名称。在项目配置下，预期看到 <code>mtu 1400</code>、<code>ppp0</code> 上获得服务商的公网 IP、经由该接口的路由以及正常的 HTTPS 连接。</p>
+          <pre><code>ip address show dev ppp0
+ip route get 1.1.1.1
+curl -4fsSI --interface ppp0 https://registry.npmjs.org/
+sudo ss -tlnp</code></pre>
+          <p>从另一台电脑测试通过公网 IP 进行 SSH 登录。如有需要，更新 <code>flow-ra-restore</code> 的地址并重新核对指纹。不再需要临时网络后，将 <code>systemd-networkd.service</code> 和 <code>systemd-networkd.socket</code> 的状态与备份报告对照。完成<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/l2tp_ubuntu_server_26.md#этап-7-финальная-проверка-после-перезагрузки" target="_blank" rel="noopener noreferrer">重启后的最终检查</a>。必须确认无需密码提示即可自动连接，且 DNS、HTTPS 和 SSH 均正常工作后再继续。</p>
+
+          <h5>安装 Docker 并恢复 HestiaCP</h5>
+          <ol>
+            <li>按照<a href="#zh-docs-production">“服务器部署”</a>安装兼容版本的 HestiaCP 及所需服务、Docker 和依赖。在验证完成前保持站点外部访问关闭。将 Docker、Fail2ban 和防火墙参数与新网络对照，有选择地迁移并确保 SSH 访问不受影响。如果修改了 <code>/etc/docker/daemon.json</code>，请在创建容器前重启 Docker。启动 Docker 后，如之前使用过 MTU 和 TCPMSS 规则，请加以核对。</li>
+            <li>
+              <p>请在恢复用户<strong>之前</strong>安装两个模板。如果缺少模板，<a href="https://github.com/hestiacp/hestiacp/blob/release/bin/v-restore-user#L309-L325">v-restore-user</a> 可能会改用 <code>default</code>。检查用户名和域名冲突，尤其是 <code>hadmin</code> 已存在的情况。有关管理员用户名差异、NAT 和 PHP-FPM，请参阅 <a href="https://github.com/EvgenyiRa/flow-ra/blob/main/hestiacp_restore.md" target="_blank" rel="noopener noreferrer">HestiaCP 迁移备忘</a>。</p>
+              <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  tpl=/usr/local/hestia/data/templates/web/nginx
+  sudo install -m 644 "review$tpl/flow-ra.tpl" "review$tpl/flow-ra.stpl" "$tpl/"
+  sudo mkdir -p /backup
+  for user in hadmin dockerapps; do
+    archives=(hestia/"$user".*.tar)
+    [[ ${#archives[@]} == 1 &amp;&amp; -s "${archives[0]}" ]]
+    name=${archives[0]##*/}
+    sudo install -o root -g root -m 600 "${archives[0]}" "/backup/$name"
+    sudo /usr/local/hestia/bin/v-restore-user "$user" "$name"
+  done
+  sudo /usr/local/hestia/bin/v-list-databases hadmin
+  cat mysql.txt
+  sudo /usr/local/hestia/bin/v-list-web-domains dockerapps
+  sudo /usr/local/hestia/bin/v-list-mail-domains dockerapps
+  sudo nginx -t
+)</code></pre>
+            </li>
+          </ol>
+          <p>核对数据库列表、站点数据和 HestiaCP 恢复日志。检查邮箱、DKIM、TLS 以及 <strong>Proxy Template</strong> 是否已设为 <code>flow-ra</code>。必要时运行 <code>sudo /usr/local/hestia/bin/v-change-web-domain-proxy-tpl dockerapps example.com flow-ra</code>。</p>
+
+          <h5>恢复附件和配置</h5>
+          <p>以管理员身份检查 <code>private/configs.json</code> 的位置和文件路径。将附件复制到空目录中。确保磁盘上有足够空间存放传输过来的备份集、解压后的站点和数据库。</p>
+          <pre><code>(
+  set -euo pipefail
+  cd ~/flow-ra-restore
+  home=/home/dockerapps
+  cfg="$home/web/example.com/private/configs.json"
+  data="$home/data"
+  files="$data/example.com/files"
+  sudo -u dockerapps jq -e --arg path "$files" \
+    'any(.projects[]; .files.pathFilesMount == $path)' "$cfg" &gt;/dev/null
+  sudo install -d -o dockerapps -g dockerapps -m 700 "$data"
+  existing=$(sudo find "$data" -mindepth 1 -print -quit)
+  [[ -z "$existing" ]]
+  sudo rsync -rtog --chown=dockerapps:dockerapps files/ "$data/"
+  sudo test -d "$files"
+  sudo install -o dockerapps -g dockerapps -m 600 flowra.dump "$home/flowra-restore.dump"
+)</code></pre>
+          <p>按照<a href="#zh-docs-docker">“在 Ubuntu 26.04 LTS 上安装 Docker Engine”</a>为受信任的 <code>dockerapps</code> 用户恢复 Docker 访问权限，并通过 <code>sudo -iu dockerapps</code> 开启新会话。加入 <code>docker</code> 组会获得管理员级别的能力，<code>backuppull</code> 绝不应拥有此权限。</p>
+
+          <h5>在不启动应用的情况下恢复 PostgreSQL</h5>
+          <p>接下来以 <code>dockerapps</code> 身份操作。检查恢复后的代码和配置：需要相同的项目版本、<code>branch</code> 所指分支上的干净工作区、<code>configs.json</code> 归 <code>dockerapps</code> 所有且权限为 <code>600</code>、原始数据库名称以及 <code>postgres.appUser</code> 角色。如果缺少 Git 仓库，请从可信源恢复到对应提交，同时保留配置文件。在 <code>configs.json</code> 中设置 <code>"restartOneProject": 0</code> 以便随后完整启动。如果停机时间较长，请检查 <code>files.env.USER_FILES_TTL_DAYS</code>；将其设为 <code>0</code> 可在检查期间暂时禁用旧附件清理。</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+git status --short --branch
+git rev-parse HEAD
+chmod 600 configs.json
+docker info &gt;/dev/null</code></pre>
+          <p><a href="https://www.postgresql.org/docs/16/app-pgdump.html">单数据库 pg_dump</a> 不包含集群角色。下方示例使用<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/backend_l2/sql/postgres/01_add_user_db.sh" target="_blank" rel="noopener noreferrer">项目初始化脚本</a>创建角色、数据库并写入配置。在<strong>一次性容器</strong>中挂载一个空的 SQL 文件替代初始表结构，所有表和数据均完整来自转储文件。项目文件不会被修改。如果曾手动创建额外角色或扩展，请单独准备。</p>
+          <p><strong>仅适用于不存在旧 Flow-ra 数据卷的新主机。</strong>确认没有其他人同时运行部署。如果已存在生产 PostgreSQL 或 Redis 数据卷，命令将中止。切勿通过删除现有数据卷来绕过检查。</p>
+          <pre><code>(
+  set -euo pipefail
+  umask 077
+  cd /home/dockerapps/web/example.com/private
+  dump=/home/dockerapps/flowra-restore.dump
+  pg="$PWD/backend_l2/sql/postgres"
+  volume=flow-ra-prod-pg-data
+  name=flow-ra-restore-pg
+  [[ -s "$dump" ]]
+  volumes=$(docker volume ls --format '{{.Name}}')
+  if grep -Exq 'flow-ra-prod-(pg|redis)-data' &lt;&lt;&lt; "$volumes"; then
+    echo '检测到已有的 Flow-ra 数据。请停止并检查服务器' &gt;&amp;2
+    exit 1
+  fi
+  tmp=$(mktemp -d /tmp/flow-ra-restore.XXXXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  bash scripts/database-env.sh postgres "$PWD/configs.json" |
+    jq -r 'to_entries[] | "\(.key)=\(.value)"' &gt; "$tmp/pg.env"
+  : &gt; "$tmp/empty.sql"
+  chmod 644 "$tmp/empty.sql"
+  docker build -t flow-ra-prod-postgres:latest "$pg"
+  docker volume create --label flow-ra.environment=production "$volume"
+  docker run -d --rm --name "$name" --network none --env-file "$tmp/pg.env" \
+    -v "$volume:/var/lib/postgresql/data" \
+    -v "$pg/01_add_user_db.sh:/docker-entrypoint-initdb.d/01_add_user_db.sh:ro" \
+    -v "$tmp/empty.sql:/tmp/02_createtable.sql:ro" \
+    -v "$pg/postgresql.conf:/tmp/postgresql.conf:ro" \
+    -v "$pg/pg_hba.prod.conf:/tmp/pg_hba.conf:ro" \
+    flow-ra-prod-postgres:latest
+  trap 'docker stop --time 120 "$name" &gt;/dev/null || true; rm -rf -- "$tmp"' EXIT
+
+  # 等待主 postgres 进程就绪，避免连到临时的初始化实例。
+  deadline=$((SECONDS + 300))
+  until docker exec -u postgres "$name" sh -ec \
+    'test "$(cat /proc/1/comm)" = postgres &amp;&amp; pg_isready -U postgres -d "$PG_DB"' &gt;/dev/null; do
+    [[ $(docker inspect -f '{{.State.Running}}' "$name") == true ]]
+    (( SECONDS &lt; deadline )) || { docker logs --tail 30 "$name" &gt;&amp;2; exit 1; }
+    sleep 2
+  done
+
+  docker exec -i -u postgres "$name" sh -ec \
+    'exec pg_restore -U postgres --single-transaction --exit-on-error -d "${PG_DB:?}"' &lt; "$dump"
+  docker exec -u postgres "$name" sh -ec \
+    'exec psql -X -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" -c "SELECT count(*) FROM rep_users" -c "SELECT count(*) FROM chat_msgs"'
+  docker stop --time 120 "$name"
+  trap 'rm -rf -- "$tmp"' EXIT
+)</code></pre>
+          <p>若发生错误，<strong>请勿启动应用</strong>。数据卷会保留以便排查。再次测试请使用干净的隔离环境。恢复成功后，<a href="https://docs.docker.com/reference/cli/docker/container/run/#rm">命名数据卷会被保留</a>，<a href="https://github.com/EvgenyiRa/flow-ra/blob/main/run_docker_prod.sh" target="_blank" rel="noopener noreferrer">run_docker_prod.sh</a> 会按名称和标签 <code>flow-ra.environment=production</code> 自动复用它。请将用户数和消息数与预期对照。如果恢复到更新版本的代码，请先检查并执行所需的数据库迁移。</p>
+
+          <h5>验收启动</h5>
+          <p>只有在完成数据库校验后，才以 <code>dockerapps</code> 身份执行完整启动。它将创建全新的 Redis 并把前端重新发布到 <code>public_html</code>。</p>
+          <pre><code>cd /home/dockerapps/web/example.com/private
+./run_docker_prod.sh</code></pre>
+          <p>从管理机器通过新服务器地址测试 HTTPS 和 <code>/auth/getconfig</code>。切换 DNS 前可使用 <code>curl --resolve example.com:443:SERVER_IP https://example.com/auth/getconfig</code>。请检查登录、历史聊天、打开若干附件、上传新文件、邮件收发及 <code>hadmin</code> 的站点。全部正常后再切回流量并恢复常规的文件保留期限。</p>
+          <p>验证成功后，删除新服务器上临时的转储和归档副本，同时保留电脑上的原始快照。按第 2 步重新配置 <code>backuppull</code> 访问权限和 ACL，核对新服务器的 SSH 指纹，并执行一次新的备份。记录本次恢复演练的日期、耗时和结果。</p>
 
           <h2 id="zh-docs-ldap">企业域登录（LDAP / Active Directory）</h2>
           <p>
