@@ -99,8 +99,8 @@ restrict ssh-ed25519 AAAA... flow-ra-backup
 ```bash
 sudo chown root:root /etc/ssh/authorized_keys/backuppull
 sudo chmod 644 /etc/ssh/authorized_keys/backuppull
-FILES=/home/dockerapps/data/example.com/files
-sudo setfacl -m u:backuppull:--x /home/dockerapps /home/dockerapps/data /home/dockerapps/data/example.com
+FILES=/home/dockerapps/data
+sudo setfacl -m u:backuppull:--x /home/dockerapps
 sudo setfacl -R -P -m u:backuppull:rX "$FILES"
 sudo find "$FILES" -type d -exec setfacl -m d:u:backuppull:rx {} +
 sudo -u backuppull find "$FILES" -type f ! -readable -print
