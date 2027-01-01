@@ -1,0 +1,4463 @@
+{
+  "meta": {
+    "task": "0.12 (inventory)",
+    "generatedAtUtc": "2026-12-31T22:58:15.736Z",
+    "nodeVersion": "v22.22.0",
+    "playwrightVersion": "1.60.0",
+    "typescriptVersion": "5.9.3",
+    "projects": [
+      "chromium (Desktop Chrome)",
+      "Mobile Chrome (Pixel 5)"
+    ],
+    "scripts": {
+      "test": "playwright test",
+      "test:auth": "playwright test tests/auth.spec.ts",
+      "test:videocall": "playwright test tests/videoCall.spec.ts --project=chromium",
+      "test:regoff": "playwright test tests/registrationOff.spec.ts --project=chromium",
+      "test:security": "playwright test tests/securityStability.spec.ts --project=chromium",
+      "test:sessions": "playwright test tests/sessionOfflineSync.spec.ts --project=chromium",
+      "test:pwa": "playwright test tests/pwaInstall.spec.ts",
+      "test:unit": "playwright test tests/isolatedBackend.spec.ts --project=chromium",
+      "test:metrics": "playwright test --config=playwright.metrics.config.ts",
+      "test:headed": "playwright test --headed",
+      "test:debug": "playwright test --debug"
+    },
+    "note": "Static AST inventory of existing Playwright test suite. Live Node.js baseline run reports (normal, LDAP, REGISTRATION_OFF) are pending Docker stand execution (blocker BLK-1)."
+  },
+  "summary": {
+    "totalFiles": 9,
+    "specFiles": 8,
+    "metricsFiles": 1,
+    "totalTests": 205,
+    "totalSteps": 422,
+    "totalRunIsolatedCalls": 30
+  },
+  "files": [
+    {
+      "file": "auth.spec.ts",
+      "relativePath": "playwright/src/tests/auth.spec.ts",
+      "testCount": 61,
+      "stepCount": 269,
+      "runIsolatedCount": 0,
+      "modeHints": [
+        "LDAP_RUN",
+        "REGISTRATION_OFF"
+      ],
+      "skipGuards": [
+        {
+          "line": 1350,
+          "describePath": [
+            "Сценарии взаимодействия пользователей",
+            "Негативный сценарий: неверный код двухфакторной аутентификации"
+          ],
+          "condition": "isLdapMode()",
+          "reason": "Вход через LDAP: кода подтверждения на email нет, пароль проверяет домен"
+        },
+        {
+          "line": 1550,
+          "describePath": [
+            "Сценарии взаимодействия пользователей",
+            "LDAP: регистрация и восстановление пароля в приложении отключены"
+          ],
+          "condition": "!isLdapMode()",
+          "reason": "ldapOnly"
+        },
+        {
+          "line": 1593,
+          "describePath": [
+            "Сценарии взаимодействия пользователей",
+            "LDAP: неверный пароль домена и отключённая учетная запись - вход не выполняется"
+          ],
+          "condition": "!isLdapMode()",
+          "reason": "ldapOnly"
+        },
+        {
+          "line": 1639,
+          "describePath": [
+            "Сценарии взаимодействия пользователей",
+            "LDAP: вход в существующую запись приложения, ФИО/email из каталога, смена пароля и блокировка в приложении"
+          ],
+          "condition": "!isLdapMode()",
+          "reason": "ldapOnly"
+        },
+        {
+          "line": 3228,
+          "describePath": [
+            "Сценарии взаимодействия пользователей",
+            "Лимит групп и каналов: сверх MAX_GROUPS_PER_USER создание запрещено, удаление освобождает место"
+          ],
+          "condition": "maxGroups === 0",
+          "reason": "MAX_GROUPS_PER_USER=0: лимит отключён"
+        }
+      ],
+      "tests": [
+        {
+          "id": "auth#T1",
+          "file": "auth.spec.ts",
+          "line": 159,
+          "describePath": [],
+          "title": "Повторный focusPage сохраняет нативную видимость вкладки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T2",
+          "file": "auth.spec.ts",
+          "line": 217,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Форма входа стабильна при ошибке получения push-ключа",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T3",
+          "file": "auth.spec.ts",
+          "line": 249,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Регистрация и проверка авторизации",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T4",
+          "file": "auth.spec.ts",
+          "line": 254,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий 1: Второй отказывается добавлять первого",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 258,
+              "title": "Повторный вход User1 и User2"
+            },
+            {
+              "line": 267,
+              "title": "User1 снова добавляет User2 в контакты"
+            },
+            {
+              "line": 276,
+              "title": "User2 отказывается от приглашения"
+            },
+            {
+              "line": 284,
+              "title": "User1 получает chatBroadcastContactAgreementCallback"
+            },
+            {
+              "line": 294,
+              "title": "Проверка БД: связь contact удалена"
+            },
+            {
+              "line": 313,
+              "title": "Выход"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T5",
+          "file": "auth.spec.ts",
+          "line": 320,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий 2: Второй отказывается и блокирует первого",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 322,
+              "title": "Повторный вход User1 и User2"
+            },
+            {
+              "line": 329,
+              "title": "User1 снова пытается добавить User2 в контакты"
+            },
+            {
+              "line": 338,
+              "title": "User2 блокирует User1"
+            },
+            {
+              "line": 345,
+              "title": "User1 получает callback с текстом о блокировке, проверяем контакты"
+            },
+            {
+              "line": 359,
+              "title": "Проверка БД: запись в chat_users_block"
+            },
+            {
+              "line": 368,
+              "title": "User1 снова пытается добавить User2 (после блокировки)"
+            },
+            {
+              "line": 379,
+              "title": "User2 переходит в форму заблокированных пользователей и разблокирует User1"
+            },
+            {
+              "line": 388,
+              "title": "Проверка разблокировки в БД"
+            },
+            {
+              "line": 407,
+              "title": "Выход"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T6",
+          "file": "auth.spec.ts",
+          "line": 414,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий 3: Первый добавляет второго, второй соглашается",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 416,
+              "title": "Авторизация"
+            },
+            {
+              "line": 423,
+              "title": "User1 добавляет User2 в контакты"
+            },
+            {
+              "line": 432,
+              "title": "User2 принимает приглашение от User1"
+            },
+            {
+              "line": 440,
+              "title": "Выход"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T7",
+          "file": "auth.spec.ts",
+          "line": 447,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Доступность контакта: онлайн/офлайн в боковом меню и рассылка смены состояния контактам",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 539,
+              "title": "User2 не в сети -> у User1 после загрузки списка контакт офлайн"
+            },
+            {
+              "line": 549,
+              "title": "User2 входит -> User1 получает \"онлайн\" без перезагрузки, User2 видит User1 онлайн"
+            },
+            {
+              "line": 569,
+              "title": "User2 перезагружает страницу -> \"офлайн\" сглажен задержкой, контактам ничего не приходит"
+            },
+            {
+              "line": 590,
+              "title": "Вторая вкладка User2 (та же сессия) открыта и закрыта -> контактам ничего не приходит"
+            },
+            {
+              "line": 600,
+              "title": "Второе устройство User2, первая сессия закрыта -> User2 остаётся онлайн, событий нет"
+            },
+            {
+              "line": 614,
+              "title": "Второе устройство (последняя сессия) выходит -> User1 получает \"офлайн\" без перезагрузки"
+            },
+            {
+              "line": 624,
+              "title": "User2 возвращается (вход по сохранённому ключу) -> \"онлайн\""
+            },
+            {
+              "line": 632,
+              "title": "User2 выходит через меню -> \"офлайн\", после загрузки списка заново - тоже офлайн"
+            },
+            {
+              "line": 643,
+              "title": "Выход"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T8",
+          "file": "auth.spec.ts",
+          "line": 655,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: в фоне приходят личное сообщение и уведомление",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 657,
+              "title": "Авторизация и подготовка"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T9",
+          "file": "auth.spec.ts",
+          "line": 680,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: личное сообщение - Push 2 - Окно открыто и активно (visibility visible)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 682,
+              "title": "Авторизация и подготовка"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T10",
+          "file": "auth.spec.ts",
+          "line": 703,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: личное сообщение - Push 3 - Вкладка закрыта (проверка реальной отправки бэкендом)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 707,
+              "title": "Авторизация и подготовка"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T11",
+          "file": "auth.spec.ts",
+          "line": 727,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: редактирование сообщения (edit>0)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 731,
+              "title": "Авторизация и подготовка"
+            },
+            {
+              "line": 740,
+              "title": "User1 отправляет сообщение"
+            },
+            {
+              "line": 745,
+              "title": "User1 редактирует своё сообщение"
+            },
+            {
+              "line": 749,
+              "title": "Проверка БД: chat_msgs.txt обновлён"
+            },
+            {
+              "line": 759,
+              "title": "User2 видит обновлённый текст (chatBroadcastMsg c edit)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T12",
+          "file": "auth.spec.ts",
+          "line": 765,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatDelMsgs: удаление сообщения",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 769,
+              "title": "User1 отправляет сообщение"
+            },
+            {
+              "line": 776,
+              "title": "Удаление у отправителя"
+            },
+            {
+              "line": 781,
+              "title": "Проверка БД: chat_msgs.stage=2"
+            },
+            {
+              "line": 790,
+              "title": "User2 видит \"Сообщение удалено\" (событие chatBroadcastMsgsDel)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T13",
+          "file": "auth.spec.ts",
+          "line": 795,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: аудиосообщение (type=3) -> pwaMsg \"Аудиосообщение\"",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 799,
+              "title": "Окно User2 неактивно"
+            },
+            {
+              "line": 804,
+              "title": "User1 записывает и отправляет аудиосообщение"
+            },
+            {
+              "line": 809,
+              "title": "Проверка pwaMsg: ветка type===3"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T14",
+          "file": "auth.spec.ts",
+          "line": 823,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: видеосообщение (type=2) -> pwaMsg \"Видеосообщение\"",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 827,
+              "title": "Окно User2 неактивно"
+            },
+            {
+              "line": 832,
+              "title": "User1 записывает и отправляет видеосообщение"
+            },
+            {
+              "line": 837,
+              "title": "Видеосообщение доступно по частям и воспроизводится в разрешённом формате"
+            },
+            {
+              "line": 858,
+              "title": "Проверка pwaMsg: ветка type===2"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T15",
+          "file": "auth.spec.ts",
+          "line": 872,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: файл (type=6) -> pwaMsg \"Файл \\\"...\\\"\"",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 881,
+              "title": "Окно User2 неактивно"
+            },
+            {
+              "line": 886,
+              "title": "User1 отправляет файл с подписью"
+            },
+            {
+              "line": 891,
+              "title": "Проверка pwaMsg: ветка type===6"
+            },
+            {
+              "line": 899,
+              "title": "Проверка БД: chat_msgs.type=6"
+            },
+            {
+              "line": 918,
+              "title": "User2 возвращается в приложение"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T16",
+          "file": "auth.spec.ts",
+          "line": 928,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgTxt: точка на карте (type=7) -> pwaMsg \"Точка на карте\"",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T17",
+          "file": "auth.spec.ts",
+          "line": 985,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatSendMsgReact: реакция на сообщение и её снятие",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 989,
+              "title": "User1 отправляет сообщение"
+            },
+            {
+              "line": 996,
+              "title": "User2 ставит реакцию"
+            },
+            {
+              "line": 1002,
+              "title": "User1 получает chatBroadcastMsgReact"
+            },
+            {
+              "line": 1006,
+              "title": "Проверка БД: chat_msgs.reacts"
+            },
+            {
+              "line": 1018,
+              "title": "Статистика реакций у автора содержит ФИО User2"
+            },
+            {
+              "line": 1022,
+              "title": "User2 снимает реакцию (toggle)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T18",
+          "file": "auth.spec.ts",
+          "line": 1042,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Групповое выделение сообщений: вход/выход, удаление (chatDelMsgs) и пересылка с комментарием (chatForwardMsgs)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1086,
+              "title": "Подготовка: User1 - A, B, C; User2 - D; User1 - файл с подписью"
+            },
+            {
+              "line": 1112,
+              "title": "Кнопка в шапке чата: режим без отметок, поле ввода закрыто панелью; Esc - выход"
+            },
+            {
+              "line": 1123,
+              "title": "\"Выбрать\" в окне действий: отмечено чужое сообщение D, доступно \"Ответить\"; выход крестиком"
+            },
+            {
+              "line": 1135,
+              "title": "Окно User2 неактивно (уведомления - имитация push)"
+            },
+            {
+              "line": 1140,
+              "title": "Удаление: долгое нажатие на A, клики по B и D; удаляются только свои, одним запросом"
+            },
+            {
+              "line": 1169,
+              "title": "Проверка БД: A и B удалены (stage=2, непрочитанные сняты), D - нет"
+            },
+            {
+              "line": 1184,
+              "title": "User2: уведомлений об удалении нет"
+            },
+            {
+              "line": 1188,
+              "title": "Пересылка: долгое нажатие на C, Shift+клик по файлу (диапазон C..файл), \"Переслать\""
+            },
+            {
+              "line": 1203,
+              "title": "Отправка с комментарием: один запрос, комментарий и копии по порядку"
+            },
+            {
+              "line": 1217,
+              "title": "Проверка БД: комментарий, затем копии C, D, файла (parent_type=2, у файла - те же ключи)"
+            },
+            {
+              "line": 1244,
+              "title": "Пересланный файл скачивается (файл исходного сообщения)"
+            },
+            {
+              "line": 1262,
+              "title": "User2: одна имитация push на всю пересылку (\"Прочитано\" - для всех сообщений)"
+            },
+            {
+              "line": 1275,
+              "title": "User2 видит удалённые A, B и пересланные сообщения"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T19",
+          "file": "auth.spec.ts",
+          "line": 1309,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Негативный сценарий: неверный пароль при авторизации",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T20",
+          "file": "auth.spec.ts",
+          "line": 1349,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Негативный сценарий: неверный код двухфакторной аутентификации",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1365,
+              "title": "Верный пароль -> окно ввода кода из email"
+            },
+            {
+              "line": 1383,
+              "title": "Неверный код: ошибка, окно остаётся открытым, вход не выполнен"
+            },
+            {
+              "line": 1400,
+              "title": "Исчерпание попыток: код удаляется из Redis, ввод блокируется"
+            },
+            {
+              "line": 1418,
+              "title": "Повторная отправка кода и вход с верным кодом"
+            },
+            {
+              "line": 1433,
+              "title": "Выход"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T21",
+          "file": "auth.spec.ts",
+          "line": 1438,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Негативный сценарий: неверная капча при регистрации",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T22",
+          "file": "auth.spec.ts",
+          "line": 1549,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "LDAP: регистрация и восстановление пароля в приложении отключены",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1560,
+              "title": "Регистрация с верной капчей: отказ с пояснением, пользователь не создан"
+            },
+            {
+              "line": 1574,
+              "title": "Восстановление пароля с верной капчей: отказ с пояснением"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T23",
+          "file": "auth.spec.ts",
+          "line": 1592,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "LDAP: неверный пароль домена и отключённая учетная запись - вход не выполняется",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1607,
+              "title": "Неверный пароль домена: стандартное сообщение, без кода на email, сессия не создана"
+            },
+            {
+              "line": 1618,
+              "title": "Учетная запись отключена в домене: причина из домена, пользователь приложения не создан"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T24",
+          "file": "auth.spec.ts",
+          "line": 1638,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "LDAP: вход в существующую запись приложения, ФИО/email из каталога, смена пароля и блокировка в приложении",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1654,
+              "title": "Пользователь приложения с тем же логином уже есть (заведён до включения LDAP)"
+            },
+            {
+              "line": 1664,
+              "title": "Вход паролем домена - в существующую запись, ФИО и email обновлены из каталога"
+            },
+            {
+              "line": 1680,
+              "title": "Смена пароля в приложении недоступна: пароль меняется в домене"
+            },
+            {
+              "line": 1685,
+              "title": "ФИО изменено в каталоге - обновляется при следующем входе"
+            },
+            {
+              "line": 1695,
+              "title": "`LDAP при status=${status} отклоняет вход и сохраняет исходную запись`"
+            },
+            {
+              "line": 1707,
+              "title": "После отказа с длинной причиной сервер продолжает принимать входы"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T25",
+          "file": "auth.spec.ts",
+          "line": 1725,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий 4: Создание приватной группы и отказ второго пользователя",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1726,
+              "title": "Повторный вход User1 и User2"
+            },
+            {
+              "line": 1733,
+              "title": "User1 создает группу приватную"
+            },
+            {
+              "line": 1740,
+              "title": "User1 добавляет User2 в группу созданную приватную"
+            },
+            {
+              "line": 1744,
+              "title": "User2 отказывается от приглашения в группу"
+            },
+            {
+              "line": 1748,
+              "title": "Проверка: User2 не состоит в группе"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T26",
+          "file": "auth.spec.ts",
+          "line": 1755,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий 5: отказ и блокировка после приглашения в группу",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1756,
+              "title": "User1 добавляет User2 в группу"
+            },
+            {
+              "line": 1760,
+              "title": "User2 блокирует User1 и группу"
+            },
+            {
+              "line": 1764,
+              "title": "Проверка блокировки в БД"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T27",
+          "file": "auth.spec.ts",
+          "line": 1794,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Push Приглашение в группу: Окно открыто, но не активно (visibility hidden) -> Отказ",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T28",
+          "file": "auth.spec.ts",
+          "line": 1805,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Push Приглашение в группу: Вкладка закрыта (проверка реальной отправки бэкендом) -> Отказ",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T29",
+          "file": "auth.spec.ts",
+          "line": 1816,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Push Приглашение в группу: Окно открыто и активно (visibility visible) -> Согласие",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T30",
+          "file": "auth.spec.ts",
+          "line": 1827,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий: добавление User3 через вкладку \"Остальные\" и обмен сообщениями",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1831,
+              "title": "Авторизация User3 (User1 и User2 уже залогинены)"
+            },
+            {
+              "line": 1836,
+              "title": "User3 не может найти приватную группу по названию"
+            },
+            {
+              "line": 1840,
+              "title": "User1 получает специальную ссылку группы из просмотра группы"
+            },
+            {
+              "line": 1845,
+              "title": "User3 подаёт заявку на вступление по специальной ссылке"
+            },
+            {
+              "line": 1851,
+              "title": "Заявка на вступление приходит только админу группы"
+            },
+            {
+              "line": 1861,
+              "title": "Админ одобряет заявку, после чего User3 становится участником"
+            },
+            {
+              "line": 1887,
+              "title": "User3 покидает группу"
+            },
+            {
+              "line": 1891,
+              "title": "User1 добавляет User3 в группу через вкладку \"Остальные\""
+            },
+            {
+              "line": 1895,
+              "title": "User3 принимает приглашение в группу"
+            },
+            {
+              "line": 1907,
+              "title": "User3 отправляет сообщение в группу"
+            },
+            {
+              "line": 1912,
+              "title": "User1 получает сообщение от User3"
+            },
+            {
+              "line": 1917,
+              "title": "User2 получает сообщение от User3"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T31",
+          "file": "auth.spec.ts",
+          "line": 1923,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Сценарий: обмен сообщениями в группе",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1924,
+              "title": "Обмен сообщениями в группе"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T32",
+          "file": "auth.spec.ts",
+          "line": 1943,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Информация о пользователе из чата группы: \"Добавить в контакты\" -> приглашение получателю",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1953,
+              "title": "Предусловие (БД): User3 и User2 не в контактах, User1 и User2 в контактах"
+            },
+            {
+              "line": 1960,
+              "title": "User1 и User2 пишут в группу (у сообщения User2 выводится аватар автора)"
+            },
+            {
+              "line": 1971,
+              "title": "User1: User2 уже в контактах → кнопки \"Добавить в контакты\" нет"
+            },
+            {
+              "line": 1978,
+              "title": "User3: User2 не в контактах → нажимает \"Добавить в контакты\""
+            },
+            {
+              "line": 1991,
+              "title": "Проверка БД: создана заявка в контакты (type=1, status=2) от User3"
+            },
+            {
+              "line": 2003,
+              "title": "У User3 заявка в боковом меню \"на подтверждении\" и считается своей (не входящей)"
+            },
+            {
+              "line": 2018,
+              "title": "User2 получает приглашение в контакты от User3 и отказывается"
+            },
+            {
+              "line": 2033,
+              "title": "User3 получает уведомление об отказе, заявка удалена"
+            },
+            {
+              "line": 2049,
+              "title": "Возврат User3 в чат группы"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T33",
+          "file": "auth.spec.ts",
+          "line": 2054,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "В фоне приходят сообщение в группу и уведомление",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T34",
+          "file": "auth.spec.ts",
+          "line": 2064,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Группа открыта в фоновой вкладке, вторая вкладка той же сессии показывает другой чат",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T35",
+          "file": "auth.spec.ts",
+          "line": 2125,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Push сообщение в группе: Окно открыто и активно (visibility visible)",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T36",
+          "file": "auth.spec.ts",
+          "line": 2135,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Push сообщение в группе: Вкладка закрыта (проверка реальной отправки бэкендом)",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T37",
+          "file": "auth.spec.ts",
+          "line": 2150,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Настройка \"Получать уведомления\": выключение и включение для контакта и группы",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2220,
+              "title": "Предусловие (БД): контакт User1-User2 есть, уведомления User2 не выключены"
+            },
+            {
+              "line": 2236,
+              "title": "User2: в \"Информации о контакте\" User1 уведомления включены, выключает -> pwa_push=false в БД"
+            },
+            {
+              "line": 2245,
+              "title": "Повторное открытие окна: уведомления от контакта выключены"
+            },
+            {
+              "line": 2251,
+              "title": "Фоновая вкладка User2: сообщение от User1 дошло, уведомления нет"
+            },
+            {
+              "line": 2256,
+              "title": "User2 включает уведомления от контакта -> pwa_push=true в БД"
+            },
+            {
+              "line": 2263,
+              "title": "Фоновая вкладка User2: уведомление от контакта снова показывается"
+            },
+            {
+              "line": 2268,
+              "title": "User2: в окне просмотра группы уведомления включены, выключает -> pwa_push=false в БД"
+            },
+            {
+              "line": 2279,
+              "title": "Фоновая вкладка User2: сообщение в группе дошло, уведомления нет"
+            },
+            {
+              "line": 2283,
+              "title": "Вкладка User2 закрыта: бэкенд не отправляет web-push от группы"
+            },
+            {
+              "line": 2287,
+              "title": "После перезагрузки (chat.getContacts) выключено -> User2 включает, pwa_push=true в БД"
+            },
+            {
+              "line": 2295,
+              "title": "Вкладка User2 закрыта: web-push от группы снова отправляется"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T38",
+          "file": "auth.spec.ts",
+          "line": 2318,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMemberAdminAgreement: админ отклоняет заявку на вступление (agree=4)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2321,
+              "title": "User1 берёт ссылку-приглашение"
+            },
+            {
+              "line": 2327,
+              "title": "User3 покидает группу"
+            },
+            {
+              "line": 2331,
+              "title": "User3 подаёт заявку по ссылке"
+            },
+            {
+              "line": 2341,
+              "title": "Заявка видна только админу (тип 12)"
+            },
+            {
+              "line": 2353,
+              "title": "Админ отклоняет заявку (agree=4)"
+            },
+            {
+              "line": 2357,
+              "title": "User3 получает chatBroadcastGroupMemberAdminAgreementCallback"
+            },
+            {
+              "line": 2368,
+              "title": "Проверка БД: заявка удалена, chat_msgs.stage=4"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T39",
+          "file": "auth.spec.ts",
+          "line": 2381,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMemberAdminAgreement: отклонение с блокировкой заявителя (agree=5)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2384,
+              "title": "User3 повторно подаёт заявку по ссылке"
+            },
+            {
+              "line": 2395,
+              "title": "Админ блокирует заявителя (agree=5)"
+            },
+            {
+              "line": 2400,
+              "title": "Оживляем страницу админа после краха фронтенда"
+            },
+            {
+              "line": 2404,
+              "title": "User3 получает callback с текстом о блокировке"
+            },
+            {
+              "line": 2413,
+              "title": "Проверка БД: chat_groups_members.status=8, chat_msgs.stage=5"
+            },
+            {
+              "line": 2424,
+              "title": "Чистка: убираем блокировку заявителя"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T40",
+          "file": "auth.spec.ts",
+          "line": 2434,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminsAdd: приглашение (окно неактивно) -> chatGroupAdminAgreement отказ (agree=2)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2438,
+              "title": "Окно User2 неактивно"
+            },
+            {
+              "line": 2444,
+              "title": "User1 приглашает User2 в администраторы"
+            },
+            {
+              "line": 2448,
+              "title": "Проверка pwaTitle/pwaMsg (chatBroadcastGroupAdminAgreement)"
+            },
+            {
+              "line": 2456,
+              "title": "Проверка БД: chat_groups_admin.status=2, chat_groups_members.status=6"
+            },
+            {
+              "line": 2471,
+              "title": "User2 отклоняет приглашение (agree=2)"
+            },
+            {
+              "line": 2477,
+              "title": "Проверка БД: приглашение удалено, участник снова status=1"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T41",
+          "file": "auth.spec.ts",
+          "line": 2496,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminsAdd: вкладка получателя закрыта -> согласие (agree=1), тип 10",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2497,
+              "title": "Закрываем вкладку User2"
+            },
+            {
+              "line": 2503,
+              "title": "User1 повторно приглашает User2 в администраторы"
+            },
+            {
+              "line": 2507,
+              "title": "User2 возвращается и принимает приглашение"
+            },
+            {
+              "line": 2513,
+              "title": "Проверка БД: chat_groups_admin.status=1"
+            },
+            {
+              "line": 2523,
+              "title": "В чате группы появилось сообщение типа 10 (msgGA)"
+            },
+            {
+              "line": 2532,
+              "title": "Сообщение типа 8 при этом НЕ создаётся (User2 уже был участником)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T42",
+          "file": "auth.spec.ts",
+          "line": 2545,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminsDel: снятие полномочий действующего администратора (тип 11)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2546,
+              "title": "User1 снимает полномочия с User2"
+            },
+            {
+              "line": 2550,
+              "title": "Проверка БД: запись chat_groups_admin удалена"
+            },
+            {
+              "line": 2559,
+              "title": "В чате группы появилось сообщение типа 11"
+            },
+            {
+              "line": 2568,
+              "title": "User2 остался участником группы"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T43",
+          "file": "auth.spec.ts",
+          "line": 2580,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminAgreement: согласие не-участника (msgGA тип 10 + msgGM тип 8)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2581,
+              "title": "User1 исключает User2 из участников группы"
+            },
+            {
+              "line": 2584,
+              "title": "User2 получает chatBroadcastGroupMemberDel и теряет группу"
+            },
+            {
+              "line": 2594,
+              "title": "User1 приглашает в админы User2, который теперь не состоит в группе"
+            },
+            {
+              "line": 2604,
+              "title": "User2 принимает приглашение"
+            },
+            {
+              "line": 2612,
+              "title": "Проверка БД: User2 стал админом и участником"
+            },
+            {
+              "line": 2625,
+              "title": "В чате появились оба сервисных сообщения: тип 10 и тип 8"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T44",
+          "file": "auth.spec.ts",
+          "line": 2638,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminsDel: отзыв приглашения стать администратором (status 5/6)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2639,
+              "title": "User1 снимает полномочия с User2"
+            },
+            {
+              "line": 2643,
+              "title": "User1 приглашает User2 в админы и не дожидается ответа"
+            },
+            {
+              "line": 2652,
+              "title": "User1 отзывает приглашение из списка администраторов"
+            },
+            {
+              "line": 2656,
+              "title": "User2 получает chatBroadcastGroupMemberDel с typeDel=3"
+            },
+            {
+              "line": 2671,
+              "title": "User2 закрывает окно с отозванным приглашением стать администратором"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T45",
+          "file": "auth.spec.ts",
+          "line": 2686,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupAdminsAdd: приглашение -> отказ (agree=2)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2690,
+              "title": "Скрываем окно User2"
+            },
+            {
+              "line": 2696,
+              "title": "User1 приглашает User2 в администраторы"
+            },
+            {
+              "line": 2700,
+              "title": "Проверка имитации пуш: \"Подтверждение стать администратором\""
+            },
+            {
+              "line": 2705,
+              "title": "Проверка БД: chat_groups_admin.status=2, chat_groups_members.status=6"
+            },
+            {
+              "line": 2720,
+              "title": "User2 отклоняет приглашение (agree=2)"
+            },
+            {
+              "line": 2726,
+              "title": "Проверка БД: приглашение удалено, участник снова status=1"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T46",
+          "file": "auth.spec.ts",
+          "line": 2746,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMembersDel: админ исключает участника (тип 9)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2747,
+              "title": "User2 находится в приложении (онлайн)"
+            },
+            {
+              "line": 2753,
+              "title": "User1 исключает User2 из группы"
+            },
+            {
+              "line": 2757,
+              "title": "Проверка БД: участник удалён, сообщение типа 9 создано"
+            },
+            {
+              "line": 2769,
+              "title": "В чате User1 появилось сообщение об исключении"
+            },
+            {
+              "line": 2775,
+              "title": "User2 получает chatBroadcastGroupMemberDel и теряет группу"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T47",
+          "file": "auth.spec.ts",
+          "line": 2786,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMembersDel: исключение участника, вкладка которого закрыта (web-push)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2787,
+              "title": "User2 снова участник группы"
+            },
+            {
+              "line": 2799,
+              "title": "Закрываем вкладку User2"
+            },
+            {
+              "line": 2805,
+              "title": "User1 исключает офлайн-участника"
+            },
+            {
+              "line": 2809,
+              "title": "Бэкенд Л1 отправил web-push на mock-сервер"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T48",
+          "file": "auth.spec.ts",
+          "line": 2819,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMembersDel: участник покидает группу сам (тип 9 \"покинул\")",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2820,
+              "title": "User3 снова участник группы"
+            },
+            {
+              "line": 2830,
+              "title": "User3 выходит из группы"
+            },
+            {
+              "line": 2840,
+              "title": "В чате User1 сообщение \"покинул группу\""
+            },
+            {
+              "line": 2849,
+              "title": "Полномочия администратора у User3 сняты (type_del=2)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T49",
+          "file": "auth.spec.ts",
+          "line": 2862,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatContactDel: создатель удаляет канал (type=3)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2864,
+              "title": "Повторный вход User1 и User2 User3"
+            },
+            {
+              "line": 2873,
+              "title": "User1 создаёт канал"
+            },
+            {
+              "line": 2881,
+              "title": "User1 добавляет User2 в канал, User2 соглашается"
+            },
+            {
+              "line": 2893,
+              "title": "User1 удаляет канал"
+            },
+            {
+              "line": 2899,
+              "title": "User2 получает chatBroadcastContactDel \"удалил канал\""
+            },
+            {
+              "line": 2908,
+              "title": "Проверка pwaMsg (канал) и удаления в БД"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T50",
+          "file": "auth.spec.ts",
+          "line": 2923,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatGroupMemberAdminAgreement: блокировка заявителя (agree=5)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2926,
+              "title": "User3 повторно подаёт заявку по ссылке"
+            },
+            {
+              "line": 2937,
+              "title": "Админ блокирует заявителя (agree=5)"
+            },
+            {
+              "line": 2942,
+              "title": "User3 получает callback с текстом о блокировке"
+            },
+            {
+              "line": 2951,
+              "title": "Проверка БД: chat_groups_members.status=8, chat_msgs.stage=5"
+            },
+            {
+              "line": 2962,
+              "title": "Чистка: убираем блокировку заявителя"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T51",
+          "file": "auth.spec.ts",
+          "line": 2972,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatContactDel: создатель удаляет группу (type=2)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2977,
+              "title": "User1 создаёт новую группу"
+            },
+            {
+              "line": 2984,
+              "title": "User1 добавляет User2 в группу, User2 соглашается"
+            },
+            {
+              "line": 2996,
+              "title": "User1 удаляет группу"
+            },
+            {
+              "line": 3001,
+              "title": "User2 получает chatBroadcastContactDel \"удалил группу\""
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T52",
+          "file": "auth.spec.ts",
+          "line": 3012,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatContactDel: отмена своей заявки на добавление в контакты (type=1, status=2)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3013,
+              "title": "User1 добавляет User3 и отменяет заявку"
+            },
+            {
+              "line": 3025,
+              "title": "User3 получает \"отменил заявку на добавление в контакты\""
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T53",
+          "file": "auth.spec.ts",
+          "line": 3039,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "chatContactDel: удаление контакта (type=1, status=1)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3040,
+              "title": "User1 удаляет User2 из контактов"
+            },
+            {
+              "line": 3045,
+              "title": "User2 получает \"удалил Вас из своих контактов\""
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T54",
+          "file": "auth.spec.ts",
+          "line": 3064,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Публичный канал: вступление через поиск (User2) и по ссылке (User3) без подтверждения админа",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3068,
+              "title": "Повторный вход User1, User2, User3"
+            },
+            {
+              "line": 3074,
+              "title": "User1 создаёт публичный канал"
+            },
+            {
+              "line": 3083,
+              "title": "User2 находит канал через поиск и сразу вступает"
+            },
+            {
+              "line": 3096,
+              "title": "User1 получает ссылку на канал"
+            },
+            {
+              "line": 3101,
+              "title": "User3 переходит по ссылке и сразу вступает в канал"
+            },
+            {
+              "line": 3111,
+              "title": "Заявок на вступление нет: подтверждение админа не требуется"
+            },
+            {
+              "line": 3120,
+              "title": "Обмен сообщениями: User1 публикует, User2 и User3 получают"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T55",
+          "file": "auth.spec.ts",
+          "line": 3137,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Публичная группа: вступление через поиск (User2) и по ссылке (User3) с подтверждением админа",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3143,
+              "title": "User1 создаёт публичную группу"
+            },
+            {
+              "line": 3152,
+              "title": "User2 находит группу через поиск и подаёт заявку"
+            },
+            {
+              "line": 3165,
+              "title": "Админ одобряет заявку User2"
+            },
+            {
+              "line": 3177,
+              "title": "User1 получает ссылку на группу"
+            },
+            {
+              "line": 3182,
+              "title": "User3 переходит по ссылке и подаёт заявку"
+            },
+            {
+              "line": 3192,
+              "title": "Админ одобряет заявку User3"
+            },
+            {
+              "line": 3204,
+              "title": "Обмен сообщениями между User1, User2 и User3"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T56",
+          "file": "auth.spec.ts",
+          "line": 3225,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Лимит групп и каналов: сверх MAX_GROUPS_PER_USER создание запрещено, удаление освобождает место",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3279,
+              "title": "Вход User1"
+            },
+            {
+              "line": 3283,
+              "title": "Заполнение до лимита без одного места (напрямую в БД, группы и каналы вперемешку)"
+            },
+            {
+              "line": 3307,
+              "title": "Последнее свободное место: группа создаётся через интерфейс"
+            },
+            {
+              "line": 3313,
+              "title": "Сверх лимита: группа не создаётся, показана причина"
+            },
+            {
+              "line": 3320,
+              "title": "Сверх лимита: канал тоже не создаётся (лимит общий для групп и каналов)"
+            },
+            {
+              "line": 3328,
+              "title": "Удаление своей группы освобождает место: новая группа создаётся"
+            },
+            {
+              "line": 3341,
+              "title": "Чистка: удаление группы через интерфейс и заполнителей из БД"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T57",
+          "file": "auth.spec.ts",
+          "line": 3354,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Зарезервированные имена: группу/канал с названием или системным именем из списка создать нельзя",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3378,
+              "title": "Список в БД (миграция 05_chat_groups_reserved_names.sql)"
+            },
+            {
+              "line": 3393,
+              "title": "Вход User1"
+            },
+            {
+              "line": 3397,
+              "title": "Группа с названием из списка (другой регистр) не создаётся"
+            },
+            {
+              "line": 3408,
+              "title": "Публичный канал с системным именем из списка (другой регистр) не создаётся"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T58",
+          "file": "auth.spec.ts",
+          "line": 3427,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Удаление из группы: создателя и админов нельзя исключить (понятная ошибка), свой id строкой не исключает себя",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3484,
+              "title": "Вход User1, User2, User3"
+            },
+            {
+              "line": 3490,
+              "title": "Группа в БД: User1 - создатель и админ, User2 - админ, User3 - участник"
+            },
+            {
+              "line": 3511,
+              "title": "Админ не может исключить создателя"
+            },
+            {
+              "line": 3517,
+              "title": "Создатель в общем списке: запрос отклоняется целиком, User3 остаётся"
+            },
+            {
+              "line": 3523,
+              "title": "Админ не может снять создателя с администраторов"
+            },
+            {
+              "line": 3529,
+              "title": "Админа нельзя исключить из участников, пока он в администраторах"
+            },
+            {
+              "line": 3537,
+              "title": "Не админ не может исключать других"
+            },
+            {
+              "line": 3543,
+              "title": "Свой id строкой вместе с чужим: исключён только User3, User2 остался участником и админом"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T59",
+          "file": "auth.spec.ts",
+          "line": 3562,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Администрирование пользователей: поиск по ФИО/логину/email, постраничная подгрузка, закреплённая шапка",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 3636,
+              "title": "БД: временные пользователи и право Admin для User1"
+            },
+            {
+              "line": 3666,
+              "title": "Вход User1 заново (права читаются при входе) и переход в \"Администрирование\""
+            },
+            {
+              "line": 3674,
+              "title": "Форма: три поля поиска и \"Найти\" вместо списка всех пользователей"
+            },
+            {
+              "line": 3687,
+              "title": "По умолчанию - первая страница (не более 50 строк) из всех пользователей"
+            },
+            {
+              "line": 3697,
+              "title": "Высота области таблицы не больше 90% экрана, шапка закреплена при прокрутке"
+            },
+            {
+              "line": 3734,
+              "title": "Кнопка \"Загрузить ещё\" дописывает следующую страницу"
+            },
+            {
+              "line": 3742,
+              "title": "Поиск по части логина (без учёта регистра): первая страница найденных, прокрутка в начало"
+            },
+            {
+              "line": 3756,
+              "title": "Изменение права в строке и подгрузка при прокрутке: изменение не сбрасывается"
+            },
+            {
+              "line": 3780,
+              "title": "Сортировка по логину по убыванию - на сервере, заново с первой страницы"
+            },
+            {
+              "line": 3792,
+              "title": "Поиск по ФИО (Enter, ё = е, без учёта регистра), сочетание полей, % - обычный символ"
+            },
+            {
+              "line": 3806,
+              "title": "Удаление пользователя: таблица перезагружается с сохранением загруженных строк и прокрутки"
+            },
+            {
+              "line": 3832,
+              "title": "Без ошибок JavaScript на странице"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T60",
+          "file": "auth.spec.ts",
+          "line": 3846,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Администрирование: выгрузка переписки в CSV, отключение/включение аудио/видео чата, права",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 4064,
+              "title": "БД: пользователи, личный чат, группа и сообщения; право Admin для User1"
+            },
+            {
+              "line": 4141,
+              "title": "Вход User1 заново (права читаются при входе) и переход в \"Администрирование\""
+            },
+            {
+              "line": 4149,
+              "title": "Группа: без выбора - подсказка; поиск, выбор и скачивание CSV (несколько порций)"
+            },
+            {
+              "line": 4182,
+              "title": "Ссылка разовая: повторное скачивание - 404"
+            },
+            {
+              "line": 4188,
+              "title": "Период: только сообщения за выбранные дни, период в имени файла"
+            },
+            {
+              "line": 4199,
+              "title": "Пользователь (строка таблицы): личный чат и группы, экранирование, удалённое"
+            },
+            {
+              "line": 4220,
+              "title": "Журнал выгрузок: три записи администратора"
+            },
+            {
+              "line": 4227,
+              "title": "Аудио/видео чат: запреты стенда сохранены и сняты, звонок User2 в группу проходит проверку"
+            },
+            {
+              "line": 4243,
+              "title": "Отключить: группа (выбор поиском) - звонок в ней запрещён, повторный запрет без дубля"
+            },
+            {
+              "line": 4270,
+              "title": "Отключить пользователю (строка таблицы): его идущий звонок завершается, вход в комнату запрещён"
+            },
+            {
+              "line": 4296,
+              "title": "Отключить: все группы, все каналы, все пользователи - в БД только признаки, список в окне"
+            },
+            {
+              "line": 4321,
+              "title": "Без права Admin: выгрузка, поиск групп и запреты аудио/видео чата недоступны"
+            },
+            {
+              "line": 4335,
+              "title": "Включить аудио/видео чат: все запреты сняты (журнал), звонки снова доступны"
+            },
+            {
+              "line": 4354,
+              "title": "Без ошибок JavaScript на странице"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "auth#T61",
+          "file": "auth.spec.ts",
+          "line": 4370,
+          "describePath": [
+            "Сценарии взаимодействия пользователей"
+          ],
+          "title": "Смена языка интерфейса RU -> EN: на странице входа и в настройках",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 4405,
+              "title": "Страница входа: по языку браузера (ru-RU) - русский, выбора в localStorage нет"
+            },
+            {
+              "line": 4415,
+              "title": "Выбор EN: форма входа на английском, выбор сохранён и переживает перезагрузку"
+            },
+            {
+              "line": 4435,
+              "title": "Вход: приложение на английском, язык записан в сессию (rep_users_auth.lang)"
+            },
+            {
+              "line": 4443,
+              "title": "Настройки: вход на русском, выбор EN - интерфейс на английском после перезагрузки"
+            },
+            {
+              "line": 4475,
+              "title": "Без ошибок JavaScript на страницах"
+            }
+          ],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "backend.metrics.ts",
+      "relativePath": "playwright/src/tests/backend.metrics.ts",
+      "testCount": 1,
+      "stepCount": 0,
+      "runIsolatedCount": 0,
+      "modeHints": [
+        "benchmark_metrics_vite"
+      ],
+      "skipGuards": [],
+      "tests": [
+        {
+          "id": "backend.metrics#T1",
+          "file": "backend.metrics.ts",
+          "line": 271,
+          "describePath": [],
+          "title": "Бэкенды Flow-Ra — сравнительные замеры на dev-стенде",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "isolatedBackend.spec.ts",
+      "relativePath": "playwright/src/tests/isolatedBackend.spec.ts",
+      "testCount": 53,
+      "stepCount": 1,
+      "runIsolatedCount": 24,
+      "modeHints": [
+        "direct_nodejs_vm_module_calls"
+      ],
+      "skipGuards": [],
+      "tests": [
+        {
+          "id": "isolatedBackend#T1",
+          "file": "isolatedBackend.spec.ts",
+          "line": 298,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: после успешного входа сервер отвечает на первый вызов метода",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T2",
+          "file": "isolatedBackend.spec.ts",
+          "line": 314,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: в authRes попадают только браузерные методы дерева backend_l2/api",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T3",
+          "file": "isolatedBackend.spec.ts",
+          "line": 342,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: запоздалый ответ на вход не регистрирует закрытый сокет и сбрасывает stateChangeB1",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T4",
+          "file": "isolatedBackend.spec.ts",
+          "line": 371,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: отказ восстановления сессии по ключу не блокирует общий IP и возвращает srv.wrongLoginPwd",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T5",
+          "file": "isolatedBackend.spec.ts",
+          "line": 384,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: недоступность L2 при входе по паролю и по 2FA не увеличивает счётчик ошибок IP",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T6",
+          "file": "isolatedBackend.spec.ts",
+          "line": 403,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 auth2fa.create: запись с TTL до отправки письма и удаление кода при отказе почты",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T7",
+          "file": "isolatedBackend.spec.ts",
+          "line": 453,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1/L2 2FA: неверный код учитывается, отказ Redis при создании сессии после верного кода — нет",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T8",
+          "file": "isolatedBackend.spec.ts",
+          "line": 499,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: браузерный вход с login=\"esp32\" не переключает соединение в режим esp32",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T9",
+          "file": "isolatedBackend.spec.ts",
+          "line": 516,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: kickUser закрывает только отозванные ключи (включая uid=0) и шлёт sessionHash на exceptKey",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T10",
+          "file": "isolatedBackend.spec.ts",
+          "line": 550,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: индекс сессий продлевается только вместе с живым ключом и вызывает touchSessionsB1",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T11",
+          "file": "isolatedBackend.spec.ts",
+          "line": 570,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: одноразовый challenge привязан к сессии, соединению и времени, а ping/pong отвечает только авторизованным",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T12",
+          "file": "isolatedBackend.spec.ts",
+          "line": 635,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 sessionCrypto и auth.restoreB1: проверка подписи без привязки к IP, защита от кражи keyAuth и подмены ключа",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T13",
+          "file": "isolatedBackend.spec.ts",
+          "line": 692,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1/L2 configs: срок сессии по умолчанию 30 дней (2592000 с) и переопределение SESSION_TTL_SEC",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T14",
+          "file": "isolatedBackend.spec.ts",
+          "line": 703,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 auth.getSessions, revokeSession, revokeOtherSessions и touchSessionsB1: права, фильтрация и отзыв",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T15",
+          "file": "isolatedBackend.spec.ts",
+          "line": 764,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 webSocket: callL2 с AbortSignal не ждёт переподключения L2 и прерывается по abort",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T16",
+          "file": "isolatedBackend.spec.ts",
+          "line": 783,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 apiRelay: фрагменты кадра, предел размера и закрытие зарегистрированного процесса",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T17",
+          "file": "isolatedBackend.spec.ts",
+          "line": 819,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 Redis: процесс main повторно записывает тот же b1Key при ready, другие роли его не меняют",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T18",
+          "file": "isolatedBackend.spec.ts",
+          "line": 843,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 /auth/gen: отменяет вызов L2 по таймауту и при закрытии HTTP, снимает таймер и обработчик",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T19",
+          "file": "isolatedBackend.spec.ts",
+          "line": 917,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 database: после отката по таймеру поздний manualCommit отклоняется",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T20",
+          "file": "isolatedBackend.spec.ts",
+          "line": 924,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 database: если PostgreSQL вернул ROLLBACK вместо COMMIT, фиксация отклоняется с одним release",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T21",
+          "file": "isolatedBackend.spec.ts",
+          "line": 930,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 database: при успешной фиксации с beforeCommit таймер не возвращает соединение повторно",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T22",
+          "file": "isolatedBackend.spec.ts",
+          "line": 940,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 database: database.transaction откатывает при ошибке и выбраковывает соединение при сбое ROLLBACK",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T23",
+          "file": "isolatedBackend.spec.ts",
+          "line": 966,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 configs: настройки пула PostgreSQL PG_POOL_MAX=40 и PG_POOL_IDLE_TIMEOUT_MS=300000 и переопределение env",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T24",
+          "file": "isolatedBackend.spec.ts",
+          "line": 986,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "Скрипты database-env.sh и docker-service-resources.jq: дефолты и валидация границ пула и ресурсов",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T25",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1087,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 common: getUserRedis работает строго с Redis и не обращается к PostgreSQL, getCheckRight поддерживает массив прав",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T26",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1124,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 getUserRedis: отзыв во время GET запрещает уже прочитанную сессию",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T27",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1359,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: восстановление со старым снимком не возвращает снятое право",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T28",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1380,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: сбой обновления одной сессии блокирует старые права до повтора и не мешает остальным",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T29",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1400,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: выход при отказе DEL закрывает только нужный ключ и переживает перезапуск до подключения L1",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T30",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1424,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 activateSession: сбой EVAL до UPDATE не меняет состояние остальных вкладок",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T31",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1437,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 activateSession: сбой Redis после UPDATE откатывает присутствие, в том числе при открытой вкладке",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T32",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1455,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 activateSession: снятие Admin между UPDATE и итоговым GET видно уже в ответе входа",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T33",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1467,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 activateSession: исчезновение записи до UPDATE приводит к удалению только старого ключа",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T34",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1476,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 logout: повтор без журнала и Redis оставляет одно задание, после перезапуска ключ удаляется",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T35",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1496,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 sessionRedis: зависшие GET, EVAL и DEL ограничены по времени, DEL повторяется очередью",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T36",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1539,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: истёкшие ключи исключаются из индекса до чтения профилей",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T37",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1546,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 common.patchSession: CAS сохраняет более новые права и hash и не воскрешает удалённый ключ",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T38",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1568,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 common.getUserRedis: черновик входа недоступен, а сбой Redis с throwOnError пробрасывает ошибку",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T39",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1577,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: физическое удаление пользователя без журнала очищает осиротевшие сессии через SCAN",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T40",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1597,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: при неполном индексе повторяет SCAN после сбоя и проходит пустую страницу",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T41",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1637,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 userSessions: периодический опрос забирает задание триггера, созданное после запуска",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T42",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1651,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 groupMemberAdminAgreement: при одобрении заявки (agree=3) в историю пишется ID нового участника",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T43",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1668,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1: сообщение получают все вкладки, после перехода последнего сокета в CLOSING нужен серверный push",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T44",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1712,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1: sendChatToTabs и keyHasOpenSocket для пересылки, удаления, реакций и фильтра rn=1 в offAuthUsers",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T45",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1795,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 chatBroadcastMsg: у события типа 8 есть ID нового участника, контакты доступны только в группе",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "isolatedBackend#T46",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1828,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 принимает для файлов только подтверждение своей сессии, выданное после входа",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T47",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1846,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 filesSet: прерванная загрузка очищает подготовленные файлы без регистрации билета",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T48",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1888,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L2 pendingUploads: при сбое хранилища оставляет билет, повтор с отсутствующим файлом завершает очистку",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T49",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1918,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 exportFile: HEAD сохраняет билет, только первый GET забирает поток CSV",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T50",
+          "file": "isolatedBackend.spec.ts",
+          "line": 1968,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 media: изоляция продюсеров разных комнат и сброс при обрыве main",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 2062,
+              "title": "Только обрыв main сбрасывает все комнаты и разрешает повторное использование sid"
+            }
+          ],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T51",
+          "file": "isolatedBackend.spec.ts",
+          "line": 2094,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 media и configs: H.264 по умолчанию, понижение H.264 -> VP9 -> VP8 и отключение через RTC_H264_OFF=1",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T52",
+          "file": "isolatedBackend.spec.ts",
+          "line": 2247,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "L1 pwaPush и L2 setPwaSubscriptionUser: блокировка SSRF (приватные IPv4/IPv6, порты, DNS Rebinding)",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "isolatedBackend#T53",
+          "file": "isolatedBackend.spec.ts",
+          "line": 2328,
+          "describePath": [
+            "Изолированные модульные тесты безопасности и стабильности backend"
+          ],
+          "title": "files/controllers: filesDel отдаёт 500 при ошибке ФС и 200 code=-7 при ENOENT, filesGet закрывает 400 при traversal",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        }
+      ]
+    },
+    {
+      "file": "pushPermission.spec.ts",
+      "relativePath": "playwright/src/tests/pushPermission.spec.ts",
+      "testCount": 7,
+      "stepCount": 0,
+      "runIsolatedCount": 0,
+      "modeHints": [],
+      "skipGuards": [],
+      "tests": [
+        {
+          "id": "pushPermission#T1",
+          "file": "pushPermission.spec.ts",
+          "line": 87,
+          "describePath": [],
+          "title": "'Первый вход и ответ на запрос уведомлений — '+answer",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T2",
+          "file": "pushPermission.spec.ts",
+          "line": 109,
+          "describePath": [],
+          "title": "Тихий запрос показывает подсказку и принимает позднее разрешение без второго запроса",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T3",
+          "file": "pushPermission.spec.ts",
+          "line": 124,
+          "describePath": [],
+          "title": "Неотвеченный запрос браузера не блокирует вход",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T4",
+          "file": "pushPermission.spec.ts",
+          "line": 132,
+          "describePath": [],
+          "title": "После ошибки подписки можно повторить попытку без нового запроса разрешения",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T5",
+          "file": "pushPermission.spec.ts",
+          "line": 143,
+          "describePath": [],
+          "title": "«Не сейчас» позволяет войти без запроса и подписки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T6",
+          "file": "pushPermission.spec.ts",
+          "line": 152,
+          "describePath": [],
+          "title": "После закрытия предложения можно включить уведомления вручную",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pushPermission#T7",
+          "file": "pushPermission.spec.ts",
+          "line": 165,
+          "describePath": [],
+          "title": "Без Notification доступен вход без подписки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "pwaInstall.spec.ts",
+      "relativePath": "playwright/src/tests/pwaInstall.spec.ts",
+      "testCount": 10,
+      "stepCount": 4,
+      "runIsolatedCount": 0,
+      "modeHints": [
+        "mobile_aware"
+      ],
+      "skipGuards": [
+        {
+          "line": 451,
+          "describePath": [
+            "Установка PWA для авторизованного пользователя",
+            "Chromium устанавливает PWA, запускает её с сохранённой сессией и без сети, удаляет и устанавливает заново"
+          ],
+          "condition": "isMobile",
+          "reason": "Установка через DevTools требует отдельного профиля настольного Chromium"
+        }
+      ],
+      "tests": [
+        {
+          "id": "pwaInstall#T1",
+          "file": "pwaInstall.spec.ts",
+          "line": 78,
+          "describePath": [],
+          "title": "'Safari на '+device+' показывает инструкцию установки и блик без маски'",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T2",
+          "file": "pwaInstall.spec.ts",
+          "line": 93,
+          "describePath": [],
+          "title": "'В отдельном окне приложения на '+device+' инструкция установки скрыта'",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T3",
+          "file": "pwaInstall.spec.ts",
+          "line": 99,
+          "describePath": [],
+          "title": "Chrome в отдельном окне приложения игнорирует событие установки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T4",
+          "file": "pwaInstall.spec.ts",
+          "line": 105,
+          "describePath": [],
+          "title": "Chrome на Mac сохраняет исходный блик, скрывает кнопку по appinstalled и вызывает prompt() один раз",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T5",
+          "file": "pwaInstall.spec.ts",
+          "line": 128,
+          "describePath": [],
+          "title": "'Одноразовый запрос установки при результате '+outcome",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T6",
+          "file": "pwaInstall.spec.ts",
+          "line": 163,
+          "describePath": [],
+          "title": "Событие beforeinstallprompt до загрузки React сохраняется, а appinstalled очищает буфер",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T7",
+          "file": "pwaInstall.spec.ts",
+          "line": 230,
+          "describePath": [],
+          "title": "Манифест PWA подключён, корректен и не дублирует регистрацию Service Worker",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T8",
+          "file": "pwaInstall.spec.ts",
+          "line": 321,
+          "describePath": [
+            "Установка PWA для авторизованного пользователя"
+          ],
+          "title": "Предложение с формы входа сохраняется в главном меню, настройках и контактах",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 339,
+              "title": "В портретном режиме губы видны целиком, кнопка «Контакты» выше системной панели"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T9",
+          "file": "pwaInstall.spec.ts",
+          "line": 375,
+          "describePath": [
+            "Установка PWA для авторизованного пользователя"
+          ],
+          "title": "beforeinstallprompt во время автовосстановления сессии показывает кнопку в меню контактов и скрывает по appinstalled",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "pwaInstall#T10",
+          "file": "pwaInstall.spec.ts",
+          "line": 450,
+          "describePath": [
+            "Установка PWA для авторизованного пользователя"
+          ],
+          "title": "Chromium устанавливает PWA, запускает её с сохранённой сессией и без сети, удаляет и устанавливает заново",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 485,
+              "title": "Chrome проверяет манифест и предлагает установку до и после входа"
+            },
+            {
+              "line": 508,
+              "title": "(attempt===1)?'Установка и запуск PWA':'Повторная установка и запуск PWA'"
+            },
+            {
+              "line": 553,
+              "title": "После удаления Chrome снова предлагает установку"
+            }
+          ],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "registrationOff.spec.ts",
+      "relativePath": "playwright/src/tests/registrationOff.spec.ts",
+      "testCount": 3,
+      "stepCount": 9,
+      "runIsolatedCount": 0,
+      "modeHints": [
+        "LDAP_RUN",
+        "REGISTRATION_OFF"
+      ],
+      "skipGuards": [
+        {
+          "line": 109,
+          "describePath": [
+            "Регистрация выключена (REGISTRATION_OFF=1 в backend_l1)"
+          ],
+          "condition": "cfg?.registrationOff !== true",
+          "reason": "SKIP_MSG"
+        }
+      ],
+      "tests": [
+        {
+          "id": "registrationOff#T1",
+          "file": "registrationOff.spec.ts",
+          "line": 117,
+          "describePath": [
+            "Регистрация выключена (REGISTRATION_OFF=1 в backend_l1)"
+          ],
+          "title": "Страница входа: ссылки «Регистрация» нет, «Забыли пароль?» есть",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "registrationOff#T2",
+          "file": "registrationOff.spec.ts",
+          "line": 131,
+          "describePath": [
+            "Регистрация выключена (REGISTRATION_OFF=1 в backend_l1)"
+          ],
+          "title": "Регистрация в обход скрытой ссылки: backend_l1 отказывает, пользователь не создан",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 132,
+              "title": "Прямой запрос /auth/gen setUser без капчи: отказ srv.regDisabled до проверки капчи"
+            },
+            {
+              "line": 144,
+              "title": "Страница, открытая до выключения регистрации (ссылка видна): форма с верной капчей - отказ с пояснением"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "registrationOff#T3",
+          "file": "registrationOff.spec.ts",
+          "line": 165,
+          "describePath": [
+            "Регистрация выключена (REGISTRATION_OFF=1 в backend_l1)"
+          ],
+          "title": "Администрирование: администратор добавляет пользователя, тот входит",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 171,
+              "title": "LDAP: администратор - пользователь каталога, первый вход создаёт его в приложении; право Admin"
+            },
+            {
+              "line": 184,
+              "title": "БД: администратор (статус 4, без пароля) и право Admin"
+            },
+            {
+              "line": 195,
+              "title": "«Забыли пароль?» работает: пароль администратора задан, вход выполнен"
+            },
+            {
+              "line": 204,
+              "title": "«Администрирование» -> «Добавить строку»: форма добавления учетной записи"
+            },
+            {
+              "line": 221,
+              "title": "Пользователь создан: ФИО/email, статус 4 (активен)"
+            },
+            {
+              "line": 233,
+              "title": "LDAP: добавленный входит паролем домена - в запись, созданную администратором"
+            },
+            {
+              "line": 249,
+              "title": "Добавленный пользователь входит с выданным паролем"
+            }
+          ],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "securityStability.spec.ts",
+      "relativePath": "playwright/src/tests/securityStability.spec.ts",
+      "testCount": 14,
+      "stepCount": 28,
+      "runIsolatedCount": 5,
+      "modeHints": [],
+      "skipGuards": [],
+      "tests": [
+        {
+          "id": "securityStability#T1",
+          "file": "securityStability.spec.ts",
+          "line": 343,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Redis: реальный CAS сохраняет TTL и права, не восстанавливает удалённый ключ",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T2",
+          "file": "securityStability.spec.ts",
+          "line": 371,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Redis: конкурентные изменения под redisMutex и освобождение только своей блокировки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "securityStability#T3",
+          "file": "securityStability.spec.ts",
+          "line": 408,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Коды email: разные назначения и сессии изолированы, погашенный код не открывает предыдущий",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        },
+        {
+          "id": "securityStability#T4",
+          "file": "securityStability.spec.ts",
+          "line": 504,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Миграции PostgreSQL 09–14: уникальность активных логинов/email, схема сессий, криптопривязка 30д и триггеры отзыва",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 507,
+              "title": "Проверка настроек пула соединений PostgreSQL и 30-дневного TTL сессий"
+            },
+            {
+              "line": 513,
+              "title": "Проверка индексов ui_rep_users_active_login/email, колонок миграции 14, новых таблиц и триггеров"
+            },
+            {
+              "line": 555,
+              "title": "Дубли активных (status=4) логина и email в другом регистре блокируются с кодом 23505, status=1 не мешает"
+            },
+            {
+              "line": 602,
+              "title": "Триггер queue_deleted_users ставит key_socket в rep_session_sync, а L2 очищает Redis"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T5",
+          "file": "securityStability.spec.ts",
+          "line": 674,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Межчатовая изоляция сообщений/реакций, валидация координат и права участника со статусом 6",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 677,
+              "title": "Подстановка ID сообщения из другого чата при редактировании, удалении и реакции отклоняется"
+            },
+            {
+              "line": 720,
+              "title": "Валидация координат геометки (type=7, normMapTxt)"
+            },
+            {
+              "line": 742,
+              "title": "Участник со статусом 6 пишет, редактирует, получает сообщения и ставит реакции"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T6",
+          "file": "securityStability.spec.ts",
+          "line": 808,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Телефон в ContactsView, скрытие email/телефона подписчиков канала и живая смена роли chatBroadcastGroupRole",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 817,
+              "title": "Установка телефонов через saveUserAttr и проверка отображения в ContactsView (но не у групп)"
+            },
+            {
+              "line": 833,
+              "title": "У приглашённого в канал пользователя скрыты контакты пригласившего"
+            },
+            {
+              "line": 872,
+              "title": "Обычный подписчик канала не видит чужие email и телефон ни в API, ни в поиске по email, ни в карточке сообщения"
+            },
+            {
+              "line": 922,
+              "title": "Назначение и снятие администратора канала: chatBroadcastGroupRole обновляет UI и видимость email/phone на лету"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T7",
+          "file": "securityStability.spec.ts",
+          "line": 992,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Приватная группа: запрет самодобавления без sysname, запрет wildcard-поиска и превью только главного фото",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1009,
+              "title": "Загрузка 3 фотографий группы, удаление одной (проверка пути delPhotoGroup) и выбор главного фото"
+            },
+            {
+              "line": 1034,
+              "title": "Посторонний User3 не может вступить по ID без sysname, не читает описание и фото, не ищет по %"
+            },
+            {
+              "line": 1072,
+              "title": "Точный поиск по sysname выдаёт только 1 главное фото и открывает доступ к нему, но не к остальным фото группы"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T8",
+          "file": "securityStability.spec.ts",
+          "line": 1103,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Загрузка файлов /files/set: фильтрация опасных типов, билеты chat_pending_uploads, очистка сирот и очистка подписи",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1114,
+              "title": "Метод chat.registerUpload скрыт от браузера, подписчик не может загружать файлы в канал"
+            },
+            {
+              "line": 1127,
+              "title": "Запрещённые расширения, пустые файлы, переименованный ELF-бинарник и неверный медиатип получают HTTP 400"
+            },
+            {
+              "line": 1145,
+              "title": "Билет chat_pending_uploads защищён от кражи другим пользователем/чатом, гасится при вставке и позволяет стереть подпись"
+            },
+            {
+              "line": 1227,
+              "title": "Просроченные неопубликованные загрузки автоматически очищаются сервисом pendingUploads"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T9",
+          "file": "securityStability.spec.ts",
+          "line": 1257,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Глубокая история чата: getMsgs с targetId (<=60 по возрастанию, next=1), разрыв gapBefore в UI и delMsgsStateUser",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1266,
+              "title": "Пакетная вставка 95 непрочитанных сообщений в чат User1->User2"
+            },
+            {
+              "line": 1286,
+              "title": "API chat.getMsgs с targetId возвращает окно <=60 сообщений по возрастанию с флагами next=1 и prev=1"
+            },
+            {
+              "line": 1301,
+              "title": "UI: переход к первому непрочитанному рисует кнопку разрыва gapBefore («Загрузить ещё») и догружает середину без дублей"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T10",
+          "file": "securityStability.spec.ts",
+          "line": 1398,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "markChatRead: новое сообщение остаётся непрочитанным при запоздалом ответе «Пометить все прочитанными»",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T11",
+          "file": "securityStability.spec.ts",
+          "line": 1474,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "WebSocket: восстановление без перезагрузки и локальный выход при обрыве соединения",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T12",
+          "file": "securityStability.spec.ts",
+          "line": 1542,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Сессии, cookie fkey, выход одного устройства, живая синхронизация прав, смена пароля и коды смены email",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1552,
+              "title": "Второе устройство User1: выход очищает только его cookie fkey, Redis-ключ и push-подписку"
+            },
+            {
+              "line": 1625,
+              "title": "Живая выдача и отзыв права Admin через setRightChange обновляет активную сессию без перелогина + защита права 1004"
+            },
+            {
+              "line": 1670,
+              "title": "Режим LDAP: изменение ФИО, логина, email и пароля в приложении заблокировано"
+            },
+            {
+              "line": 1684,
+              "title": "Запрет пробелов по краям пароля и отзыв остальных устройств при смене пароля (updPwd)"
+            },
+            {
+              "line": 1720,
+              "title": "Смена email: привязка кода к purpose=\"change\" и auth_id текущей сессии, сохранение used_at после погашения"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T13",
+          "file": "securityStability.spec.ts",
+          "line": 1807,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "Защита Web Push от SSRF на живом API и экранирование HTML/XSS в таблице администрирования TableOLAP",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1815,
+              "title": "api.chat.setPwaSubscriptionUser отклоняет внутренние адреса, IPv6 loopback/mapped и служебные порты"
+            },
+            {
+              "line": 1832,
+              "title": "TableOLAP в /#/admin экранирует HTML-теги в ФИО и не исполняет встроенный обработчик"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "securityStability#T14",
+          "file": "securityStability.spec.ts",
+          "line": 1859,
+          "describePath": [
+            "Безопасность, сессии, приватность и целостность данных"
+          ],
+          "title": "`Администрирование: ${action} завершает обе сессии и отзывает подписки`",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        }
+      ]
+    },
+    {
+      "file": "sessionOfflineSync.spec.ts",
+      "relativePath": "playwright/src/tests/sessionOfflineSync.spec.ts",
+      "testCount": 11,
+      "stepCount": 6,
+      "runIsolatedCount": 1,
+      "modeHints": [],
+      "skipGuards": [],
+      "tests": [
+        {
+          "id": "sessionOfflineSync#T1",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 193,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "1. Криптографическая привязка сессии: ECDSA P-256 extractable:false, challenge-response при смене IP и запрет кражи keyAuth",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 200,
+              "title": "Закрытый ключ ECDSA P-256 хранится в IndexedDB с extractable: false, открытый привязан к сессии на сервере"
+            },
+            {
+              "line": 255,
+              "title": "Переподключение после смены IP (Wi-Fi/мобильная сеть/VPN) проходит автоматически через authChallenge"
+            },
+            {
+              "line": 292,
+              "title": "Кража только keyAuth в другом браузере (даже в той же сети) и подмена подписи блокируются"
+            },
+            {
+              "line": 365,
+              "title": "Очистка IndexedDB (утрата закрытого ключа) требует повторной авторизации"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T2",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 397,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "2. Срок авторизации 30 дней с продлением и отзыв активных сессий в Настройках",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 402,
+              "title": "TTL в Redis и expires_at в PostgreSQL равны ~30 дням и продлеваются при переподключении"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T3",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 509,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "Синхронизация сохраняет открытую историю, разрывы поиска и изменения за время загрузки",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T4",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 568,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "При переподключении удаление и прочтение учитываются до появления строк в таблице",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T5",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 680,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "Пересечение страниц истории сохраняет реакции последней версии и подтверждения доставки и прочтения",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T6",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 717,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "Автопрочтение правки в той же строке и уведомление при смене адреса чата",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T7",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 797,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "Отмена отложенного прочтения при правке в фоне, пакетное автопрочтение и разбор хэша",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T8",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 955,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "3. Индикатор «Нет соединения» / «Подключение…», проверка при возврате и восстановлении сети, автосинхронизация чата и контактов",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T9",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 1073,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "4. Офлайн-загрузка интерфейса PWA (авторизованная оболочка и страница входа) без кэширования приватных /files и /auth",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1161,
+              "title": "Сеть вернулась раньше сервера. Гость ждёт ответа и повторяет запрос после 503"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T10",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 1204,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "Обновление PWA по подтверждению, проверка раз в 30 минут и сохранение открытых вкладок",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "sessionOfflineSync#T11",
+          "file": "sessionOfflineSync.spec.ts",
+          "line": 1741,
+          "describePath": [
+            "Криптопривязка сессий, 30 дней с отзывом, синхронизация и офлайн PWA"
+          ],
+          "title": "5. Пуш после закрытия приложения доступен до истечения срока сессии",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": true
+        }
+      ]
+    },
+    {
+      "file": "videoCall.spec.ts",
+      "relativePath": "playwright/src/tests/videoCall.spec.ts",
+      "testCount": 45,
+      "stepCount": 105,
+      "runIsolatedCount": 0,
+      "modeHints": [],
+      "skipGuards": [
+        {
+          "line": 437,
+          "describePath": [
+            "Форма аудио/видео звонка",
+            "Браузер без H.264: звонок переходит на запасной VP9, видео идёт в обе стороны"
+          ],
+          "condition": "defCodec !== 'video/h264'",
+          "reason": "`Стенд/браузер использует ${defCodec} вместо H.264 (RTC_H264_OFF=1 или браузер без H.264)`"
+        },
+        {
+          "line": 440,
+          "describePath": [
+            "Форма аудио/видео звонка",
+            "Браузер без H.264: звонок переходит на запасной VP9, видео идёт в обе стороны"
+          ],
+          "condition": "(await getExpectedDefaultVideoCodec(page3b)) !== 'video/vp9'",
+          "reason": "Для проверки перехода на VP9 требуется поддержка VP9"
+        },
+        {
+          "line": 650,
+          "describePath": [
+            "Форма аудио/видео звонка",
+            "Демонстрация экрана во время видеозвонка, возврат к камере и остановка"
+          ],
+          "condition": "SCREEN_PROBE !== 'ok'",
+          "reason": "`Захват экрана в этом окружении недоступен: ${SCREEN_PROBE}`"
+        },
+        {
+          "line": 697,
+          "describePath": [
+            "Форма аудио/видео звонка",
+            "Звонок с демонстрацией экрана из списка контактов"
+          ],
+          "condition": "SCREEN_PROBE !== 'ok'",
+          "reason": "`Захват экрана в этом окружении недоступен: ${SCREEN_PROBE}`"
+        }
+      ],
+      "tests": [
+        {
+          "id": "videoCall#T1",
+          "file": "videoCall.spec.ts",
+          "line": 271,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Аудиозвонок: окно входящего звонка и отклонение вызываемым",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 276,
+              "title": "У звонящего: окно исходящего вызова"
+            },
+            {
+              "line": 283,
+              "title": "У вызываемого: окно входящего аудиозвонка"
+            },
+            {
+              "line": 289,
+              "title": "Вызываемый отклоняет звонок"
+            },
+            {
+              "line": 296,
+              "title": "После звонка у контакта снова кнопки звонка"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T2",
+          "file": "videoCall.spec.ts",
+          "line": 302,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Аудиозвонок: звонящий отменяет вызов до ответа",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 307,
+              "title": "У вызываемого окно входящего звонка закрывается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T3",
+          "file": "videoCall.spec.ts",
+          "line": 313,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Аудиозвонок: ответ, таймер, звук в обе стороны, завершение собеседником",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 316,
+              "title": "Заголовки окна у обоих участников"
+            },
+            {
+              "line": 321,
+              "title": "Таймер разговора идёт"
+            },
+            {
+              "line": 326,
+              "title": "Плитки собеседников: аватар без видео, звук идёт"
+            },
+            {
+              "line": 338,
+              "title": "Своя плитка и кнопки аудиозвонка"
+            },
+            {
+              "line": 348,
+              "title": "У ответившего активен чат звонящего"
+            },
+            {
+              "line": 352,
+              "title": "Кнопки у контактов во время звонка (под окном звонка)"
+            },
+            {
+              "line": 358,
+              "title": "Собеседник завершает звонок"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T4",
+          "file": "videoCall.spec.ts",
+          "line": 365,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Микрофон: выключение/включение и значки у себя и у собеседника",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 369,
+              "title": "Звонящий выключает микрофон"
+            },
+            {
+              "line": 377,
+              "title": "Собеседник видит выключенный микрофон в панели \"Участники\""
+            },
+            {
+              "line": 382,
+              "title": "Звонящий включает микрофон"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T5",
+          "file": "videoCall.spec.ts",
+          "line": 391,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Аудиозвонок: включение и выключение камеры во время разговора",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 394,
+              "title": "Звонящий включает камеру - собеседник получает видео"
+            },
+            {
+              "line": 402,
+              "title": "Звонящий выключает камеру - у собеседника снова аватар, звук остаётся"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T6",
+          "file": "videoCall.spec.ts",
+          "line": 414,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Видеозвонок: ответ с видео - видео и звук в обе стороны",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 429,
+              "title": "Единые кодеки: видео основным кодеком комнаты (H.264, VP9 или VP8), звук Opus"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T7",
+          "file": "videoCall.spec.ts",
+          "line": 435,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Браузер без H.264: звонок переходит на запасной VP9, видео идёт в обе стороны",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 441,
+              "title": "На втором устройстве H.264 недоступен"
+            },
+            {
+              "line": 447,
+              "title": "User1 начинает видеозвонок (комната в H.264), отвечает устройство без H.264"
+            },
+            {
+              "line": 458,
+              "title": "Комната перешла на VP9: оба видят видео друг друга"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T8",
+          "file": "videoCall.spec.ts",
+          "line": 471,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Браузер без H.264 и VP9: звонок переходит на запасной VP8, видео идёт в обе стороны",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 475,
+              "title": "На втором устройстве H.264 и VP9 недоступны"
+            },
+            {
+              "line": 481,
+              "title": "User1 начинает видеозвонок, отвечает устройство без H.264 и VP9"
+            },
+            {
+              "line": 492,
+              "title": "Комната перешла на VP8: оба видят видео друг друга"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T9",
+          "file": "videoCall.spec.ts",
+          "line": 506,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Видеозвонок: ответ без видео - камера ответившего не включается",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 509,
+              "title": "Звонящий видит собеседника без видео, но со звуком"
+            },
+            {
+              "line": 514,
+              "title": "Ответивший видит видео звонящего, его камера выключена"
+            },
+            {
+              "line": 520,
+              "title": "Ответивший сам включает камеру"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T10",
+          "file": "videoCall.spec.ts",
+          "line": 526,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Видео собеседника: развернуть на весь экран и свернуть (кнопкой и двойным щелчком)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 532,
+              "title": "Кнопка \"Развернуть на весь экран\""
+            },
+            {
+              "line": 539,
+              "title": "Кнопка \"Свернуть\""
+            },
+            {
+              "line": 545,
+              "title": "Двойной щелчок по видео разворачивает и сворачивает"
+            },
+            {
+              "line": 553,
+              "title": "В свёрнутом окне видео не перекрывает кнопки"
+            },
+            {
+              "line": 559,
+              "title": "Разговор продолжается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T11",
+          "file": "videoCall.spec.ts",
+          "line": 565,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Окно звонка: свернуть, работа с приложением, развернуть",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 568,
+              "title": "Свернуть окно звонка"
+            },
+            {
+              "line": 578,
+              "title": "Кнопки помещаются и на узком экране"
+            },
+            {
+              "line": 588,
+              "title": "Под свёрнутым окном доступен список контактов"
+            },
+            {
+              "line": 594,
+              "title": "Во время звонка сообщение группы приходит в фоновый чат и в уведомление"
+            },
+            {
+              "line": 602,
+              "title": "Развернуть окно звонка"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T12",
+          "file": "videoCall.spec.ts",
+          "line": 611,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Настройки устройств: окно открывается поверх окна звонка",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 618,
+              "title": "Окно настроек не перекрыто окном звонка"
+            },
+            {
+              "line": 637,
+              "title": "Закрытие настроек не прерывает звонок"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T13",
+          "file": "videoCall.spec.ts",
+          "line": 649,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Демонстрация экрана во время видеозвонка, возврат к камере и остановка",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 655,
+              "title": "Начать демонстрацию экрана (камера выключается)"
+            },
+            {
+              "line": 664,
+              "title": "Собеседник получает экран отдельным видеопотоком"
+            },
+            {
+              "line": 675,
+              "title": "Включить камеру - демонстрация останавливается"
+            },
+            {
+              "line": 684,
+              "title": "Снова экран и остановка - видео не остаётся, звук идёт"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T14",
+          "file": "videoCall.spec.ts",
+          "line": 696,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Звонок с демонстрацией экрана из списка контактов",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T15",
+          "file": "videoCall.spec.ts",
+          "line": 717,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Текстовый чат звонка: отправка, непрочитанные, многострочный текст, редактирование своего",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 722,
+              "title": "Пустой чат: подсказка, пустой список, кнопка отправки недоступна"
+            },
+            {
+              "line": 733,
+              "title": "Отправка сообщения клавишей Enter"
+            },
+            {
+              "line": 738,
+              "title": "У собеседника - значок непрочитанного, после открытия чата он пропадает"
+            },
+            {
+              "line": 748,
+              "title": "Shift+Enter - перевод строки, отправка кнопкой"
+            },
+            {
+              "line": 761,
+              "title": "Редактирование своего сообщения"
+            },
+            {
+              "line": 778,
+              "title": "Esc отменяет редактирование"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T16",
+          "file": "videoCall.spec.ts",
+          "line": 791,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Боковые панели \"Участники\" и \"Текстовый чат\" открываются по одной",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T17",
+          "file": "videoCall.spec.ts",
+          "line": 813,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Панель \"Участники\": состав, организатор, копирование ссылки на комнату",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 817,
+              "title": "У организатора (звонящего)"
+            },
+            {
+              "line": 829,
+              "title": "Ссылка на комнату - личная комната звонящего"
+            },
+            {
+              "line": 842,
+              "title": "У участника (не организатора)"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T18",
+          "file": "videoCall.spec.ts",
+          "line": 851,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Организатор выключает и включает микрофон участника",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 856,
+              "title": "Выключить микрофон участника"
+            },
+            {
+              "line": 863,
+              "title": "В меню организатора теперь \"Включить микрофон\""
+            },
+            {
+              "line": 870,
+              "title": "Включить микрофон участника"
+            },
+            {
+              "line": 877,
+              "title": "Микрофон, выключенный самим участником, организатор включить не может"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T19",
+          "file": "videoCall.spec.ts",
+          "line": 887,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Организатор выключает и включает видео участника",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 891,
+              "title": "Выключить видео участника"
+            },
+            {
+              "line": 898,
+              "title": "Включить видео участника"
+            },
+            {
+              "line": 908,
+              "title": "Видео, выключенное самим участником, организатор включить не может"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T20",
+          "file": "videoCall.spec.ts",
+          "line": 918,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Передача роли организатора; владельца комнаты исключить нельзя",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 921,
+              "title": "Сделать участника организатором (с подтверждением)"
+            },
+            {
+              "line": 928,
+              "title": "У прежнего организатора: роль у участника, меню действий нет"
+            },
+            {
+              "line": 935,
+              "title": "Новый организатор: у владельца комнаты нет пунктов исключения"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T21",
+          "file": "videoCall.spec.ts",
+          "line": 944,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Исключение единственного собеседника завершает звонок",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 948,
+              "title": "Исключённый: звонок закрыт, сообщение без запрета входа"
+            },
+            {
+              "line": 952,
+              "title": "Организатор остался один - звонок завершён"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T22",
+          "file": "videoCall.spec.ts",
+          "line": 962,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Приглашение третьего кнопкой \"+\": вызов, вход, история текстового чата",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 968,
+              "title": "У контакта-собеседника - \"Уже в звонке\", у остальных \"+\""
+            },
+            {
+              "line": 974,
+              "title": "Пригласить User3"
+            },
+            {
+              "line": 981,
+              "title": "У организатора приглашённый в разделе \"Вызываются\""
+            },
+            {
+              "line": 1006,
+              "title": "User3 принимает приглашение - разговор втроём"
+            },
+            {
+              "line": 1020,
+              "title": "Вошедший позже видит историю текстового чата"
+            },
+            {
+              "line": 1027,
+              "title": "В свёрнутом групповом аудиозвонке две плитки, аватары 64px и кнопки не перекрываются"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T23",
+          "file": "videoCall.spec.ts",
+          "line": 1049,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Организатор отменяет вызов приглашённого",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1056,
+              "title": "У приглашённого вызов прекращается"
+            },
+            {
+              "line": 1061,
+              "title": "Разговор вдвоём продолжается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T24",
+          "file": "videoCall.spec.ts",
+          "line": 1070,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Исключение с запретом до конца звонка: повторное приглашение и вход по ссылке запрещены",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1077,
+              "title": "Организатор исключает User3 до конца звонка"
+            },
+            {
+              "line": 1091,
+              "title": "Участник (не организатор) не может пригласить исключённого"
+            },
+            {
+              "line": 1098,
+              "title": "Исключённый не может войти по ссылке на комнату"
+            },
+            {
+              "line": 1104,
+              "title": "После завершения звонка блокировка снимается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T25",
+          "file": "videoCall.spec.ts",
+          "line": 1113,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Групповой звонок: вызов участников группы, отказ одного, завершение",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1116,
+              "title": "Окно исходящего группового вызова"
+            },
+            {
+              "line": 1121,
+              "title": "Входящий у обоих участников группы"
+            },
+            {
+              "line": 1126,
+              "title": "User2 отвечает, User3 отклоняет - звонок продолжается"
+            },
+            {
+              "line": 1140,
+              "title": "Звонящий уходит - у оставшегося одного звонок завершается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T26",
+          "file": "videoCall.spec.ts",
+          "line": 1147,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Групповой звонок: при выходе организатора роль переходит участнику",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1158,
+              "title": "Роль организатора у вошедшего раньше (User2)"
+            },
+            {
+              "line": 1163,
+              "title": "Звонок продолжается вдвоём"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T27",
+          "file": "videoCall.spec.ts",
+          "line": 1179,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Абонент занят другим звонком",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1184,
+              "title": "У занятого абонента входящее окно не появляется, разговор не прерывается"
+            },
+            {
+              "line": 1191,
+              "title": "Звонящему сообщается о занятости"
+            },
+            {
+              "line": 1199,
+              "title": "Исходный разговор продолжается"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T28",
+          "file": "videoCall.spec.ts",
+          "line": 1205,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Ответ на другом устройстве: второе устройство перестаёт звонить",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T29",
+          "file": "videoCall.spec.ts",
+          "line": 1222,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Отклонение на другом устройстве: второе устройство перестаёт звонить",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T30",
+          "file": "videoCall.spec.ts",
+          "line": 1238,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Две вкладки одного браузера: входящий звонок и закрытие второй вкладки",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1242,
+              "title": "При двух открытых вкладках звонок приходит в каждую"
+            },
+            {
+              "line": 1260,
+              "title": "Вторую вкладку закрыли - первая продолжает принимать звонки"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T31",
+          "file": "videoCall.spec.ts",
+          "line": 1279,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Звонок пользователю не в сети",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T32",
+          "file": "videoCall.spec.ts",
+          "line": 1286,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Обрыв связи у собеседника (перезагрузка вкладки) завершает звонок",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1289,
+              "title": "У второго участника звонок завершается"
+            },
+            {
+              "line": 1293,
+              "title": "После перезагрузки окна звонка нет"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T33",
+          "file": "videoCall.spec.ts",
+          "line": 1299,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Выход из системы во время звонка (окно свёрнуто) завершает звонок",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T34",
+          "file": "videoCall.spec.ts",
+          "line": 1307,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Входящий звонок в неактивной вкладке: push-уведомление",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T35",
+          "file": "videoCall.spec.ts",
+          "line": 1321,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Нет ответа: вызов прекращается по таймауту",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T36",
+          "file": "videoCall.spec.ts",
+          "line": 1332,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Повторный звонок сразу после завершения (ключ комнаты переиспользуется)",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1339,
+              "title": "Новый звонок с тем же ключом комнаты"
+            },
+            {
+              "line": 1346,
+              "title": "Отложенная очистка прошлого звонка (15 с) не трогает новый"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T37",
+          "file": "videoCall.spec.ts",
+          "line": 1359,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Вход по ссылке на комнату во время другого звонка",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T38",
+          "file": "videoCall.spec.ts",
+          "line": 1372,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: недействительная ссылка",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1374,
+              "title": "`Ключ \"${badKey}\"`"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T39",
+          "file": "videoCall.spec.ts",
+          "line": 1385,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: вход, пока владельца нет в комнате",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T40",
+          "file": "videoCall.spec.ts",
+          "line": 1391,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: владелец открывает, гость просит вход, организатор принимает",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1392,
+              "title": "Владелец открывает свою комнату"
+            },
+            {
+              "line": 1404,
+              "title": "Гость отправляет запрос на вход"
+            },
+            {
+              "line": 1413,
+              "title": "Организатор видит запрос: всплывающее окно, счётчик, раздел \"Просят войти\""
+            },
+            {
+              "line": 1421,
+              "title": "Организатор принимает запрос"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T41",
+          "file": "videoCall.spec.ts",
+          "line": 1437,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: организатор отклоняет запрос на вход",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T42",
+          "file": "videoCall.spec.ts",
+          "line": 1451,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: гость отменяет свой запрос",
+          "callKind": "test",
+          "steps": [],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T43",
+          "file": "videoCall.spec.ts",
+          "line": 1462,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: живёт без гостя, гость возвращается сразу, при выходе владельца роль у гостя",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1470,
+              "title": "Гость выходит - комната владельца остаётся открытой"
+            },
+            {
+              "line": 1477,
+              "title": "Гость возвращается без повторного одобрения"
+            },
+            {
+              "line": 1485,
+              "title": "Владелец выходит - гость остаётся и становится организатором"
+            },
+            {
+              "line": 1492,
+              "title": "Владелец снова входит в свою комнату без одобрения"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T44",
+          "file": "videoCall.spec.ts",
+          "line": 1501,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: обрыв связи владельца (перезагрузка) и возвращение в комнату",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1509,
+              "title": "Владелец перезагружает вкладку - сервер выводит его из звонка"
+            },
+            {
+              "line": 1518,
+              "title": "Владелец снова входит в свою комнату: медиа подключается, участники видят друг друга"
+            }
+          ],
+          "usesRunIsolated": false
+        },
+        {
+          "id": "videoCall#T45",
+          "file": "videoCall.spec.ts",
+          "line": 1530,
+          "describePath": [
+            "Форма аудио/видео звонка"
+          ],
+          "title": "Личная комната: исключение с запретом на час и навсегда",
+          "callKind": "test",
+          "steps": [
+            {
+              "line": 1534,
+              "title": "Исключение гостя с запретом на час"
+            },
+            {
+              "line": 1548,
+              "title": "Исключение гостя навсегда"
+            },
+            {
+              "line": 1566,
+              "title": "Постоянная блокировка действует и в новом звонке"
+            }
+          ],
+          "usesRunIsolated": false
+        }
+      ]
+    }
+  ]
+}

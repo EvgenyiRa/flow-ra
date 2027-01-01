@@ -1,0 +1,190 @@
+{
+  "meta": {
+    "task": "0.10",
+    "section": "csv_export",
+    "generatedAtUtc": "2026-12-31T22:57:42.493Z",
+    "nodeVersion": "v22.22.0",
+    "sourceFiles": [
+      "backend_l2/services/exportMsgsWorker.js",
+      "backend_l2/forApi/exportLabels.js",
+      "backend_l2/api/forms/admin/users/exportMsgs.js",
+      "backend_l1/controllers/exportFile.js"
+    ]
+  },
+  "format": {
+    "bomHex": "efbbbf",
+    "delimiter": ";",
+    "lineEnding": "\\r\\n",
+    "formulaTriggerRegex": "^[=+\\-@\\t\\r]",
+    "formulaPrefix": "'",
+    "textProtectedColumns": [
+      "gname",
+      "login",
+      "fio",
+      "txt"
+    ],
+    "quoteTriggerRegex": "[\";\\r\\n]",
+    "gzipDefault": true
+  },
+  "sampleRows": [
+    {
+      "id": 1,
+      "insdate": "2026-12-31 10:00:00",
+      "gtype": 1,
+      "gid": 10,
+      "gname": "Иванов (ivan) - Петров (petr)",
+      "autor_id": 100,
+      "login": "ivan",
+      "fio": "Иванов Иван",
+      "type": 1,
+      "txt": "Обычное сообщение; с точкой с запятой и \"кавычками\"",
+      "upddate": null,
+      "stage": 1,
+      "parent_type": null,
+      "parent_id": null
+    },
+    {
+      "id": 2,
+      "insdate": "2026-12-31 10:01:00",
+      "gtype": 2,
+      "gid": 20,
+      "gname": "=SUM(A1:A2)",
+      "autor_id": 101,
+      "login": "+admin",
+      "fio": "@mention",
+      "type": 1,
+      "txt": "=HYPERLINK(\"http://evil\",\"click\")\nвторая строка",
+      "upddate": "2026-12-31 10:02:00",
+      "stage": 2,
+      "parent_type": 1,
+      "parent_id": 1
+    },
+    {
+      "id": 3,
+      "insdate": "2026-12-31 10:03:00",
+      "gtype": 3,
+      "gid": 30,
+      "gname": "-Канал новостей",
+      "autor_id": 102,
+      "login": "bot_user",
+      "fio": "\tТаб в начале",
+      "type": 6,
+      "txt": "\rCR в начале",
+      "upddate": null,
+      "stage": 3,
+      "parent_type": 2,
+      "parent_id": 2
+    },
+    {
+      "id": 4,
+      "insdate": "2026-12-31 10:04:00",
+      "gtype": 2,
+      "gid": 20,
+      "gname": "Группа",
+      "autor_id": 103,
+      "login": "non_text_neg",
+      "fio": "Тест",
+      "type": 99,
+      "txt": "Текст без спецсимволов",
+      "upddate": null,
+      "stage": null,
+      "parent_type": null,
+      "parent_id": null
+    }
+  ],
+  "expectedCsvFile": "sample_export.csv",
+  "expectedCsvBytes": 1005,
+  "expectedCsvSha256": "65f1a3af426c9bc5c909d15bb34786f72df4bb84534829ab521e0201e0d6fe44",
+  "expectedGzipFile": "sample_export.csv.gz",
+  "expectedGzipBytes": 566,
+  "expectedGzipSha256": "2966dbc137677ca5abc7b7ce9614a535f715136d23f65f7fef71eefc1b8cf4f4",
+  "labelCleanCases": [
+    {
+      "id": "control_chars_and_overlong",
+      "input": {
+        "file": "Export\u0000\nName",
+        "cols": [
+          "ID\t1",
+          "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+        ],
+        "chatTypes": {
+          "1": "DM",
+          "99": "EXTRA_DROPPED"
+        }
+      },
+      "expected": {
+        "file": "Export  Name",
+        "user": "пользователь",
+        "group": "группа",
+        "channel": "канал",
+        "allUsers": "личные чаты",
+        "allGroups": "группы",
+        "allChannels": "каналы",
+        "all": "все чаты",
+        "from": "с",
+        "to": "по",
+        "cols": [
+          "ID 1",
+          "Дата",
+          "Тип чата",
+          "ID чата",
+          "Чат",
+          "ID автора",
+          "Логин автора",
+          "ФИО автора",
+          "Тип сообщения",
+          "Текст",
+          "Изменено",
+          "Состояние",
+          "Связь",
+          "ID связанного сообщения"
+        ],
+        "chatTypes": {
+          "1": "DM",
+          "2": "Группа",
+          "3": "Канал"
+        },
+        "msgTypes": {
+          "1": "Текст",
+          "2": "Видео",
+          "3": "Аудио",
+          "6": "Файл",
+          "7": "Точка на карте",
+          "8": "Добавление участника",
+          "9": "Выход из группы/канала",
+          "10": "Новый администратор",
+          "11": "Снятие администратора",
+          "12": "Заявка на вступление"
+        },
+        "stages": {
+          "2": "Удалено",
+          "3": "Заявка одобрена",
+          "4": "Заявка отклонена",
+          "5": "Заявка отклонена, заявитель заблокирован"
+        },
+        "parentTypes": {
+          "1": "Ответ",
+          "2": "Пересылка"
+        }
+      }
+    }
+  ],
+  "contentDispositionCases": [
+    {
+      "id": "russian_default",
+      "meta": {
+        "fileName": "Переписка все чаты 2026-12-31 18-00.csv",
+        "fileNameAscii": "messages all 2026-12-31 18-00.csv"
+      },
+      "expected": "attachment; filename=\"messages all 2026-12-31 18-00.csv\"; filename*=UTF-8''%D0%9F%D0%B5%D1%80%D0%B5%D0%BF%D0%B8%D1%81%D0%BA%D0%B0%20%D0%B2%D1%81%D0%B5%20%D1%87%D0%B0%D1%82%D1%8B%202026-12-31%2018-00.csv"
+    },
+    {
+      "id": "special_chars_rfc6266",
+      "meta": {
+        "fileName": "Чат (тест)'*! 2026-12-31.csv",
+        "fileNameAscii": "bad\"\\;nameА.csv"
+      },
+      "expected": "attachment; filename=\"bad___name_.csv\"; filename*=UTF-8''%D0%A7%D0%B0%D1%82%20%28%D1%82%D0%B5%D1%81%D1%82%29%27%2A!%202026-12-31.csv"
+    }
+  ]
+}

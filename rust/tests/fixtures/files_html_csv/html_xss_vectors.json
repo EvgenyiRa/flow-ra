@@ -1,0 +1,135 @@
+{
+  "meta": {
+    "task": "0.10",
+    "section": "html_xss",
+    "generatedAtUtc": "2026-12-31T22:57:42.490Z",
+    "nodeVersion": "v22.22.0",
+    "xssVersion": "1.0.17",
+    "sourceFiles": [
+      "backend_l2/forApi/getOlap.js",
+      "backend_l2/api/forms/admin/users/getTableOLAP.js"
+    ]
+  },
+  "policies": {
+    "default": "xss(value) default whitelist (used for LOGIN, EMAIL, PHONE in TableOLAP)",
+    "olap_hidden": "whiteList: { input: [\"type\",\"class\",\"value\"] }, allow type=\"hidden\" only (used for FIO and RIGHTS_NAME)",
+    "olap_checkbox": "whiteList: { input: [\"type\",\"class\",\"checked\"] }, allow type=\"checkbox\" only (used for VALUE)",
+    "ammoniaNote": "Stage 1.10 must verify ammonia policy keeps exact DOM structure of <input type=\"hidden\"> and <input type=\"checkbox\"> while stripping/neutralizing all XSS vectors equally or stricter than xss@1.0.17."
+  },
+  "vectors": [
+    {
+      "id": "plain_cyrillic",
+      "policy": "default",
+      "input": "Иванов Иван Иванович",
+      "xssOutput": "Иванов Иван Иванович"
+    },
+    {
+      "id": "plain_special_chars",
+      "policy": "default",
+      "input": "A & B < C > D \"quoted\" 'single'",
+      "xssOutput": "A & B &lt; C &gt; D \"quoted\" 'single'"
+    },
+    {
+      "id": "script_tag",
+      "policy": "default",
+      "input": "<script>alert(\"xss\")</script>text",
+      "xssOutput": "&lt;script&gt;alert(\"xss\")&lt;/script&gt;text"
+    },
+    {
+      "id": "img_onerror",
+      "policy": "default",
+      "input": "<img src=\"x\" onerror=\"alert(1)\">",
+      "xssOutput": "<img src>"
+    },
+    {
+      "id": "a_javascript_href",
+      "policy": "default",
+      "input": "<a href=\"javascript:alert(1)\" title=\"ok\">click</a>",
+      "xssOutput": "<a href title=\"ok\">click</a>"
+    },
+    {
+      "id": "a_https_href",
+      "policy": "default",
+      "input": "<a href=\"https://example.invalid/path?a=1&b=2\" target=\"_blank\">link</a>",
+      "xssOutput": "<a href=\"https://example.invalid/path?a=1&b=2\" target=\"_blank\">link</a>"
+    },
+    {
+      "id": "svg_onload",
+      "policy": "default",
+      "input": "<svg onload=\"alert(1)\"><circle r=\"10\"/></svg>",
+      "xssOutput": "&lt;svg onload=\"alert(1)\"&gt;&lt;circle r=\"10\"/&gt;&lt;/svg&gt;"
+    },
+    {
+      "id": "iframe_embed",
+      "policy": "default",
+      "input": "<iframe src=\"https://evil.invalid\"></iframe>safe",
+      "xssOutput": "&lt;iframe src=\"https://evil.invalid\"&gt;&lt;/iframe&gt;safe"
+    },
+    {
+      "id": "style_expression",
+      "policy": "default",
+      "input": "<div style=\"background:url(javascript:alert(1))\">hi</div>",
+      "xssOutput": "<div>hi</div>"
+    },
+    {
+      "id": "basic_formatting",
+      "policy": "default",
+      "input": "<b>bold</b> <i>italic</i> <br> <span>span</span>",
+      "xssOutput": "<b>bold</b> <i>italic</i> <br> <span>span</span>"
+    },
+    {
+      "id": "nested_malformed",
+      "policy": "default",
+      "input": "<<script>alert(1)//<</script>",
+      "xssOutput": "&lt;&lt;script&gt;alert(1)//&lt;&lt;/script&gt;"
+    },
+    {
+      "id": "olap_fio_valid_hidden_inputs",
+      "policy": "olap_hidden",
+      "input": "Иванов &lt;script&gt;<input type=\"hidden\" value=\"42\" class=\"userId\"><input type=\"hidden\" value=\"4\" class=\"status\"><input type=\"hidden\" value=\"1990-01-15\" class=\"birthday\"><input type=\"hidden\" value=\"1\" class=\"sex\">",
+      "xssOutput": "Иванов &lt;script&gt;<input type=\"hidden\" value=\"42\" class=\"userId\"><input type=\"hidden\" value=\"4\" class=\"status\"><input type=\"hidden\" value=\"1990-01-15\" class=\"birthday\"><input type=\"hidden\" value=\"1\" class=\"sex\">"
+    },
+    {
+      "id": "olap_rights_valid_hidden",
+      "policy": "olap_hidden",
+      "input": "db.rightAdmin<input type=\"hidden\" class=\"right_id\" value=\"1004\"><input type=\"hidden\" class=\"right_sysname\" value=\"Admin\">",
+      "xssOutput": "db.rightAdmin<input type=\"hidden\" class=\"right_id\" value=\"1004\"><input type=\"hidden\" class=\"right_sysname\" value=\"Admin\">"
+    },
+    {
+      "id": "olap_hidden_disallowed_input_type",
+      "policy": "olap_hidden",
+      "input": "<input type=\"text\" value=\"1\" class=\"userId\" onfocus=\"alert(1)\">",
+      "xssOutput": "<input value=\"1\" class=\"userId\">"
+    },
+    {
+      "id": "olap_hidden_script_and_img",
+      "policy": "olap_hidden",
+      "input": "User<script>alert(1)</script><img src=x onerror=alert(1)><input type=\"hidden\" value=\"5\" class=\"userId\">",
+      "xssOutput": "User&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;<input type=\"hidden\" value=\"5\" class=\"userId\">"
+    },
+    {
+      "id": "olap_val_checkbox_checked",
+      "policy": "olap_checkbox",
+      "input": "<input type=\"checkbox\" class=\"usr_right_value\" checked>",
+      "xssOutput": "<input type=\"checkbox\" class=\"usr_right_value\" checked>"
+    },
+    {
+      "id": "olap_val_checkbox_unchecked",
+      "policy": "olap_checkbox",
+      "input": "<input type=\"checkbox\" class=\"usr_right_value\">",
+      "xssOutput": "<input type=\"checkbox\" class=\"usr_right_value\">"
+    },
+    {
+      "id": "olap_val_disallowed_type_and_onclick",
+      "policy": "olap_checkbox",
+      "input": "<input type=\"button\" class=\"usr_right_value\" onclick=\"alert(1)\" value=\"hack\">",
+      "xssOutput": "<input class=\"usr_right_value\">"
+    },
+    {
+      "id": "olap_val_other_tags_stripped",
+      "policy": "olap_checkbox",
+      "input": "<b>bold</b><script>1</script><input type=\"checkbox\" class=\"usr_right_value\" checked>",
+      "xssOutput": "&lt;b&gt;bold&lt;/b&gt;&lt;script&gt;1&lt;/script&gt;<input type=\"checkbox\" class=\"usr_right_value\" checked>"
+    }
+  ]
+}

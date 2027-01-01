@@ -1,0 +1,566 @@
+{
+  "generatedFromRevision": "cea442c177c7523721cbfa824688ae088535ad96",
+  "networkTrust": {
+    "getIP": "Берётся последний адрес X-Forwarded-For только если remoteAddress — доверенный прокси (127.0.0.1, ::1, внутренний префикс CLIENT_IP кроме ...1, TRUSTED_PROXY_IPS); ::ffff: префикс снимается.",
+    "isGatewayPeer": "X-Forwarded-For должен отсутствовать; remoteAddress обязан попадать в CLIENT_IP (кроме ...1). В Rust добавляется обязательный заголовок авторизации с общим секретом L2->L1 до WS upgrade и POST /export/push.",
+    "filesAccess": "В prod порт :3778 доступен только L1 и L2 (для L2 разрешён только POST /files/del). В dev допускаются прямые проверки Playwright.",
+    "postgresAccess": "pg_hba.prod.conf разрешает доступ к PG16 только с адреса L2 (172.20.0.20/32)."
+  },
+  "wsProtocols": {
+    "browserApi": {
+      "port": 7777,
+      "path": "/api",
+      "maxPayloadBytes": 1048576,
+      "closeReasonMaxUtf8Bytes": 123,
+      "textFrames": [
+        "auth,<json> (логин/пароль/2FA/LDAP)",
+        "authChallenge,<json> ({keyAuth} -> выдача 30s вызова {connId,nonce,ts,exp})",
+        "authRestore,<json> (подписанный вызов ECDSA P-256 IEEE P1363 64B)",
+        "method,<name>,<id>,<jsonArgs>",
+        "methodUnidirectional,<name>,<jsonArgs>",
+        "methodFront,<id>,<name>,<json> (server->client; id==\"1\" без ответа)",
+        "methodFrontRes,<id>,<json> (client->server)"
+      ],
+      "binaryFrameFormat": "[u32 BE headerLen][UTF-8 header][msgpack payload] (methodRes,<id>, authRes и т.д.)",
+      "authResFields": [
+        "auth",
+        "user",
+        "methods (58 L2 + webRtc)",
+        "filesKey (key.hmac43)",
+        "rtcH264Off",
+        "message",
+        "twoFactor",
+        "twoFactorStep",
+        "twoFactorExpired"
+      ]
+    },
+    "gateway": {
+      "port": 7777,
+      "path": "/gateway",
+      "subprotocol": "echo-protocol",
+      "maxPayloadBytes": 33554432,
+      "keepalive": {
+        "intervalMs": 10000,
+        "gracePeriodMs": 5000
+      },
+      "frames": [
+        "authClientMicro,<key>,<microName>,<jsonMethods>",
+        "apiUpdate,<json>",
+        "method,...",
+        "methodImport,<method>,<id>,<jsonArgs>",
+        "methodRes,<id> (binary)",
+        "kickUser,..."
+      ]
+    }
+  },
+  "l1HttpRoutes": [
+    {
+      "port": 7777,
+      "method": "POST",
+      "path": "/auth/get_captcha",
+      "contentTypeOut": "application/octet-stream (msgpack)",
+      "rateLimit": "1 per 3s per IP (captcha_b_<ip> EX 3)",
+      "ttlSec": 1200,
+      "statusOk": 200,
+      "statusErr": 404,
+      "bodyOut": "{key:64hex, data:svg, type:1|2} | {err}"
+    },
+    {
+      "port": 7777,
+      "method": "POST",
+      "path": "/auth/gen",
+      "contentTypeOut": "application/octet-stream (msgpack)",
+      "timeoutMs": 45000,
+      "actions": [
+        "checkCaptcha",
+        "setUser",
+        "regenAuthCode",
+        "activationCodeConfirm"
+      ],
+      "rules": "REGISTRATION_OFF checked before captcha for setUser; captchaMaxErr=3, captchaMaxUse=3; aborted on client close",
+      "statusOk": 200,
+      "statusErr": 404
+    },
+    {
+      "port": 7777,
+      "method": "GET",
+      "path": "/auth/getpwapubkey",
+      "contentTypeOut": "text/plain",
+      "statusOk": 200,
+      "bodyOut": "VAPID public key"
+    },
+    {
+      "port": 7777,
+      "method": "GET",
+      "path": "/auth/getconfig",
+      "contentTypeOut": "application/json",
+      "headersOut": {
+        "Cache-Control": "no-store"
+      },
+      "statusOk": 200,
+      "bodyOut": "{registrationOff:boolean}"
+    },
+    {
+      "port": 7777,
+      "method": "POST",
+      "path": "/auth/delmsgstateuser",
+      "contentTypeOut": "text/plain",
+      "auth": "userHash (128 hex, rep_users.hash)",
+      "callsL2": "chat.delMsgsStateUserB1",
+      "statusOk": 200,
+      "bodyOut": "ok",
+      "statusErr": 404
+    },
+    {
+      "port": 7778,
+      "method": "POST",
+      "path": "/files/set",
+      "auth": "cookie fkey === header token + chat.checkMember",
+      "limits": {
+        "nginxMaxBody": "140M",
+        "partLimitBytes": 10485760,
+        "maxParts": {
+          "o": 13,
+          "a": 1,
+          "v": 1
+        },
+        "timeoutMs": 180000,
+        "sniffBytes": 8192
+      },
+      "statusOk": 200,
+      "bodyOut": "{\"res\":\"ok\",\"redisKey\":\"<48hex>\"}",
+      "statusErr": 400
+    },
+    {
+      "port": 7778,
+      "method": "GET",
+      "path": "/files/get",
+      "query": "id, kfile (for type 6)",
+      "auth": "cookie fkey + Redis usr_<key> + chat.getMsgForMedia",
+      "rangeSupport": "bytes=start-end only for type=2 video/mp4|video/webm (200/206/416 + Content-Range + Accept-Ranges + inline); other types: application/octet-stream + attachment; + X-Content-Type-Options: nosniff",
+      "statusErr": [
+        404,
+        416
+      ],
+      "statusOk": [
+        200,
+        206
+      ]
+    },
+    {
+      "port": 7778,
+      "method": "GET",
+      "path": "/files/getphotouser",
+      "query": "id, m (1=mini)",
+      "auth": "cookie fkey + Redis usr_<key> + chat.checkAccessPhoto",
+      "headersOut": {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment;",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store (Nginx)"
+      },
+      "statusOk": 200,
+      "statusErr": 404
+    },
+    {
+      "port": 7778,
+      "method": "POST",
+      "path": "/files/setphotouser",
+      "auth": "cookie fkey === header token + Redis usr_<key>",
+      "limits": {
+        "partLimitBytes": 41943040,
+        "parts": [
+          "origin",
+          "mini"
+        ],
+        "mimePrefix": "image/"
+      },
+      "statusOk": 200,
+      "bodyOut": "<photoId>",
+      "statusErr": 400,
+      "rollback": "chat.delPhotoUser on error"
+    },
+    {
+      "port": 7778,
+      "method": "GET",
+      "path": "/files/getphotogroup",
+      "query": "id, groupid, m (1=mini)",
+      "auth": "cookie fkey + Redis usr_<key> + chat.getGroupExists (incl. 10m private preview of main photo)",
+      "headersOut": {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment;",
+        "X-Content-Type-Options": "nosniff"
+      },
+      "statusOk": 200,
+      "statusErr": 404
+    },
+    {
+      "port": 7778,
+      "method": "POST",
+      "path": "/files/setphotogroup",
+      "auth": "cookie fkey === header token + header groupid + Redis usr_<key>",
+      "limits": {
+        "partLimitBytes": 41943040,
+        "parts": [
+          "origin",
+          "mini"
+        ],
+        "mimePrefix": "image/"
+      },
+      "statusOk": 200,
+      "bodyOut": "<photoId>",
+      "statusErr": 400,
+      "rollback": "chat.delPhotoGroup on error"
+    },
+    {
+      "port": 7779,
+      "method": "POST",
+      "path": "/export/push",
+      "auth": "isGatewayPeer + L2->L1 secret + header X-Export-Key (48 hex) + atomic Redis GET+DEL exportTicket_<key>",
+      "limits": {
+        "maxPending": 50,
+        "waitGetMs": 60000,
+        "requestTimeout": 0
+      },
+      "controlProtocol": "ready\\n -> go\\n -> done\\n | timeout\\n | abort\\n",
+      "statusErr": [
+        403,
+        404,
+        500
+      ],
+      "statusOk": 200
+    },
+    {
+      "port": 7779,
+      "method": "HEAD",
+      "path": "/export/get",
+      "query": "key (48 hex)",
+      "statusOk": 204,
+      "headersOut": {
+        "X-Export-Ready": "1",
+        "Cache-Control": "no-store"
+      },
+      "consumesTicket": false,
+      "statusErr": 404
+    },
+    {
+      "port": 7779,
+      "method": "GET",
+      "path": "/export/get",
+      "query": "key (48 hex)",
+      "statusOk": 200,
+      "headersOut": {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": "RFC 6266 filename + filename*=UTF-8",
+        "Content-Encoding": "gzip (when gzip=true)",
+        "Cache-Control": "no-store"
+      },
+      "consumesTicket": true,
+      "statusErr": 404,
+      "errBody": "3-language plain text (ru/en/zh)"
+    }
+  ],
+  "filesHttpRoutes": [
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/get",
+      "bodyIn": "{type:\"base64\"|\"base64safe\"|\"text\"|\"binary\", path:string|string[]}",
+      "statusOk": 200,
+      "notes": "Single path returns {result,mimeType} or raw binary; array path returns {result:zipBase64}; missing file returns 200 {message}; path outside storage returns 400",
+      "statusErr": 400
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/getlong",
+      "bodyIn": "{path}",
+      "headersIn": "optional Range",
+      "statusOk": [
+        200,
+        206
+      ],
+      "statusErr": [
+        400,
+        404,
+        416
+      ],
+      "notes": "Video paths ^\\d+/\\d+/v/[0-9a-f]{8,64}$ sniff first 12 bytes (ftyp->video/mp4, 0x1a45dfa3->video/webm) + Range/206/416; other paths stream application/octet-stream attachment"
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/set",
+      "bodyIn": "{path, base64|txt, path_remove?}",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\", resultDel?}",
+      "statusErr": 400
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/setlong",
+      "headersIn": "Path",
+      "bodyIn": "raw stream",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\"}",
+      "statusErr": [
+        400,
+        500
+      ],
+      "notes": "Rust writes unique temp file + atomic rename in target dir; cleans temp on abort"
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/del",
+      "bodyIn": "{path:string|string[]}",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\"} | {message, code:-7, files:[...]}",
+      "statusErr": [
+        400,
+        500
+      ],
+      "notes": "Only route permitted for L2 in prod"
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/rename",
+      "bodyIn": "{pathOld, pathNew}",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\"} | {message}",
+      "statusErr": 400
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/files/state",
+      "bodyIn": "{path}",
+      "statusOk": 200,
+      "bodyOut": "{result:{exists:true, mimeType, ...stat}} | {result:{exists:false}}",
+      "statusErr": 400
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/dir/read",
+      "bodyIn": "{path}",
+      "statusOk": 200,
+      "bodyOut": "{files:{...}, pathSep:\"/\"}",
+      "statusErr": 400,
+      "notes": "allowRoot=true"
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/dir/add",
+      "bodyIn": "{path}",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\", pathSep:\"/\"}",
+      "statusErr": 400
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/dir/down",
+      "bodyIn": "{path}",
+      "statusOk": 200,
+      "bodyOut": "{result:zipBase64}",
+      "statusErr": 400,
+      "notes": "Streaming ZIP with entry/size limits"
+    },
+    {
+      "port": 3778,
+      "method": "POST",
+      "path": "/dir/del",
+      "bodyIn": "{path}",
+      "statusOk": 200,
+      "bodyOut": "{result:\"ok\"}",
+      "statusErr": 400
+    }
+  ],
+  "mutatingScenarios": [
+    {
+      "scenario": "Первичный вход (пароль+2FA / LDAP)",
+      "tables": [
+        "rep_users",
+        "rep_users_auth",
+        "rep_users_pwa_subscriptions",
+        "chat_logs"
+      ],
+      "transaction": "INSERT rep_users_auth + audit",
+      "redis": [
+        "auth2fa_<token> (EX 180, consume)",
+        "usr_<key> (EX SESSION_TTL_SEC)",
+        "sessions:<uid>"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [
+        "SMTP 2FA code / LDAP bind"
+      ],
+      "reconciliation": "Повторный вход создаёт новую сессию; незавершённый 2FA токен истекает за 180s"
+    },
+    {
+      "scenario": "Восстановление сессии (restoreB1)",
+      "tables": [
+        "rep_users",
+        "rep_users_auth"
+      ],
+      "transaction": "UPDATE last_active, expires_at",
+      "redis": [
+        "usr_<key> (EX SESSION_TTL_SEC)",
+        "sessions:<uid>"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [],
+      "reconciliation": "При сетевом сбое клиент повторяет challenge; недействительная подпись/отзыв очищает локальный ключ"
+    },
+    {
+      "scenario": "Отзыв сессий, смена пароля, бан/удаление пользователя, смена прав",
+      "tables": [
+        "rep_users",
+        "rep_users_auth",
+        "rep_users_rights",
+        "rep_session_sync",
+        "chat_logs"
+      ],
+      "transaction": "Единая транзакция: мутация + INSERT rep_session_sync + chat_logs",
+      "redis": [
+        "DEL usr_<key>",
+        "SREM sessions:<uid>",
+        "patchSession (Lua CAS rightsVersion)"
+      ],
+      "backgroundJobs": [
+        "session_sync (15s + reconnect + startup preload, local holds revoked/pendingRights/deletedUsers)"
+      ],
+      "externalEffects": [
+        "L1 kickUser"
+      ],
+      "reconciliation": "Локальные запреты держатся до завершения rep_session_sync; повтор задания идемпотентен"
+    },
+    {
+      "scenario": "Загрузка вложения и отправка сообщения (files/set -> registerUpload -> setMsgTxt)",
+      "tables": [
+        "chat_pending_uploads",
+        "chat_msgs",
+        "chat_msgs_state_user",
+        "chat_logs"
+      ],
+      "transaction": "setMsgTxt: атомарное потребление chat_pending_uploads + INSERT chat_msgs",
+      "redis": [
+        "usr_<key> чтение"
+      ],
+      "backgroundJobs": [
+        "pendingUploads (40s TTL, FOR UPDATE SKIP LOCKED + retry_at -> POST /files/del)"
+      ],
+      "externalEffects": [
+        "files /files/setlong",
+        "WS chatBroadcastMsg / Sync",
+        "Web Push rn=2"
+      ],
+      "reconciliation": "До registerUpload L1 удаляет пути своей попытки; после registerUpload владеет pendingUploads; после вставки сообщения клиент догружает через chatSync"
+    },
+    {
+      "scenario": "Загрузка и удаление фото пользователя / группы",
+      "tables": [
+        "rep_users_photos",
+        "chat_groups_photos",
+        "chat_logs"
+      ],
+      "transaction": "INSERT/DELETE метаданных фото + аудит",
+      "redis": [
+        "usr_<key> чтение"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [
+        "files /files/setlong (origin+mini)",
+        "files /files/del при откате"
+      ],
+      "reconciliation": "При ошибке пары изображений L1 откатывает через delPhotoUser/delPhotoGroup"
+    },
+    {
+      "scenario": "Редактирование, удаление, пересылка сообщений и реакции",
+      "tables": [
+        "chat_msgs",
+        "chat_msgs_state_user",
+        "chat_msgs_react",
+        "chat_logs"
+      ],
+      "transaction": "UPDATE/INSERT + пересчёт непрочитанных + chat_logs",
+      "redis": [
+        "usr_<key> чтение"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [
+        "WS broadcast (del/react без push; forward — 1 push)"
+      ],
+      "reconciliation": "При потере ответа клиент сверяет диапазоны через chatSync (upddate + stage=2 приоритет)"
+    },
+    {
+      "scenario": "Создание/редактирование группы/канала и управление участниками/админами",
+      "tables": [
+        "chat_groups",
+        "chat_groups_reserved_names",
+        "chat_groups_members",
+        "chat_groups_admin",
+        "chat_msgs",
+        "chat_logs"
+      ],
+      "transaction": "Проверка резерва -> lock -> INSERT/UPDATE + системное сообщение + chat_logs",
+      "redis": [
+        "setGroupAddLock<uid> (NX EX 10)"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [
+        "WS broadcast ролей и системных сообщений"
+      ],
+      "reconciliation": "Идемпотентная сверка списка контактов по reconnectSeq"
+    },
+    {
+      "scenario": "Экспорт переписки в CSV (exportMsgs)",
+      "tables": [
+        "chat_msgs (READ keyset)"
+      ],
+      "transaction": "Без долгой транзакции (короткие SELECT LIMIT 2000 с statement_timeout 120s)",
+      "redis": [
+        "exportTicket_<key> (SET EX -> MULTI GET+DEL в L1)"
+      ],
+      "backgroundJobs": [
+        "Потоковая задача с лимитом EXPORT_WORKERS"
+      ],
+      "externalEffects": [
+        "POST /export/push -> GET /export/get"
+      ],
+      "reconciliation": "Слот освобождается при done/timeout/abort/обрыве; ссылка одноразовая — при сбое формируется заново"
+    },
+    {
+      "scenario": "OLAP таблица пользователей (getTableOLAP)",
+      "tables": [
+        "rep_users",
+        "rep_tab_info",
+        "OLAP_*"
+      ],
+      "transaction": "Создание/очистка OLAP_* + запись владельца в rep_tab_info",
+      "redis": [
+        "usr_<key> чтение"
+      ],
+      "backgroundJobs": [],
+      "externalEffects": [],
+      "reconciliation": "preDelete/onlyDelete очищают старые таблицы владельца; таблицы переживают смену соединения в пуле"
+    },
+    {
+      "scenario": "Очистка файлов по TTL (cleanupUserFiles)",
+      "tables": [],
+      "transaction": "Нет (файловая система)",
+      "redis": [],
+      "backgroundJobs": [
+        "Почасовой обход <block>/<group>/<v|a|o>/<hex> старше USER_FILES_TTL_DAYS"
+      ],
+      "externalEffects": [
+        "unlink на диске"
+      ],
+      "reconciliation": "Сообщения остаются в БД, /files/get возвращает 404; каталоги не удаляются"
+    }
+  ]
+}

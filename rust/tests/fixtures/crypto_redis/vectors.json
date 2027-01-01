@@ -1,0 +1,362 @@
+{
+  "meta": {
+    "task": "0.9",
+    "generatedAtUtc": "2026-12-31T22:56:19.615Z",
+    "nodeVersion": "v22.22.0",
+    "bcryptjsVersion": "2.4.3",
+    "warning": "SYNTHETIC_TEST_VECTORS_ONLY — zero production secrets or real user data",
+    "sourceFiles": [
+      "backend_l2/forApi/sessionCrypto.js",
+      "backend_l1/services/common.js",
+      "backend_l2/services/common.js",
+      "backend_l2/forApi/auth2fa.js",
+      "backend_l2/forApi/userSessions.js",
+      "backend_l1/controllers/exportFile.js",
+      "backend_l1/controllers/authGetCaptcha.js"
+    ]
+  },
+  "bcryptVectors": [
+    {
+      "id": "ascii_2b",
+      "password": "SyntheticPass!2026",
+      "passwordUtf8Bytes": 18,
+      "hash": "$2b$10$dswcBzHWRlkrNKdD7wX6q.ToElxPR6ZVqgkRGifMq06CwaSPgH/Ii",
+      "validPasswords": [
+        "SyntheticPass!2026"
+      ],
+      "invalidPasswords": [
+        "WrongPassword!123",
+        ""
+      ],
+      "note": "Standard $2b$10 hash"
+    },
+    {
+      "id": "ascii_2a",
+      "password": "LegacyPass#2024",
+      "passwordUtf8Bytes": 15,
+      "hash": "$2a$10$VdHnwxs41mSKvtlLGGVft.yrZoQBplGscN5AQUH6k.3rXlBG6AP1G",
+      "validPasswords": [
+        "LegacyPass#2024"
+      ],
+      "invalidPasswords": [
+        "WrongPassword!123",
+        ""
+      ],
+      "note": "Legacy $2a$10 prefix compatibility"
+    },
+    {
+      "id": "unicode_cyrillic_cjk_emoji",
+      "password": "Пароль_密码_🔐2026",
+      "passwordUtf8Bytes": 28,
+      "hash": "$2b$10$oNjMQ3..gcKw4GAbQ106vOsBxnKuhYlvosGHwHwstc4iCV9./o/hS",
+      "validPasswords": [
+        "Пароль_密码_🔐2026"
+      ],
+      "invalidPasswords": [
+        "WrongPassword!123",
+        ""
+      ],
+      "note": "UTF-8 multibyte password"
+    },
+    {
+      "id": "over_72_bytes",
+      "password": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATAIL_TRUNCATED_BY_BCRYPT",
+      "passwordUtf8Bytes": 96,
+      "hash": "$2b$10$UUMuxdj0lMjrPLfAUIbRleO9tCUHr6.lvfmXty9.SCMHTIcwOJk9C",
+      "validPasswords": [
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATAIL_TRUNCATED_BY_BCRYPT",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "invalidPasswords": [
+        "WrongPassword!123",
+        "",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"
+      ],
+      "note": "bcrypt truncates at 72 UTF-8 bytes; Rust bcrypt crate must match or handle consistently"
+    }
+  ],
+  "ecdsaP256": {
+    "curve": "P-256 (prime256v1)",
+    "spkiDerByteLength": 91,
+    "pubKeySpkiBase64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+    "pubKeySpkiBase64Url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ-xt_MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg",
+    "challengeInput": {
+      "keyAuth": "synth_key_auth_0123456789abcdef0123456789abcdef",
+      "connId": "0123456789abcdef0123456789abcdef",
+      "nonce": "fedcba9876543210fedcba9876543210fedcba9876543210",
+      "ts": 1767200000000,
+      "exp": 1767200030000
+    },
+    "canonicalPayload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+    "validSignatureP1363Base64": "7nWYbUe0Swrg94bd/u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsQ==",
+    "validSignatureP1363Base64Url": "7nWYbUe0Swrg94bd_u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsQ",
+    "validSignatureHex": "ee75986d47b44b0ae0f786ddfeee31b877d90675d242d7349db20e3ae11cf103a02b3ec1f5013c43d4484665ceda911f176ed19dbaaa5c99e9f50e158f0ab1b1",
+    "negativeCases": [
+      {
+        "id": "trailing_newline_payload",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000\n",
+        "signature": "7nWYbUe0Swrg94bd/u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsQ==",
+        "expected": false
+      },
+      {
+        "id": "tampered_signature_1bit",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+        "signature": "7nWYbUe0Swrg94bd/u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsA==",
+        "expected": false
+      },
+      {
+        "id": "asn1_der_instead_of_p1363",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+        "signature": "MEQCIAC56zDez0rhOU51PsXsjNrSJB6jTRzLpiZfGzvlTnuPAiAzrR4bfQQZdEVg86arcDONxiBA7kBf5lHBWD97vg1EvQ==",
+        "expected": false
+      },
+      {
+        "id": "wrong_curve_p384",
+        "pubKey": "MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE1Xy/UWiNioNfv/BQ46wHfgiqYb070BSaioEG/fw7oUKftnS17yADfZy50xdViGul9AqZ9p0+uwEPOnujCQOE1gI1qr1vn9bD0qTGskWmWpzkDb9I0OAWjblyTYac2XAs",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+        "signature": "7nWYbUe0Swrg94bd/u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsQ==",
+        "expected": false
+      },
+      {
+        "id": "empty_signature",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+        "signature": "",
+        "expected": false
+      },
+      {
+        "id": "too_short_pubkey",
+        "pubKey": "AAAA",
+        "payload": "flow-ra-session-restore:v1\nsynth_key_auth_0123456789abcdef0123456789abcdef\n0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210\n1767200000000\n1767200030000",
+        "signature": "7nWYbUe0Swrg94bd/u4xuHfZBnXSQtc0nbIOOuEc8QOgKz7B9QE8Q9RIRmXO2pEfF27RnbqqXJnp9Q4VjwqxsQ==",
+        "expected": false
+      }
+    ],
+    "cleanUserAgentCases": [
+      {
+        "input": "  Mozilla/5.0\r\n\tChrome/140  ",
+        "expected": "Mozilla/5.0 Chrome/140"
+      },
+      {
+        "input": "   ",
+        "expected": null
+      },
+      {
+        "input": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "expected": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+      }
+    ]
+  },
+  "fkeyHmac": {
+    "syntheticSecretHex": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "cookieName": "fkey",
+    "maxCookieLength": 133,
+    "maxKeyLengthExclusive": 90,
+    "tagLength": 43,
+    "validCases": [
+      {
+        "key": "synth_session_key_1234567890abcdef",
+        "tag": "KkouUDj6XNpxxLoik2-pNxFEvLhsgLmEC2x7vmYiuZg",
+        "cookie": "synth_session_key_1234567890abcdef.KkouUDj6XNpxxLoik2-pNxFEvLhsgLmEC2x7vmYiuZg",
+        "cookieLength": 78
+      },
+      {
+        "key": "a.b.c_key_with_dots_42",
+        "tag": "LDCvJPOZptFjeAfyslrpSh96OnSmxOdblpcv3HPIOYY",
+        "cookie": "a.b.c_key_with_dots_42.LDCvJPOZptFjeAfyslrpSh96OnSmxOdblpcv3HPIOYY",
+        "cookieLength": 66
+      },
+      {
+        "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "tag": "YsVxtafkdJ5PC-TQbszbBvlyGkXACprwcEGjcP0G4f8",
+        "cookie": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.YsVxtafkdJ5PC-TQbszbBvlyGkXACprwcEGjcP0G4f8",
+        "cookieLength": 133
+      }
+    ],
+    "invalidCases": [
+      {
+        "id": "missing_secret",
+        "secret": "",
+        "cookie": "synth_session_key_1234567890abcdef.KkouUDj6XNpxxLoik2-pNxFEvLhsgLmEC2x7vmYiuZg",
+        "expected": null
+      },
+      {
+        "id": "wrong_secret",
+        "secret": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "cookie": "synth_session_key_1234567890abcdef.KkouUDj6XNpxxLoik2-pNxFEvLhsgLmEC2x7vmYiuZg",
+        "expected": null
+      },
+      {
+        "id": "tampered_tag",
+        "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "cookie": "synth_session_key_1234567890abcdef.KkouUDj6XNpxxLoik2-pNxFEvLhsgLmEC2x7vmYiuZA",
+        "expected": null
+      },
+      {
+        "id": "raw_key_without_tag",
+        "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "cookie": "synth_session_key_1234567890abcdef",
+        "expected": null
+      },
+      {
+        "id": "key_len_90_split_boundary",
+        "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "cookie": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.dcLFMRKUU5wOfDUFQhWYsOibpcggVRm4JVmRGfiQpo8",
+        "expected": null
+      },
+      {
+        "id": "leading_dot_empty_key",
+        "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "cookie": ".AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expected": null
+      },
+      {
+        "id": "tag_len_42",
+        "secret": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "cookie": "synth_session_key_1234567890abcdef.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expected": null
+      }
+    ]
+  },
+  "redisSchemas": {
+    "usr_session": {
+      "keyPattern": "usr_<keySocket>",
+      "redisType": "STRING (JSON)",
+      "ttlSecondsDefault": 2592000,
+      "ttlMinSeconds": 60,
+      "activeExample": {
+        "ip": "192.0.2.10",
+        "id": 42,
+        "login": "demo_user",
+        "fio": "Иванов Иван",
+        "email": "demo@example.invalid",
+        "phone": "null",
+        "sex": 1,
+        "birthday": "1990-01-15",
+        "last_menu": "home",
+        "existPP": true,
+        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rights": [
+          {
+            "RIGHT_ID": 1004,
+            "RIGHT_NAME": "db.rightAdmin",
+            "RIGHT_SYSNAME": "Admin"
+          }
+        ],
+        "rightsVersion": 3,
+        "authId": 1001,
+        "keyu": "synth_session_key_1234567890abcdef",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "lang": "ru"
+      },
+      "draftPendingExample": {
+        "id": 42,
+        "authId": 1001,
+        "keyu": "synth_session_key_1234567890abcdef",
+        "pubKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbLWmWa9kTM50RwMSY4eikSCuvQhlrGPL6uqsdJ+xt/MxASyBYSgMzlcYr4nFAgNGC1vvGSdQVYlClVHYlhsrAg==",
+        "lang": "ru",
+        "pending": true,
+        "rights": false
+      },
+      "notes": [
+        "rights is either Array<{RIGHT_ID,RIGHT_NAME,RIGHT_SYSNAME}> or boolean false when user has no rights / pendingRights override.",
+        "pending:true blocks getUserRedis (returns false) until activateSession clears pending (key omitted via JSON.stringify with undefined).",
+        "patchSession updates via Lua EVAL XX KEEPTTL or XX EX with up to 5 CAS retries; monotonic rightsVersion."
+      ]
+    },
+    "sessions_index": {
+      "keyPattern": "sessions:<user_id>",
+      "redisType": "SET",
+      "ttlSecondsDefault": 2592000,
+      "membersExample": [
+        "*",
+        "synth_session_key_1234567890abcdef"
+      ],
+      "notes": [
+        "Marker \"*\" indicates full index hydrated from PostgreSQL rep_users_auth."
+      ]
+    },
+    "auth2fa": {
+      "keyPattern": "auth2fa_<32-hex-token>",
+      "redisType": "HASH",
+      "ttlSeconds": 180,
+      "maxTries": 5,
+      "codeLength": 6,
+      "fieldsExample": {
+        "userId": "42",
+        "code": "012345",
+        "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tries": "0",
+        "time": "1767200000000"
+      },
+      "luaReturnCodes": {
+        "expired": "[-1]",
+        "ok": "[0, userId, version] (and DEL key)",
+        "wrong": "[tries] (DEL key if tries >= maxTries)"
+      }
+    },
+    "roomBanC": {
+      "keyPattern": "roomBanC_<callId>_<userId>",
+      "redisType": "STRING",
+      "valueExample": "1",
+      "ttlSeconds": 86400,
+      "notes": [
+        "Per-call room kick ban; deleted on call end."
+      ]
+    },
+    "roomBanH": {
+      "keyPattern": "roomBanH_<ownerId>_<userId>",
+      "redisType": "STRING",
+      "valueExample": "1",
+      "ttlSeconds": 3600,
+      "notes": [
+        "1-hour personal room ban."
+      ]
+    },
+    "exportTicket": {
+      "keyPattern": "exportTicket_<48-hex-fileKey>",
+      "redisType": "STRING (JSON)",
+      "ttlSeconds": 60,
+      "valueExample": {
+        "userId": 42,
+        "fileName": "Переписка все чаты 2026-12-31 18-00.csv",
+        "fileNameAscii": "messages all 2026-12-31 18-00.csv",
+        "gzip": true
+      },
+      "notes": [
+        "Single-use: L1 exportFile.push consumes via MULTI GET + DEL."
+      ]
+    },
+    "b1Key": {
+      "keyPattern": "b1Key",
+      "redisType": "STRING",
+      "notes": [
+        "Set by L1 main on Redis ready; checked by privileged L2 *B1 methods."
+      ]
+    },
+    "captcha": {
+      "keyPattern": "captcha_<64-hex-key>",
+      "redisType": "STRING (JSON)",
+      "ttlSeconds": 1200,
+      "valueExample": {
+        "type": 1,
+        "ip": "192.0.2.10",
+        "time": 12345.67,
+        "text": "AB2CD"
+      },
+      "rateLimitKeyPattern": "captcha_b_<ip>",
+      "rateLimitTtlSeconds": 3,
+      "triesCounterPattern": "captcha_t_<64-hex-key> (up to 3 tries in authGen.js)"
+    },
+    "authBruteForceAndLocks": {
+      "ipInfoKey": "ipinfo_<ip> (STRING \"1<count>\" or \"2\" blocked; EX countSecondBlock)",
+      "ipInfoLock": "ipinfo_bk_<ip> (SET NX EX 90)",
+      "setGroupAddLock": "setGroupAddLock<userId> (SET <token> NX EX 10)",
+      "ldapUserLock": "ldapUserLock_<loginLower> (SET <token> NX EX ...)",
+      "emailChangeAllowed": "emailChangeAllowed_<authId> (STRING <email>, EX 1800)"
+    }
+  }
+}

@@ -1,0 +1,477 @@
+{
+  "meta": {
+    "task": "0.10",
+    "section": "files",
+    "generatedAtUtc": "2026-12-31T22:57:42.486Z",
+    "nodeVersion": "v22.22.0",
+    "fileTypeVersion": "22.4.0",
+    "sourceFiles": [
+      "backend_l1/controllers/filesSet.js",
+      "backend_l1/services/multipart.js",
+      "backend_l1/services/uploadPhoto.js",
+      "files/controllers/filesGetLong.js"
+    ]
+  },
+  "rules": {
+    "mimeByExtCount": 55,
+    "forbiddenExtCount": 38,
+    "noValidMimeCount": 22,
+    "sniffBytes": 8192,
+    "attachmentMaxBytes": 10485760,
+    "photoMaxBytes": 41943040
+  },
+  "vectors": [
+    {
+      "id": "empty_txt",
+      "sampleFile": "samples/empty.txt",
+      "byteLength": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "uploadFileName": "empty.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "writeFile",
+        "reason": "empty_file",
+        "ext": "text/plain",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "0-byte upload rejected by multipart writeFile"
+    },
+    {
+      "id": "short_txt",
+      "sampleFile": "samples/short.txt",
+      "byteLength": 5,
+      "sha256": "185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969",
+      "uploadFileName": "note.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "text/plain",
+        "detectedMime": null,
+        "finalMime": "text/plain"
+      },
+      "note": "Short plain text (no magic -> fallback to ext text/plain)"
+    },
+    {
+      "id": "valid_png",
+      "sampleFile": "samples/pixel.png",
+      "byteLength": 69,
+      "sha256": "567e3611094b537115a14c3a314014e8dfcb2b6e993ede8b2da85be93f200849",
+      "uploadFileName": "pixel.png",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "image/png",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "image/png",
+        "detectedMime": "image/png",
+        "finalMime": "image/png"
+      },
+      "note": "Valid 1x1 PNG"
+    },
+    {
+      "id": "valid_jpeg_photo",
+      "sampleFile": "samples/tiny.jpg",
+      "byteLength": 22,
+      "sha256": "d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab",
+      "uploadFileName": "origin",
+      "uploadType": "photo",
+      "fileTypeDetectedMime": "image/jpeg",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "finalMime": "image/jpeg"
+      },
+      "note": "Valid JPEG for /files/setphotouser or /files/setphotogroup (extensionless part name \"origin\")"
+    },
+    {
+      "id": "valid_pdf",
+      "sampleFile": "samples/doc.pdf",
+      "byteLength": 45,
+      "sha256": "5a838678058f6de375e8635b5f2fea47a4e5f07cb1a882a44b10f39abc6f34ff",
+      "uploadFileName": "doc.pdf",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/pdf",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "application/pdf",
+        "detectedMime": "application/pdf",
+        "finalMime": "application/pdf"
+      },
+      "note": "Valid minimal PDF"
+    },
+    {
+      "id": "mp4_video_msg_no_ext",
+      "sampleFile": "samples/vid_mp4_noext",
+      "byteLength": 24,
+      "sha256": "c8c5af84ac765d911a9ab05bc9a19d15d0b1bc5cf0654eff4469ce536410654e",
+      "uploadFileName": "video_note",
+      "uploadType": "v",
+      "fileTypeDetectedMime": "video/mp4",
+      "filesGetLongVideoType12": "video/mp4",
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": null,
+        "detectedMime": "video/mp4",
+        "finalMime": "video/mp4"
+      },
+      "note": "Extensionless MP4 video message (detected by file-type & filesGetLong 12B ftyp)"
+    },
+    {
+      "id": "webm_video_msg_no_ext",
+      "sampleFile": "samples/vid_webm_noext",
+      "byteLength": 36,
+      "sha256": "52abd50f38424d8fca90b3e57a93f88fc9de6b677ca387c4f8ae5e8aa205869a",
+      "uploadFileName": "video_note",
+      "uploadType": "v",
+      "fileTypeDetectedMime": "video/webm",
+      "filesGetLongVideoType12": "video/webm",
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": null,
+        "detectedMime": "video/webm",
+        "finalMime": "video/webm"
+      },
+      "note": "Extensionless WebM video message (detected by file-type & filesGetLong 12B EBML)"
+    },
+    {
+      "id": "ogg_audio_msg",
+      "sampleFile": "samples/voice.ogg",
+      "byteLength": 47,
+      "sha256": "2f32478920b85be3aeacfe9b24b0ab553e03774e90ffdbd05040ab41ccb97c50",
+      "uploadFileName": "voice.ogg",
+      "uploadType": "a",
+      "fileTypeDetectedMime": "audio/ogg; codecs=opus",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "audio/ogg",
+        "detectedMime": "audio/ogg; codecs=opus",
+        "finalMime": "audio/ogg; codecs=opus"
+      },
+      "note": "Valid OGG Opus audio message"
+    },
+    {
+      "id": "truncated_png_named_png",
+      "sampleFile": "samples/trunc_png.bin",
+      "byteLength": 4,
+      "sha256": "0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543",
+      "uploadFileName": "broken.png",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "image/png",
+        "detectedMime": null,
+        "finalMime": "image/png"
+      },
+      "note": "Truncated 4B PNG: file-type returns undefined, falls back to ext image/png for type=o"
+    },
+    {
+      "id": "truncated_png_as_photo",
+      "sampleFile": "samples/trunc_png.bin",
+      "byteLength": 4,
+      "sha256": "0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543",
+      "uploadFileName": "origin",
+      "uploadType": "photo",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "not_image",
+        "finalMime": null
+      },
+      "note": "Truncated 4B PNG as user/group photo: rejected because file-type returns undefined (photo requires detected image/*)"
+    },
+    {
+      "id": "truncated_mp4_8b",
+      "sampleFile": "samples/trunc_mp4.bin",
+      "byteLength": 8,
+      "sha256": "d9f1cb99ee21291800d5e62bd9bca07850461d7d8096afc4150a52dc8554d49f",
+      "uploadFileName": "clip",
+      "uploadType": "v",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "unknown_mime",
+        "ext": null,
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "8B truncated MP4: rejected for type=v and filesGetLong videoType returns null (<12B)"
+    },
+    {
+      "id": "wrong_ext_png_as_txt",
+      "sampleFile": "samples/pixel.png",
+      "byteLength": 69,
+      "sha256": "567e3611094b537115a14c3a314014e8dfcb2b6e993ede8b2da85be93f200849",
+      "uploadFileName": "disguised.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "image/png",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "text/plain",
+        "detectedMime": "image/png",
+        "finalMime": "image/png"
+      },
+      "note": "PNG content with .txt extension: detected image/png wins over ext text/plain"
+    },
+    {
+      "id": "wrong_ext_png_as_video",
+      "sampleFile": "samples/pixel.png",
+      "byteLength": 69,
+      "sha256": "567e3611094b537115a14c3a314014e8dfcb2b6e993ede8b2da85be93f200849",
+      "uploadFileName": "fake.mp4",
+      "uploadType": "v",
+      "fileTypeDetectedMime": "image/png",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "upload_type_mismatch",
+        "ext": "video/mp4",
+        "detectedMime": "image/png",
+        "finalMime": "image/png"
+      },
+      "note": "PNG content uploaded as type=v: detected image/png fails video/* check"
+    },
+    {
+      "id": "ole2_cfb_as_doc",
+      "sampleFile": "samples/ole2_cfb.bin",
+      "byteLength": 512,
+      "sha256": "a899fb4496afa7230c378d5be03cf3461990994993110fd2dad3257111081275",
+      "uploadFileName": "legacy.doc",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/x-cfb",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "application/msword",
+        "detectedMime": "application/x-cfb",
+        "finalMime": "application/x-cfb"
+      },
+      "note": "OLE2 application/x-cfb with .doc extension MUST BE ALLOWED (legacy Office shares CFB with MSI)"
+    },
+    {
+      "id": "ole2_cfb_as_msi",
+      "sampleFile": "samples/ole2_cfb.bin",
+      "byteLength": 512,
+      "sha256": "a899fb4496afa7230c378d5be03cf3461990994993110fd2dad3257111081275",
+      "uploadFileName": "installer.msi",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/x-cfb",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "prepare",
+        "reason": "forbidden_extension",
+        "ext": "forbidden",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "OLE2 application/x-cfb with .msi extension MUST BE REJECTED by forbiddenExt"
+    },
+    {
+      "id": "elf_disguised_as_png",
+      "sampleFile": "samples/elf.bin",
+      "byteLength": 64,
+      "sha256": "55c85773d3c223f2125432448b45faef391c9a320d6faedb07eea68e1cb997d0",
+      "uploadFileName": "avatar.png",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/x-elf",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "blocked_mime",
+        "ext": "image/png",
+        "detectedMime": "application/x-elf",
+        "finalMime": "application/x-elf"
+      },
+      "note": "Linux ELF binary disguised as .png: detected application/x-elf rejected by noValid"
+    },
+    {
+      "id": "pe_disguised_as_txt",
+      "sampleFile": "samples/pe.bin",
+      "byteLength": 256,
+      "sha256": "6eee691dc769f52f8974f88253e9088ee22b288bcc059f9e39fe582f76aa6214",
+      "uploadFileName": "readme.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/x-msdownload",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "blocked_mime",
+        "ext": "text/plain",
+        "detectedMime": "application/x-msdownload",
+        "finalMime": "application/x-msdownload"
+      },
+      "note": "Windows PE/MZ executable disguised as .txt: detected application/x-msdownload rejected by noValid"
+    },
+    {
+      "id": "forbidden_ext_sh",
+      "sampleFile": "samples/short.txt",
+      "byteLength": 5,
+      "sha256": "185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969",
+      "uploadFileName": "script.sh",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "prepare",
+        "reason": "forbidden_extension",
+        "ext": "forbidden",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "Forbidden extension .sh rejected in prepare even for plain text"
+    },
+    {
+      "id": "forbidden_ext_js",
+      "sampleFile": "samples/short.txt",
+      "byteLength": 5,
+      "sha256": "185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969",
+      "uploadFileName": "payload.js",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "prepare",
+        "reason": "forbidden_extension",
+        "ext": "forbidden",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "Forbidden extension .js rejected in prepare"
+    },
+    {
+      "id": "forbidden_ext_exe",
+      "sampleFile": "samples/pixel.png",
+      "byteLength": 69,
+      "sha256": "567e3611094b537115a14c3a314014e8dfcb2b6e993ede8b2da85be93f200849",
+      "uploadFileName": "image.exe",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "image/png",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "prepare",
+        "reason": "forbidden_extension",
+        "ext": "forbidden",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "Forbidden extension .exe rejected in prepare even if payload is valid PNG"
+    },
+    {
+      "id": "reg_disguised_as_txt",
+      "sampleFile": "samples/reg.txt",
+      "byteLength": 75,
+      "sha256": "e1b0c9c4ede601b35483a40a6d4629ea2b543eb9914efb6d7cf310a67db6cf6e",
+      "uploadFileName": "settings.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": true,
+        "stage": "validate",
+        "reason": "ok",
+        "ext": "text/plain",
+        "detectedMime": null,
+        "finalMime": "text/plain"
+      },
+      "note": "Windows .reg text disguised as .txt: checked against actual file-type output"
+    },
+    {
+      "id": "reg_utf16_disguised_as_txt",
+      "sampleFile": "samples/reg_utf16.bin",
+      "byteLength": 152,
+      "sha256": "5baf13fff67490f1efbd1567b2091299ecd063ebc93a261a37a5246d7b47c5a5",
+      "uploadFileName": "settings_u16.txt",
+      "uploadType": "o",
+      "fileTypeDetectedMime": "application/x-ms-regedit",
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "blocked_mime",
+        "ext": "text/plain",
+        "detectedMime": "application/x-ms-regedit",
+        "finalMime": "application/x-ms-regedit"
+      },
+      "note": "Windows UTF-16LE .reg disguised as .txt: detected application/x-ms-regedit by file-type 22 -> rejected by noValid"
+    },
+    {
+      "id": "reg_with_reg_ext",
+      "sampleFile": "samples/reg.txt",
+      "byteLength": 75,
+      "sha256": "e1b0c9c4ede601b35483a40a6d4629ea2b543eb9914efb6d7cf310a67db6cf6e",
+      "uploadFileName": "settings.reg",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "prepare",
+        "reason": "forbidden_extension",
+        "ext": "forbidden",
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "Forbidden extension .reg rejected in prepare"
+    },
+    {
+      "id": "unknown_ext_unknown_bytes",
+      "sampleFile": "samples/unknown.bin",
+      "byteLength": 16,
+      "sha256": "5dfbabeedf318bf33c0927c43d7630f51b82f351740301354fa3d7fc51f0132e",
+      "uploadFileName": "archive.xyz",
+      "uploadType": "o",
+      "fileTypeDetectedMime": null,
+      "filesGetLongVideoType12": null,
+      "expected": {
+        "accepted": false,
+        "stage": "validate",
+        "reason": "unknown_mime",
+        "ext": null,
+        "detectedMime": null,
+        "finalMime": null
+      },
+      "note": "Unknown extension + unknown bytes -> mime=null -> rejected"
+    }
+  ]
+}

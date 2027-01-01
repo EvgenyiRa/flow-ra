@@ -1,0 +1,520 @@
+{
+  "meta": {
+    "task": "0.8",
+    "generatedAtUtc": "2026-12-31T22:56:18.449Z",
+    "nodeVersion": "v22.22.0",
+    "msgpackrVersion": "1.12.1",
+    "sourceFiles": [
+      "backend_l1/services/webSocket.js",
+      "backend_l2/services/webSocketClient.js",
+      "frontend/src/ws.js"
+    ]
+  },
+  "encodingRules": {
+    "jsSafeIntMin": -9007199254740991,
+    "jsSafeIntMax": 9007199254740991,
+    "int32Range": [
+      -2147483648,
+      2147483647
+    ],
+    "uint32Range": [
+      0,
+      4294967295
+    ],
+    "nonInt32SafeIntEncoding": "float64 (0xcb) — NEVER int64 (0xd3) or uint64 (0xcf) because msgpackr decodes 64-bit ints to JS bigint",
+    "binaryWsFrameFormat": "[u32 BE headerLen][UTF-8 header][MessagePack payload]",
+    "wsCloseReasonMaxBytes": 123
+  },
+  "integerVectors": [
+    {
+      "id": "zero",
+      "value": 0,
+      "jsType": "number",
+      "firstByteHex": "0x00",
+      "msgpackHex": "00",
+      "byteLength": 1,
+      "note": "positive fixint 0x00"
+    },
+    {
+      "id": "neg_one",
+      "value": -1,
+      "jsType": "number",
+      "firstByteHex": "0xff",
+      "msgpackHex": "ff",
+      "byteLength": 1,
+      "note": "negative fixint 0xff"
+    },
+    {
+      "id": "fixint_max",
+      "value": 127,
+      "jsType": "number",
+      "firstByteHex": "0x7f",
+      "msgpackHex": "7f",
+      "byteLength": 1,
+      "note": "max positive fixint 0x7f"
+    },
+    {
+      "id": "uint8_min",
+      "value": 128,
+      "jsType": "number",
+      "firstByteHex": "0xcc",
+      "msgpackHex": "cc80",
+      "byteLength": 2,
+      "note": "uint8 0xcc"
+    },
+    {
+      "id": "neg_fixint_min",
+      "value": -32,
+      "jsType": "number",
+      "firstByteHex": "0xe0",
+      "msgpackHex": "e0",
+      "byteLength": 1,
+      "note": "min negative fixint 0xe0"
+    },
+    {
+      "id": "int8_min",
+      "value": -128,
+      "jsType": "number",
+      "firstByteHex": "0xd0",
+      "msgpackHex": "d080",
+      "byteLength": 2,
+      "note": "int8 0xd0"
+    },
+    {
+      "id": "int16_max",
+      "value": 32767,
+      "jsType": "number",
+      "firstByteHex": "0xcd",
+      "msgpackHex": "cd7fff",
+      "byteLength": 3,
+      "note": "uint16 0xcd"
+    },
+    {
+      "id": "int16_min",
+      "value": -32768,
+      "jsType": "number",
+      "firstByteHex": "0xd1",
+      "msgpackHex": "d18000",
+      "byteLength": 3,
+      "note": "int16 0xd1"
+    },
+    {
+      "id": "int32_max",
+      "value": 2147483647,
+      "jsType": "number",
+      "firstByteHex": "0xce",
+      "msgpackHex": "ce7fffffff",
+      "byteLength": 5,
+      "note": "2^31 - 1 (uint32/int32 boundary)"
+    },
+    {
+      "id": "int32_min",
+      "value": -2147483648,
+      "jsType": "number",
+      "firstByteHex": "0xd2",
+      "msgpackHex": "d280000000",
+      "byteLength": 5,
+      "note": "-2^31 (min int32)"
+    },
+    {
+      "id": "below_int32_min",
+      "value": -2147483649,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cbc1e0000000200000",
+      "byteLength": 9,
+      "note": "-2^31 - 1 (CRITICAL: must encode as float64 0xcb, NOT int64 0xd3!)"
+    },
+    {
+      "id": "above_int32_max",
+      "value": 2147483648,
+      "jsType": "number",
+      "firstByteHex": "0xce",
+      "msgpackHex": "ce80000000",
+      "byteLength": 5,
+      "note": "2^31 (uint32 0xce)"
+    },
+    {
+      "id": "uint32_max",
+      "value": 4294967295,
+      "jsType": "number",
+      "firstByteHex": "0xce",
+      "msgpackHex": "ceffffffff",
+      "byteLength": 5,
+      "note": "2^32 - 1 (max uint32 0xce)"
+    },
+    {
+      "id": "above_uint32_max",
+      "value": 4294967296,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cb41f0000000000000",
+      "byteLength": 9,
+      "note": "2^32 (CRITICAL: must encode as float64 0xcb, NOT uint64 0xcf!)"
+    },
+    {
+      "id": "js_max_safe_int",
+      "value": 9007199254740991,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cb433fffffffffffff",
+      "byteLength": 9,
+      "note": "2^53 - 1 (Number.MAX_SAFE_INTEGER -> float64 0xcb)"
+    },
+    {
+      "id": "js_min_safe_int",
+      "value": -9007199254740991,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cbc33fffffffffffff",
+      "byteLength": 9,
+      "note": "-(2^53 - 1) (Number.MIN_SAFE_INTEGER -> float64 0xcb)"
+    },
+    {
+      "id": "float_fraction",
+      "value": 12.5,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cb4029000000000000",
+      "byteLength": 9,
+      "note": "float64 fractional number"
+    },
+    {
+      "id": "float_negative_fraction",
+      "value": -0.25,
+      "jsType": "number",
+      "firstByteHex": "0xcb",
+      "msgpackHex": "cbbfd0000000000000",
+      "byteLength": 9,
+      "note": "float64 negative fraction"
+    }
+  ],
+  "bigintTraps": [
+    {
+      "id": "trap_uint64_2pow32",
+      "rawMsgpackHex": "cf0000000100000000",
+      "expectedDecodedType": "bigint",
+      "expectedBigIntStr": "4294967296",
+      "note": "MessagePack uint64 (0xcf) decodes to JS bigint in msgpackr -> breaks frontend!"
+    },
+    {
+      "id": "trap_int64_neg_2pow31_minus_1",
+      "rawMsgpackHex": "d3ffffffff7fffffff",
+      "expectedDecodedType": "bigint",
+      "expectedBigIntStr": "-2147483649",
+      "note": "MessagePack int64 (0xd3) decodes to JS bigint in msgpackr -> breaks frontend!"
+    },
+    {
+      "id": "trap_uint64_max_safe",
+      "rawMsgpackHex": "cf001fffffffffffff",
+      "expectedDecodedType": "bigint",
+      "expectedBigIntStr": "9007199254740991",
+      "note": "MessagePack uint64 for 2^53-1 decodes to JS bigint in msgpackr; Rust MUST emit float64 0xcb instead."
+    }
+  ],
+  "unsafeRangeVectors": [
+    {
+      "id": "above_max_safe_int",
+      "decimal": "9007199254740992",
+      "note": "2^53 — must be rejected by Rust JsNumber encoder"
+    },
+    {
+      "id": "below_min_safe_int",
+      "decimal": "-9007199254740992",
+      "note": "-2^53 — must be rejected by Rust JsNumber encoder"
+    },
+    {
+      "id": "numeric19_max",
+      "decimal": "9999999999999999999",
+      "note": "PostgreSQL NUMERIC(19) > i64::MAX / safe JS integer — must fail explicitly"
+    },
+    {
+      "id": "i64_max",
+      "decimal": "9223372036854775807",
+      "note": "i64::MAX — outside JS safe range"
+    },
+    {
+      "id": "i64_min",
+      "decimal": "-9223372036854775808",
+      "note": "i64::MIN — outside JS safe range"
+    }
+  ],
+  "structureVectors": [
+    {
+      "id": "null_vs_omitted",
+      "kind": "object",
+      "value": {
+        "present": 1,
+        "explicitNull": null,
+        "nested": {
+          "emptyStr": "",
+          "emptyArr": [],
+          "emptyObj": {}
+        }
+      },
+      "msgpackHex": "de0003a770726573656e7401ac6578706c696369744e756c6cc0a66e6573746564de0003a8656d707479537472a0a8656d70747941727290a8656d7074794f626ade0000",
+      "byteLength": 68,
+      "note": "Explicit null key present with 0xc0; omitted keys absent from map"
+    },
+    {
+      "id": "bool_and_false_result",
+      "kind": "object",
+      "value": {
+        "data": false
+      },
+      "msgpackHex": "de0001a464617461c2",
+      "byteLength": 9,
+      "note": "Standard L2/L1 false denial envelope"
+    },
+    {
+      "id": "error_i18n_envelope",
+      "kind": "object",
+      "value": {
+        "data": {
+          "err": "srv.badParam|{\"field\":\"name\",\"max\":100}"
+        }
+      },
+      "msgpackHex": "de0001a464617461de0001a3657272d9277372762e626164506172616d7c7b226669656c64223a226e616d65222c226d6178223a3130307d",
+      "byteLength": 56,
+      "note": "L2 i18n error inside msgpack data envelope"
+    },
+    {
+      "id": "l1_method_error_envelope",
+      "kind": "object",
+      "value": {
+        "error": "srv.methodError"
+      },
+      "msgpackHex": "de0001a56572726f72af7372762e6d6574686f644572726f72",
+      "byteLength": 25,
+      "note": "L1 transport-level error envelope"
+    },
+    {
+      "id": "utf8_cyrillic_cjk_emoji",
+      "kind": "object",
+      "value": {
+        "txt": "Привет, мир! 你好世界 👋🚀 ёЁ",
+        "lang": "ru"
+      },
+      "msgpackHex": "de0002a3747874d930d09fd180d0b8d0b2d0b5d1822c20d0bcd0b8d1802120e4bda0e5a5bde4b896e7958c20f09f918bf09f9a8020d191d081a46c616e67a27275",
+      "byteLength": 65,
+      "note": "Multibyte UTF-8 strings (2B, 3B, 4B)"
+    },
+    {
+      "id": "binary_uint8array",
+      "kind": "bin",
+      "value": {
+        "binHex": "00017f80feffdeadbeef"
+      },
+      "msgpackHex": "de0001a362696ec40a00017f80feffdeadbeef",
+      "byteLength": 19,
+      "note": "Binary payload encoded as MessagePack bin8 (0xc4)"
+    },
+    {
+      "id": "sql_timestamptz_text_utc",
+      "kind": "object",
+      "value": {
+        "id": 4294967297,
+        "insdate": "2026-12-31 12:34:56.123456+00",
+        "upddate": "2026-12-31 12:35:01.000001+00",
+        "isoJson": "2026-12-31T12:34:56.123Z"
+      },
+      "msgpackHex": "de0004a26964cb41f0000000100000a7696e7364617465bd323032362d31322d33312031323a33343a35362e3132333435362b3030a775706464617465bd323032362d31322d33312031323a33353a30312e3030303030312b3030a769736f4a736f6eb8323032362d31322d33315431323a33343a35362e3132335a",
+      "byteLength": 124,
+      "note": "PG timestamptz::text preserves +00 suffix and microsecond precision as UTF-8 string; id > uint32 as float64"
+    },
+    {
+      "id": "js_date_with_ms",
+      "kind": "date",
+      "value": {
+        "iso": "2026-12-31T12:34:56.789Z",
+        "epochMs": 1798720496789
+      },
+      "msgpackHex": "de0001a27473d7ffbc1cbd006b364bf0",
+      "byteLength": 16,
+      "note": "JS Date with milliseconds -> MessagePack timestamp ext -1 (timestamp 64: 0xd7 0xff)"
+    },
+    {
+      "id": "js_date_whole_sec",
+      "kind": "date",
+      "value": {
+        "iso": "2026-06-15T08:00:00.000Z",
+        "epochMs": 1781510400000
+      },
+      "msgpackHex": "de0001a27473d6ff6a2fb100",
+      "byteLength": 12,
+      "note": "JS Date with 0 ms -> MessagePack timestamp 32 (0xd6 0xff)"
+    },
+    {
+      "id": "js_date_epoch_zero",
+      "kind": "date",
+      "value": {
+        "iso": "1970-01-01T00:00:00.000Z",
+        "epochMs": 0
+      },
+      "msgpackHex": "de0001a27473d6ff00000000",
+      "byteLength": 12,
+      "note": "JS Date at Unix epoch 0 -> MessagePack timestamp 32"
+    },
+    {
+      "id": "chat_msg_row_realistic",
+      "kind": "object",
+      "value": {
+        "data": [
+          {
+            "id": 9007199254740990,
+            "chat_groups_id": 42,
+            "autor_id": 101,
+            "type": 1,
+            "txt": "Тест <script>1</script>",
+            "insdate": "2026-12-31 18:00:00.654321+00",
+            "upddate": null,
+            "stage": 1,
+            "parent_type": null,
+            "parent_id": null,
+            "state": 2,
+            "react": []
+          }
+        ]
+      },
+      "msgpackHex": "de0001a46461746191de000ca26964cb433ffffffffffffeae636861745f67726f7570735f69642aa86175746f725f696465a47479706501a3747874bbd0a2d0b5d181d182203c7363726970743e313c2f7363726970743ea7696e7364617465bd323032362d31322d33312031383a30303a30302e3635343332312b3030a775706464617465c0a5737461676501ab706172656e745f74797065c0a9706172656e745f6964c0a5737461746502a5726561637490",
+      "byteLength": 180,
+      "note": "Realistic chat.getMsgs item with large safe id, null optional fields, and PG UTC microsecond text"
+    }
+  ],
+  "wsFrameVectors": [
+    {
+      "id": "methodRes_ok",
+      "header": "methodRes,123.45abc",
+      "headerByteLen": 19,
+      "payload": {
+        "data": {
+          "ok": true,
+          "cnt": 5
+        }
+      },
+      "payloadMsgpackHex": "de0001a464617461de0002a26f6bc3a3636e7405",
+      "frameHex": "000000136d6574686f645265732c3132332e3435616263de0001a464617461de0002a26f6bc3a3636e7405",
+      "frameByteLen": 43,
+      "note": "Standard browser RPC response binary frame"
+    },
+    {
+      "id": "methodRes_false",
+      "header": "methodRes,99",
+      "headerByteLen": 12,
+      "payload": {
+        "data": false
+      },
+      "payloadMsgpackHex": "de0001a464617461c2",
+      "frameHex": "0000000c6d6574686f645265732c3939de0001a464617461c2",
+      "frameByteLen": 25,
+      "note": "Denied/empty RPC response"
+    },
+    {
+      "id": "methodRes_error",
+      "header": "methodRes,100",
+      "headerByteLen": 13,
+      "payload": {
+        "error": "srv.methodError"
+      },
+      "payloadMsgpackHex": "de0001a56572726f72af7372762e6d6574686f644572726f72",
+      "frameHex": "0000000d6d6574686f645265732c313030de0001a56572726f72af7372762e6d6574686f644572726f72",
+      "frameByteLen": 42,
+      "note": "L1 transport/timeout error frame"
+    },
+    {
+      "id": "authRes_minimal",
+      "header": "authRes",
+      "headerByteLen": 7,
+      "payload": {
+        "data": {
+          "res": true,
+          "keyAuth": "synthetic_key_auth_0001",
+          "filesKey": "synthetic_key_auth_0001.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "rtcH264Off": false,
+          "methods": [
+            "auth.del",
+            "chat.getContacts",
+            "webRtc"
+          ]
+        }
+      },
+      "payloadMsgpackHex": "de0001a464617461de0005a3726573c3a76b657941757468b773796e7468657469635f6b65795f617574685f30303031a866696c65734b6579d94373796e7468657469635f6b65795f617574685f303030312e41414141414141414141414141414141414141414141414141414141414141414141414141414141414141aa727463483236344f6666c2a76d6574686f647393a8617574682e64656cb0636861742e676574436f6e7461637473a6776562527463",
+      "frameHex": "0000000761757468526573de0001a464617461de0005a3726573c3a76b657941757468b773796e7468657469635f6b65795f617574685f30303031a866696c65734b6579d94373796e7468657469635f6b65795f617574685f303030312e41414141414141414141414141414141414141414141414141414141414141414141414141414141414141aa727463483236344f6666c2a76d6574686f647393a8617574682e64656cb0636861742e676574436f6e7461637473a6776562527463",
+      "frameByteLen": 191,
+      "note": "Minimal authRes frame"
+    },
+    {
+      "id": "gateway_l2_call_reply",
+      "header": "methodGW,777.1",
+      "headerByteLen": 14,
+      "payload": {
+        "data": {
+          "rows": [],
+          "totalSize": 0
+        }
+      },
+      "payloadMsgpackHex": "de0001a464617461de0002a4726f777390a9746f74616c53697a6500",
+      "frameHex": "0000000e6d6574686f6447572c3737372e31de0001a464617461de0002a4726f777390a9746f74616c53697a6500",
+      "frameByteLen": 46,
+      "note": "L2 -> L1 gateway response binary frame"
+    }
+  ],
+  "wsCloseReasonVectors": [
+    {
+      "id": "ascii_exact_123",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputBytes": 123,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expectedBytes": 123
+    },
+    {
+      "id": "ascii_130",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputBytes": 130,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expectedBytes": 123
+    },
+    {
+      "id": "cyrillic_62_chars_124_bytes",
+      "input": "ЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯ",
+      "inputBytes": 124,
+      "expected": "ЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯЯ",
+      "expectedBytes": 122
+    },
+    {
+      "id": "cjk_42_chars_126_bytes",
+      "input": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+      "inputBytes": 126,
+      "expected": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+      "expectedBytes": 123
+    },
+    {
+      "id": "emoji_31_chars_124_bytes",
+      "input": "🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒",
+      "inputBytes": 124,
+      "expected": "🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒🔒",
+      "expectedBytes": 120
+    },
+    {
+      "id": "mixed_boundary_122_plus_2b",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaЯ",
+      "inputBytes": 124,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expectedBytes": 122
+    },
+    {
+      "id": "mixed_boundary_121_plus_4b",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🚀",
+      "inputBytes": 125,
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expectedBytes": 121
+    },
+    {
+      "id": "empty",
+      "input": "",
+      "inputBytes": 0,
+      "expected": "",
+      "expectedBytes": 0
+    }
+  ]
+}

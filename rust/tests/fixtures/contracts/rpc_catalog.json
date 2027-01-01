@@ -1,0 +1,4208 @@
+{
+  "generatedFromRevision": "cea442c177c7523721cbfa824688ae088535ad96",
+  "summary": {
+    "totalL2Methods": 101,
+    "byDomain": {
+      "auth": 19,
+      "chat": 62,
+      "forms.admin.users": 18,
+      "forms.settings": 2
+    },
+    "byAccessClass": {
+      "Browser": 58,
+      "Denied": 33,
+      "B1": 10
+    },
+    "browserAuthResMethodsCount": 59,
+    "legacyDeniedWithoutExport": [
+      "auth.setClient"
+    ],
+    "unusedInternalExports": [
+      "auth.getCaptcha",
+      "auth.offUsers",
+      "auth.remPwd",
+      "auth.updRedisKeyTTL"
+    ],
+    "webRtcActionsCount": 38
+  },
+  "entryPoints": [
+    {
+      "id": "http:/auth/gen",
+      "trustModel": "Публичный HTTP без сессии; IP из L1; REGISTRATION_OFF до капчи; капча TTL 1200s (max 3 err / 3 use); timeout 45s",
+      "actions": [
+        "checkCaptcha (L1)",
+        "forms.admin.users.setUser",
+        "forms.admin.users.regenAuthCode",
+        "forms.admin.users.activationCodeConfirm"
+      ]
+    },
+    {
+      "id": "ws:method",
+      "trustModel": "Авторизованный браузер; L1 добавляет authKey последним; точная арность; запрет для Denied и *B1; для webRtc проверяется C.6",
+      "methodsCount": 59
+    },
+    {
+      "id": "ws:methodUnidirectional",
+      "trustModel": "Авторизованный браузер без ответа; те же права L2 (58 методов); webRtc запрещён",
+      "methodsCount": 58
+    },
+    {
+      "id": "l1:gateway_only",
+      "trustModel": "Вызов L1 от имени пользователя (файлы, чат-писатели, звонки, вход); права на объект проверяет L2; клиент не задаёт автора/IP/сессию"
+    },
+    {
+      "id": "l1:internal_b1",
+      "trustModel": "Привилегированный вызов L1 с проверкой непустого b1Key в Redis (9 методов *B1)"
+    },
+    {
+      "id": "http:/auth/delmsgstateuser",
+      "trustModel": "Ограниченный маршрут SW mark-read; chat.delMsgsStateUserB1 авторизуется по rep_users.hash (128 hex)"
+    }
+  ],
+  "l2Methods": [
+    {
+      "name": "auth.del",
+      "file": "backend_l2/api/auth/del.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional",
+        "l1:direct (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 1,
+      "params": [
+        "keyAuth"
+      ],
+      "authTailParam": "keyAuth",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.getCaptcha",
+      "file": "backend_l2/api/auth/getCaptcha.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "internal_export_unused"
+      ],
+      "arity": 2,
+      "params": [
+        "ip",
+        "keyOldCaptcha"
+      ],
+      "authTailParam": "keyOldCaptcha",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": true,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [
+        "captcha_",
+        "captcha_b_"
+      ],
+      "errKeys": [
+        "srv.captchaFailed",
+        "srv.captchaRate"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.getSessions",
+      "file": "backend_l2/api/auth/getSessions.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [
+        "usr_"
+      ],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.offAuthUsers",
+      "file": "backend_l2/api/auth/offAuthUsers.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 1,
+      "params": [
+        "keyR"
+      ],
+      "authTailParam": "keyR",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.offUsers",
+      "file": "backend_l2/api/auth/offUsers.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "internal_export_unused"
+      ],
+      "arity": 1,
+      "params": [
+        "keyR"
+      ],
+      "authTailParam": "keyR",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": true,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.remPwd",
+      "file": "backend_l2/api/auth/remPwd.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "internal_export_unused"
+      ],
+      "arity": 4,
+      "params": [
+        "emailIn",
+        "captchaKey",
+        "captchaTxt",
+        "ip"
+      ],
+      "authTailParam": "ip",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": true,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.emailNotFound",
+        "srv.remPwdNoticeFailed",
+        "srv.unknownError"
+      ],
+      "externalEffects": [
+        "smtp"
+      ]
+    },
+    {
+      "name": "auth.restoreB1",
+      "file": "backend_l2/api/auth/restoreB1.js",
+      "domain": "auth",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 9,
+      "params": [
+        "keyAuth",
+        "challengePayload",
+        "signature",
+        "visContacts",
+        "pwaEndpoint",
+        "langIn",
+        "ip",
+        "userAgent",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.authUnavailable"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.revokeOtherSessions",
+      "file": "backend_l2/api/auth/revokeOtherSessions.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.sessionRevokeError"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.revokeSession",
+      "file": "backend_l2/api/auth/revokeSession.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "sessionId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.sessionRevokeError"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.saveUserAttr",
+      "file": "backend_l2/api/auth/saveUserAttr.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "key",
+        "val",
+        "authKey",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_logs"
+      ],
+      "redisKeys": [
+        "emailChangeAllowed_"
+      ],
+      "errKeys": [
+        "srv.emailRegisteredEdit",
+        "srv.loginExists",
+        "srv.oldEmailNoticeFailed",
+        "srv.pwdInfoFailed",
+        "srv.pwdWrongTries",
+        "srv.sendConfirmCodeFailed"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "auth.set",
+      "file": "backend_l2/api/auth/set.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 9,
+      "params": [
+        "login",
+        "pwd",
+        "visContacts",
+        "pwaEndpoint",
+        "langIn",
+        "ip",
+        "keySocket",
+        "pubKey",
+        "userAgent"
+      ],
+      "authTailParam": "userAgent",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.authUnavailable",
+        "srv.emailNotConfirmed"
+      ],
+      "externalEffects": [
+        "ldap"
+      ]
+    },
+    {
+      "name": "auth.set2faB1",
+      "file": "backend_l2/api/auth/set2faB1.js",
+      "domain": "auth",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 10,
+      "params": [
+        "token",
+        "code",
+        "visContacts",
+        "pwaEndpoint",
+        "langIn",
+        "ip",
+        "keySocket",
+        "pubKey",
+        "userAgent",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.accountNotFound",
+        "srv.authUnavailable",
+        "srv.codeCheckError",
+        "srv.codeExpired",
+        "srv.codeTriesExceeded",
+        "srv.wrongCodeTries"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.setLang",
+      "file": "backend_l2/api/auth/setLang.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "langIn",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.setLastMenu",
+      "file": "backend_l2/api/auth/setLastMenu.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "hash",
+        "keyAuth"
+      ],
+      "authTailParam": "keyAuth",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.stateChangeB1",
+      "file": "backend_l2/api/auth/stateChangeB1.js",
+      "domain": "auth",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 3,
+      "params": [
+        "newVal",
+        "authId",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.touchSessionsB1",
+      "file": "backend_l2/api/auth/touchSessionsB1.js",
+      "domain": "auth",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 2,
+      "params": [
+        "authIds",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.updPwd",
+      "file": "backend_l2/api/auth/updPwd.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "pwdOld",
+        "pwdNew",
+        "keyAuth"
+      ],
+      "authTailParam": "keyAuth",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.ldapPwdInDomain",
+        "srv.noEmail",
+        "srv.oldPwdWrong",
+        "srv.paramsCheckError",
+        "srv.updPwdError",
+        "srv.updPwdLimit",
+        "srv.updPwdNoticeFailed",
+        "srv.userDataFailed"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "auth.updRedisKeyTTL",
+      "file": "backend_l2/api/auth/updRedisKeyTTL.js",
+      "domain": "auth",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "internal_export_unused"
+      ],
+      "arity": 1,
+      "params": [
+        "keyAuth"
+      ],
+      "authTailParam": "keyAuth",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": true,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [
+        "usr_"
+      ],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "auth.userChangeEmail",
+      "file": "backend_l2/api/auth/userChangeEmail.js",
+      "domain": "auth",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_auth",
+        "rep_users_logs"
+      ],
+      "redisKeys": [
+        "emailChangeAllowed_"
+      ],
+      "errKeys": [
+        "srv.emailRegisteredEdit",
+        "srv.paramsCheckError",
+        "srv.sendCodeEmailFailed"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "chat.checkAccessPhoto",
+      "file": "backend_l2/api/chat/checkAccessPhoto.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/controllers/filesGetPhotoUser.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "photoId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/filesGetPhotoUser.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.checkMember",
+      "file": "backend_l2/api/chat/checkMember.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/controllers/filesSet.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/filesSet.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.contactAdd",
+      "file": "backend_l2/api/chat/contactAdd.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_users_block",
+        "rep_settings",
+        "rep_users",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.contactsAddFailed",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.contactAgreement",
+      "file": "backend_l2/api/chat/contactAgreement.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_users_block"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.contactDel",
+      "file": "backend_l2/api/chat/contactDel.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.delMsgs",
+      "file": "backend_l2/api/chat/delMsgs.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 3,
+      "params": [
+        "params",
+        "authKey",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "chat_msgs_state"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.delMsgsStateUser",
+      "file": "backend_l2/api/chat/delMsgsStateUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "msgIds",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_msgs",
+        "chat_msgs_state"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.delMsgsStateUserB1",
+      "file": "backend_l2/api/chat/delMsgsStateUserB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "http:/auth/delmsgstateuser (rep_users.hash)"
+      ],
+      "arity": 5,
+      "params": [
+        "groupId",
+        "msgId",
+        "userHash",
+        "msgIds",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/authDelmsgstateuser.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_msgs",
+        "chat_msgs_state",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.delPhotoGroup",
+      "file": "backend_l2/api/chat/delPhotoGroup.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional",
+        "l1:direct (backend_l1/services/uploadPhoto.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "photoId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/uploadPhoto.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_photo"
+      ],
+      "redisKeys": [
+        "usr_"
+      ],
+      "errKeys": [
+        "srv.photoDeleteFailed",
+        "srv.photoNotOwned"
+      ],
+      "externalEffects": [
+        "files"
+      ]
+    },
+    {
+      "name": "chat.delPhotoUser",
+      "file": "backend_l2/api/chat/delPhotoUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional",
+        "l1:direct (backend_l1/services/uploadPhoto.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "photoId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/uploadPhoto.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.photoDeleteFailed",
+        "srv.photoNotOwned"
+      ],
+      "externalEffects": [
+        "files"
+      ]
+    },
+    {
+      "name": "chat.delPwaSubscriptionB1",
+      "file": "backend_l2/api/chat/delPwaSubscriptionB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 2,
+      "params": [
+        "endpoint",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/pwaPush.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_pwa_subscriptions"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.delPwaSubscriptionUser",
+      "file": "backend_l2/api/chat/delPwaSubscriptionUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "endpoint",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_pwa_subscriptions"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.forwardMsgs",
+      "file": "backend_l2/api/chat/forwardMsgs.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 3,
+      "params": [
+        "params",
+        "authKey",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "chat_msgs_state",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getBlockUsers",
+      "file": "backend_l2/api/chat/getBlockUsers.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_users_block",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getCallBansB1",
+      "file": "backend_l2/api/chat/getCallBansB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_call_bans",
+        "chat_groups"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.noAccess",
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getContactIdsB1",
+      "file": "backend_l2/api/chat/getContactIdsB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 2,
+      "params": [
+        "userId",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "rep_users"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.noAccess",
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getContacts",
+      "file": "backend_l2/api/chat/getContacts.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_groups_photo",
+        "chat_groups_user_settings",
+        "chat_msgs",
+        "chat_msgs_state",
+        "rep_users",
+        "rep_users_auth",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getFirstNoReadMsg",
+      "file": "backend_l2/api/chat/getFirstNoReadMsg.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "lastId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "chat_msgs_state"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupAdmins",
+      "file": "backend_l2/api/chat/getGroupAdmins.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 5,
+      "params": [
+        "params",
+        "page",
+        "sizePerPage",
+        "filterObj",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupAdminsContacts",
+      "file": "backend_l2/api/chat/getGroupAdminsContacts.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_users_block",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupDesc",
+      "file": "backend_l2/api/chat/getGroupDesc.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupExists",
+      "file": "backend_l2/api/chat/getGroupExists.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/controllers/filesGetPhotoGroup.js)"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "authKey",
+        "photoId"
+      ],
+      "authTailParam": "photoId",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/filesGetPhotoGroup.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_groups_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupIdBySysname",
+      "file": "backend_l2/api/chat/getGroupIdBySysname.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "sysname",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupMembers",
+      "file": "backend_l2/api/chat/getGroupMembers.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 5,
+      "params": [
+        "params",
+        "page",
+        "sizePerPage",
+        "filterObj",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupMembersByMsgs",
+      "file": "backend_l2/api/chat/getGroupMembersByMsgs.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "msgs",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupMembersCall",
+      "file": "backend_l2/api/chat/getGroupMembersCall.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupMembersContacts",
+      "file": "backend_l2/api/chat/getGroupMembersContacts.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_users_block",
+        "rep_settings",
+        "rep_users",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getGroupPrivateHash",
+      "file": "backend_l2/api/chat/getGroupPrivateHash.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getMsgForMedia",
+      "file": "backend_l2/api/chat/getMsgForMedia.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/controllers/filesGet.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "idMsg",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/filesGet.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_msgs"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getMsgs",
+      "file": "backend_l2/api/chat/getMsgs.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "chat_msgs_state",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getRoomByKey",
+      "file": "backend_l2/api/chat/getRoomByKey.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "roomKey",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getRoomKey",
+      "file": "backend_l2/api/chat/getRoomKey.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional",
+        "l1:direct (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getUsersInfo",
+      "file": "backend_l2/api/chat/getUsersInfo.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.getUsersInvitation",
+      "file": "backend_l2/api/chat/getUsersInvitation.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupAdminAdd",
+      "file": "backend_l2/api/chat/groupAdminAdd.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_groups_photo",
+        "chat_logs",
+        "chat_users_block",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.paramsTransferError",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupAdminAgreement",
+      "file": "backend_l2/api/chat/groupAdminAgreement.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_users_block"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.groupLinkNotFound",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupAdminDel",
+      "file": "backend_l2/api/chat/groupAdminDel.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_msgs",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.badUserList",
+        "srv.cantUnadminCreator",
+        "srv.groupNotFoundShort",
+        "srv.notFoundAmongAdmins",
+        "srv.notMember",
+        "srv.onlyAdminUnadmins",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupMemberAdd",
+      "file": "backend_l2/api/chat/groupMemberAdd.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_groups_photo",
+        "chat_logs",
+        "chat_users_block",
+        "rep_settings",
+        "rep_users",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.paramsTransferError",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupMemberAdminAgreement",
+      "file": "backend_l2/api/chat/groupMemberAdminAgreement.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_msgs",
+        "rep_users",
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.msgToUpdateNotFound",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupMemberAgreement",
+      "file": "backend_l2/api/chat/groupMemberAgreement.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_users_block"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.groupLinkNotFound",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.groupMemberDel",
+      "file": "backend_l2/api/chat/groupMemberDel.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_logs",
+        "chat_msgs",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.badUserList",
+        "srv.cantRemoveCreator",
+        "srv.creatorCantLeave",
+        "srv.groupNotFoundShort",
+        "srv.leaveFailed",
+        "srv.membersAreAdmins",
+        "srv.noUsersToDelete",
+        "srv.notFoundAmongMembers",
+        "srv.notMember",
+        "srv.onlyAdminRemoves",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.registerUpload",
+      "file": "backend_l2/api/chat/registerUpload.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/controllers/filesSet.js)"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "files",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/filesSet.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_pending_uploads"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.roomBanSetB1",
+      "file": "backend_l2/api/chat/roomBanSetB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 4,
+      "params": [
+        "ownerId",
+        "userId",
+        "creatorId",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_room_bans"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.noAccess",
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.roomBansGetB1",
+      "file": "backend_l2/api/chat/roomBansGetB1.js",
+      "domain": "chat",
+      "accessClass": "B1",
+      "entryPoints": [
+        "l1:internal_b1 (b1Key)"
+      ],
+      "arity": 2,
+      "params": [
+        "ownerId",
+        "b1Key"
+      ],
+      "authTailParam": "b1Key",
+      "checksAdmin": false,
+      "checksB1Key": true,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_room_bans"
+      ],
+      "redisKeys": [
+        "b1Key"
+      ],
+      "errKeys": [
+        "srv.noAccess",
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.searchContacts",
+      "file": "backend_l2/api/chat/searchContacts.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 5,
+      "params": [
+        "login",
+        "fio",
+        "email",
+        "usersExist",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_users_block",
+        "rep_settings",
+        "rep_users",
+        "rep_users_photo",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.searchContactsRate",
+        "srv.searchQueryFailed"
+      ],
+      "externalEffects": [
+        "smtp"
+      ]
+    },
+    {
+      "name": "chat.searchContactsGroup",
+      "file": "backend_l2/api/chat/searchContactsGroup.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 6,
+      "params": [
+        "groupId",
+        "login",
+        "fio",
+        "email",
+        "usersExist",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_block",
+        "chat_groups_members",
+        "chat_users_block",
+        "rep_settings",
+        "rep_users",
+        "rep_users_photo",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.searchContactsRate",
+        "srv.searchQueryFailed"
+      ],
+      "externalEffects": [
+        "smtp"
+      ]
+    },
+    {
+      "name": "chat.searchGroups",
+      "file": "backend_l2/api/chat/searchGroups.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 5,
+      "params": [
+        "groupSysname",
+        "groupName",
+        "groupsExist",
+        "groupType",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_groups_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.alreadyAdded",
+        "srv.alreadyRequested",
+        "srv.requestPendingAdmin",
+        "srv.searchGroupsRate",
+        "srv.searchQueryFailed"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.searchMsgs",
+      "file": "backend_l2/api/chat/searchMsgs.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 5,
+      "params": [
+        "params",
+        "page",
+        "sizePerPage",
+        "filterObj",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_msgs",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setCurrGroupId",
+      "file": "backend_l2/api/chat/setCurrGroupId.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "lastMenu",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setGenCurrentPhotoGroup",
+      "file": "backend_l2/api/chat/setGenCurrentPhotoGroup.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "photoId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_photo"
+      ],
+      "redisKeys": [
+        "usr_"
+      ],
+      "errKeys": [
+        "srv.photoNotOwned"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setGenCurrentPhotoUser",
+      "file": "backend_l2/api/chat/setGenCurrentPhotoUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "photoId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.photoNotOwned"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setGroup",
+      "file": "backend_l2/api/chat/setGroup.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_groups_reserved_names",
+        "chat_logs"
+      ],
+      "redisKeys": [
+        "setGroupAddLock"
+      ],
+      "errKeys": [
+        "srv.groupCreateBusy",
+        "srv.groupLimit",
+        "srv.groupNoRights",
+        "srv.paramsContentError",
+        "srv.reservedBoth",
+        "srv.reservedName",
+        "srv.reservedSysname",
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setGroupUserSetting",
+      "file": "backend_l2/api/chat/setGroupUserSetting.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "groupId",
+        "key",
+        "val",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups_members",
+        "chat_groups_user_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setMsgReact",
+      "file": "backend_l2/api/chat/setMsgReact.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_members",
+        "chat_msgs",
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setMsgsStateUser",
+      "file": "backend_l2/api/chat/setMsgsStateUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "groupId",
+        "msgIds",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_msgs",
+        "chat_msgs_state"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setMsgTxt",
+      "file": "backend_l2/api/chat/setMsgTxt.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 4,
+      "params": [
+        "params",
+        "authKey",
+        "isSystem",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_admin",
+        "chat_groups_members",
+        "chat_msgs",
+        "chat_msgs_state",
+        "chat_pending_uploads"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setPhotoGroup",
+      "file": "backend_l2/api/chat/setPhotoGroup.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/uploadPhoto.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "groupId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/uploadPhoto.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups",
+        "chat_groups_photo"
+      ],
+      "redisKeys": [
+        "usr_"
+      ],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setPhotoUser",
+      "file": "backend_l2/api/chat/setPhotoUser.js",
+      "domain": "chat",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/uploadPhoto.js)"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/uploadPhoto.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_photo"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setPwaSubscriptionUser",
+      "file": "backend_l2/api/chat/setPwaSubscriptionUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "subscriptionsIn",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth",
+        "rep_users_pwa_subscriptions"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.badPushSubscription",
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.setVisContacts",
+      "file": "backend_l2/api/chat/setVisContacts.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "val",
+        "groupId",
+        "lastMenu",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_auth"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.unBlockUser",
+      "file": "backend_l2/api/chat/unBlockUser.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "userId",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_logs",
+        "chat_users_block"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpectedDb"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "chat.updRoomKey",
+      "file": "backend_l2/api/chat/updRoomKey.js",
+      "domain": "chat",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.roomKeyUpdateFailed"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.activationCodeConfirm",
+      "file": "backend_l2/api/forms/admin/users/activationCodeConfirm.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "http:/auth/gen (public, ip)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/authGen.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.emailRegistered",
+        "srv.loginRegistered",
+        "srv.paramsCheckError"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "forms.admin.users.callBansClear",
+      "file": "backend_l2/api/forms/admin/users/callBansClear.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_call_bans",
+        "chat_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.authRequired",
+        "srv.callBansClearFailed",
+        "srv.noRights"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.callBanSet",
+      "file": "backend_l2/api/forms/admin/users/callBanSet.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "l1:gateway_only (backend_l1/services/webSocket.js)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/services/webSocket.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_call_bans",
+        "chat_groups",
+        "chat_logs",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.authRequired",
+        "srv.callBanBadParams",
+        "srv.callBanSetFailed",
+        "srv.groupNotFound",
+        "srv.noGroupSelected",
+        "srv.noRights",
+        "srv.noUserSelected",
+        "srv.userNotFound"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.callBansGet",
+      "file": "backend_l2/api/forms/admin/users/callBansGet.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_call_bans",
+        "chat_groups",
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.authRequired",
+        "srv.callBansReadFailed",
+        "srv.noRights"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.delRight",
+      "file": "backend_l2/api/forms/admin/users/delRight.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "right_id",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": true,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_rights",
+        "rep_users_logs",
+        "rep_users_rights"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.delUser",
+      "file": "backend_l2/api/forms/admin/users/delUser.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "user_id",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": true,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_logs",
+        "rep_users_rights"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.exportMsgs",
+      "file": "backend_l2/api/forms/admin/users/exportMsgs.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": true,
+      "tables": [
+        "chat_groups",
+        "chat_logs",
+        "chat_msgs",
+        "rep_users"
+      ],
+      "redisKeys": [
+        "exportTicket_${fileKey}"
+      ],
+      "errKeys": [
+        "srv.authRequired",
+        "srv.exportBadDate",
+        "srv.exportBadParams",
+        "srv.exportBusy",
+        "srv.exportDateOrder",
+        "srv.exportError",
+        "srv.exportNoL1",
+        "srv.exportStartFailed",
+        "srv.groupNotFound",
+        "srv.noGroupSelected",
+        "srv.noRights",
+        "srv.noUserSelected",
+        "srv.userNotFound"
+      ],
+      "externalEffects": [
+        "export_stream"
+      ]
+    },
+    {
+      "name": "forms.admin.users.findChats",
+      "file": "backend_l2/api/forms/admin/users/findChats.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "text",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "chat_groups"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.authRequired",
+        "srv.min2chars",
+        "srv.noRights",
+        "srv.searchError"
+      ],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.getCountEmail",
+      "file": "backend_l2/api/forms/admin/users/getCountEmail.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "type",
+        "email",
+        "user_id",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.getCountLogin",
+      "file": "backend_l2/api/forms/admin/users/getCountLogin.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "type",
+        "login",
+        "user_id",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.getCountRight",
+      "file": "backend_l2/api/forms/admin/users/getCountRight.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "type",
+        "sysname",
+        "right_id",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_rights"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.getTableOLAP",
+      "file": "backend_l2/api/forms/admin/users/getTableOLAP.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "dataIn",
+        "keyAuth"
+      ],
+      "authTailParam": "keyAuth",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_rights",
+        "rep_users",
+        "rep_users_rights"
+      ],
+      "redisKeys": [
+        "usr_right_value"
+      ],
+      "errKeys": [
+        "srv.badTableStruct"
+      ],
+      "externalEffects": [
+        "olap_temp_tables"
+      ]
+    },
+    {
+      "name": "forms.admin.users.regenAuthCode",
+      "file": "backend_l2/api/forms/admin/users/regenAuthCode.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Denied",
+      "entryPoints": [
+        "http:/auth/gen (public, ip)"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/authGen.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_email"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.alreadyActivated",
+        "srv.emailNotConfirmed",
+        "srv.notRegistered",
+        "srv.paramsCheckError",
+        "srv.paramsCheckRetry",
+        "srv.sendCodeEmailFailed"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "forms.admin.users.selectRights",
+      "file": "backend_l2/api/forms/admin/users/selectRights.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_rights"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.selectUsers",
+      "file": "backend_l2/api/forms/admin/users/selectUsers.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 2,
+      "params": [
+        "params",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.setRight",
+      "file": "backend_l2/api/forms/admin/users/setRight.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "type",
+        "data",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": true,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_rights",
+        "rep_users_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.setRightChange",
+      "file": "backend_l2/api/forms/admin/users/setRightChange.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 4,
+      "params": [
+        "checkedIn",
+        "userIdIn",
+        "rightIdIn",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users_logs",
+        "rep_users_rights"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.admin.users.setUser",
+      "file": "backend_l2/api/forms/admin/users/setUser.js",
+      "domain": "forms.admin.users",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "http:/auth/gen (public registration, ip)",
+        "ws:method (Admin)"
+      ],
+      "arity": 3,
+      "params": [
+        "params",
+        "authKey",
+        "...others"
+      ],
+      "authTailParam": "...others",
+      "checksAdmin": true,
+      "checksB1Key": false,
+      "l1Callers": [
+        "backend_l1/controllers/authGen.js"
+      ],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": true,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_users",
+        "rep_users_email",
+        "rep_users_logs"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.emailRegistered",
+        "srv.emailRegisteredEdit",
+        "srv.loginRegistered",
+        "srv.paramsError",
+        "srv.regEmailFailed",
+        "srv.regEmailLimit",
+        "srv.regEmailSaveFailed",
+        "srv.regLoginLimit",
+        "srv.unexpected"
+      ],
+      "externalEffects": [
+        "smtp",
+        "ldap"
+      ]
+    },
+    {
+      "name": "forms.settings.gen",
+      "file": "backend_l2/api/forms/settings/gen.js",
+      "domain": "forms.settings",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 1,
+      "params": [
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": false,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_settings",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [],
+      "externalEffects": []
+    },
+    {
+      "name": "forms.settings.set",
+      "file": "backend_l2/api/forms/settings/set.js",
+      "domain": "forms.settings",
+      "accessClass": "Browser",
+      "entryPoints": [
+        "ws:method",
+        "ws:methodUnidirectional"
+      ],
+      "arity": 3,
+      "params": [
+        "settingId",
+        "val",
+        "authKey"
+      ],
+      "authTailParam": "authKey",
+      "checksAdmin": false,
+      "checksB1Key": false,
+      "l1Callers": [],
+      "unusedInternalExport": false,
+      "mutatesData": true,
+      "usesTransaction": false,
+      "usesSessionSync": false,
+      "usesChatLogs": false,
+      "tables": [
+        "rep_settings",
+        "rep_users_logs",
+        "rep_users_settings"
+      ],
+      "redisKeys": [],
+      "errKeys": [
+        "srv.unexpected"
+      ],
+      "externalEffects": []
+    }
+  ],
+  "localWebRtc": {
+    "name": "webRtc",
+    "file": "backend_l1/services/webSocket.js",
+    "allowedEntry": "ws:method",
+    "deniedEntry": "ws:methodUnidirectional",
+    "actions": [
+      {
+        "action": "getRouterRtpCapabilities",
+        "category": "media",
+        "roleCheck": "accepted[uid]===true (звонок) / getCallBans (vc)",
+        "l2": [
+          "chat.getCallBansB1"
+        ],
+        "media": [
+          "join",
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1294
+      },
+      {
+        "action": "createWebRtcTransport",
+        "category": "media",
+        "roleCheck": "активный участник комнаты (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1329
+      },
+      {
+        "action": "connectWebRtcTransport",
+        "category": "media",
+        "roleCheck": "активный участник комнаты (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1330
+      },
+      {
+        "action": "createSendTransport",
+        "category": "media",
+        "roleCheck": "активный участник комнаты (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1331
+      },
+      {
+        "action": "connectSendTransport",
+        "category": "media",
+        "roleCheck": "активный участник комнаты (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1332
+      },
+      {
+        "action": "producerClosed",
+        "category": "media",
+        "roleCheck": "владелец producer (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [
+          "webRtcProduceDel"
+        ],
+        "l1Line": 1333
+      },
+      {
+        "action": "consume",
+        "category": "media",
+        "roleCheck": "участник той же комнаты (rid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1334
+      },
+      {
+        "action": "consumeNew",
+        "category": "media",
+        "roleCheck": "участник той же комнаты (rid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1335
+      },
+      {
+        "action": "resume",
+        "category": "media",
+        "roleCheck": "владелец consumer (sid)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [],
+        "l1Line": 1336
+      },
+      {
+        "action": "produce",
+        "category": "media",
+        "roleCheck": "1 producer на kind, проверка forcedOff",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [
+          "webRtcProduceNew",
+          "webRtcVideoCodec"
+        ],
+        "l1Line": 1338
+      },
+      {
+        "action": "producerState",
+        "category": "media",
+        "roleCheck": "проверка forcedOff (ограничения организатора)",
+        "l2": [],
+        "media": [
+          "webRtc"
+        ],
+        "events": [
+          "webRtcProducerState"
+        ],
+        "l1Line": 1339
+      },
+      {
+        "action": "callStart",
+        "category": "call",
+        "roleCheck": "участник группы, проверка getCallBansB1",
+        "l2": [
+          "chat.getGroupMembersCall",
+          "chat.getRoomKey",
+          "chat.getCallBansB1"
+        ],
+        "media": [],
+        "events": [
+          "videoCallIncoming",
+          "videoCallState",
+          "videoCallRoom"
+        ],
+        "l1Line": 1351
+      },
+      {
+        "action": "callAccept",
+        "category": "call",
+        "roleCheck": "приглашённый участник, проверка getCallBansB1",
+        "l2": [
+          "chat.getCallBansB1"
+        ],
+        "media": [],
+        "events": [
+          "videoCallState",
+          "videoCallRoom",
+          "videoCallStop(answeredElsewhere)"
+        ],
+        "l1Line": 1463
+      },
+      {
+        "action": "callReject",
+        "category": "call",
+        "roleCheck": "приглашённый участник",
+        "l2": [],
+        "media": [],
+        "events": [
+          "videoCallState",
+          "videoCallStop(rejected/rejectedElsewhere)"
+        ],
+        "l1Line": 1502
+      },
+      {
+        "action": "callInvite",
+        "category": "call",
+        "roleCheck": "принятый участник; не-организатор не приглашает забаненного; организатор одобряет pending",
+        "l2": [
+          "chat.getGroupMembersCall",
+          "chat.getCallBansB1",
+          "chat.roomBansGetB1"
+        ],
+        "media": [],
+        "events": [
+          "videoCallIncoming",
+          "videoCallState",
+          "videoCallRoom",
+          "videoCallJoinAnswer"
+        ],
+        "l1Line": 1524
+      },
+      {
+        "action": "roomJoin",
+        "category": "call",
+        "roleCheck": "проверка getRoomByKey, getCallBansB1, roomBans (forever/call/hour); владелец открывает openRoom, иначе pending 2 мин",
+        "l2": [
+          "chat.getRoomByKey",
+          "chat.getCallBansB1",
+          "chat.roomBansGetB1"
+        ],
+        "media": [],
+        "events": [
+          "videoCallRoom",
+          "videoCallState",
+          "videoCallJoinAnswer",
+          "videoCallStop(joinTimeout)"
+        ],
+        "l1Line": 1645
+      },
+      {
+        "action": "roomAction",
+        "category": "call",
+        "roleCheck": "только организатор комнаты (room.organizerId===uid); 8 команд",
+        "subActions": [
+          "accept",
+          "reject",
+          "organizer",
+          "muteAudio",
+          "stopVideo",
+          "unmuteAudio",
+          "resumeVideo",
+          "kick"
+        ],
+        "l2": [
+          "chat.roomBanSetB1"
+        ],
+        "media": [
+          "pauseProducer",
+          "removeMember"
+        ],
+        "events": [
+          "videoCallJoinAnswer",
+          "videoCallRoom",
+          "videoCallControl",
+          "videoCallState",
+          "videoCallStop(kicked/joinRejected)"
+        ],
+        "l1Line": 1735
+      },
+      {
+        "action": "callChatSend",
+        "category": "call",
+        "roleCheck": "только принятый участник (accepted[uid]===true), лимит 500 сообщений в RAM",
+        "l2": [],
+        "media": [],
+        "events": [
+          "videoCallChat"
+        ],
+        "l1Line": 1812
+      },
+      {
+        "action": "callChatEdit",
+        "category": "call",
+        "roleCheck": "только автор сообщения в принятом составе",
+        "l2": [],
+        "media": [],
+        "events": [
+          "videoCallChat"
+        ],
+        "l1Line": 1813
+      },
+      {
+        "action": "callChatHistory",
+        "category": "call",
+        "roleCheck": "только принятый участник (до 500 сообщений из RAM)",
+        "l2": [],
+        "media": [],
+        "events": [],
+        "l1Line": 1814
+      },
+      {
+        "action": "callBanSet",
+        "category": "admin_call",
+        "roleCheck": "Admin (проверяет L2); немедленно завершает/исключает активные звонки",
+        "l2": [
+          "forms.admin.users.callBanSet"
+        ],
+        "media": [
+          "removeMember",
+          "roomClose"
+        ],
+        "events": [
+          "videoCallStop(callsDisabled)"
+        ],
+        "l1Line": 1856
+      },
+      {
+        "action": "callBansClear",
+        "category": "admin_call",
+        "roleCheck": "Admin (проверяет L2)",
+        "l2": [
+          "forms.admin.users.callBansClear"
+        ],
+        "media": [],
+        "events": [],
+        "l1Line": 1871
+      },
+      {
+        "action": "callEnd",
+        "category": "call",
+        "roleCheck": "принятый участник / организатор",
+        "l2": [],
+        "media": [
+          "leave",
+          "roomClose"
+        ],
+        "events": [
+          "videoCallState",
+          "videoCallRoom",
+          "videoCallStop(ended)"
+        ],
+        "l1Line": 1883
+      },
+      {
+        "action": "leave",
+        "category": "call",
+        "roleCheck": "участник звонка или общего видеочата",
+        "l2": [],
+        "media": [
+          "leave"
+        ],
+        "events": [
+          "videoCallState",
+          "videoCallRoom",
+          "videoCallStop"
+        ],
+        "l1Line": 1888
+      },
+      {
+        "action": "chatSendMsgTxt",
+        "category": "chat",
+        "roleCheck": "авторизованный пользователь; при isDel делегирует в chat.delMsgs без push",
+        "l2": [
+          "chat.setMsgTxt",
+          "chat.delMsgs"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync",
+          "chatBroadcastMsgsDel"
+        ],
+        "l1Line": 1291
+      },
+      {
+        "action": "chatDelMsgs",
+        "category": "chat",
+        "roleCheck": "авторизованный пользователь, пакет ≤100 ID, без push",
+        "l2": [
+          "chat.delMsgs"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastMsgsDel"
+        ],
+        "l1Line": 1992
+      },
+      {
+        "action": "chatForwardMsgs",
+        "category": "chat",
+        "roleCheck": "авторизованный пользователь, пакет ≤100 ID, комментарий первым, 1 push на пересылку",
+        "l2": [
+          "chat.forwardMsgs"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 2019
+      },
+      {
+        "action": "chatSendMsgReact",
+        "category": "chat",
+        "roleCheck": "авторизованный пользователь, рассылка без push",
+        "l2": [
+          "chat.setMsgReact"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastMsgReact"
+        ],
+        "l1Line": 2093
+      },
+      {
+        "action": "chatContactAdd",
+        "category": "chat",
+        "roleCheck": "авторизованный пользователь",
+        "l2": [
+          "chat.contactAdd"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastContactAgreement"
+        ],
+        "l1Line": 2117
+      },
+      {
+        "action": "chatGroupMembersAdd",
+        "category": "chat",
+        "roleCheck": "админ/создатель группы (проверяет L2)",
+        "l2": [
+          "chat.groupMemberAdd"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupMemberAgreement",
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 2176
+      },
+      {
+        "action": "chatGroupAdminsAdd",
+        "category": "chat",
+        "roleCheck": "создатель/админ (проверяет L2)",
+        "l2": [
+          "chat.groupAdminAdd"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupAdminAgreement"
+        ],
+        "l1Line": 2346
+      },
+      {
+        "action": "chatContactAgreement",
+        "category": "chat",
+        "roleCheck": "получатель заявки (проверяет L2)",
+        "l2": [
+          "chat.contactAgreement"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastContactAgreementCallback"
+        ],
+        "l1Line": 2405
+      },
+      {
+        "action": "chatGroupMemberAgreement",
+        "category": "chat",
+        "roleCheck": "приглашённый/заявитель (проверяет L2)",
+        "l2": [
+          "chat.groupMemberAgreement"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupMemberAgreementCallback",
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 2465
+      },
+      {
+        "action": "chatGroupMemberAdminAgreement",
+        "category": "chat",
+        "roleCheck": "админ группы (проверяет L2)",
+        "l2": [
+          "chat.groupMemberAdminAgreement"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupMemberAdminAgreementCallback"
+        ],
+        "l1Line": 2545
+      },
+      {
+        "action": "chatGroupAdminAgreement",
+        "category": "chat",
+        "roleCheck": "приглашённый в админы (проверяет L2)",
+        "l2": [
+          "chat.groupAdminAgreement"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupRole",
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 2689
+      },
+      {
+        "action": "chatContactDel",
+        "category": "chat",
+        "roleCheck": "участник контакта/создатель выхода из группы (проверяет L2)",
+        "l2": [
+          "chat.contactDel"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastContactDel"
+        ],
+        "l1Line": 2823
+      },
+      {
+        "action": "chatGroupMembersDel",
+        "category": "chat",
+        "roleCheck": "админ/создатель или самостоятельный выход (проверяет L2)",
+        "l2": [
+          "chat.groupMemberDel"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupRole",
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 2885
+      },
+      {
+        "action": "chatGroupAdminsDel",
+        "category": "chat",
+        "roleCheck": "создатель группы (проверяет L2)",
+        "l2": [
+          "chat.groupAdminDel"
+        ],
+        "media": [],
+        "events": [
+          "chatBroadcastGroupRole",
+          "chatBroadcastMsg",
+          "chatBroadcastMsgSync"
+        ],
+        "l1Line": 3032
+      }
+    ]
+  }
+}
