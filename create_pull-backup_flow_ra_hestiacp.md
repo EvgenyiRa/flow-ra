@@ -215,7 +215,7 @@ case "${SSH_ORIGINAL_COMMAND-}" in
   pg|dockerapps|hadmin|mysql|sysconf)
     exec /usr/bin/sudo -n -- /usr/local/sbin/flow-ra-backup "$SSH_ORIGINAL_COMMAND" </dev/null ;;
   'rsync --server --sender '*)
-    exec /usr/bin/rrsync -ro /home/dockerapps/data/example.com/files ;;
+    exec /usr/bin/rrsync -ro /home/dockerapps/data ;;
   *) echo 'Команда запрещена' >&2; exit 64 ;;
 esac
 ```
@@ -679,13 +679,15 @@ sudo ss -tlnp
   cd ~/flow-ra-restore
   home=/home/dockerapps
   cfg="$home/web/example.com/private/configs.json"
-  files="$home/data/example.com/files"
+  data="$home/data"
+  files="$data/example.com/files"
   sudo -u dockerapps jq -e --arg path "$files" \
     'any(.projects[]; .files.pathFilesMount == $path)' "$cfg" >/dev/null
-  sudo install -d -o dockerapps -g dockerapps -m 700 "$home/data" "$home/data/example.com" "$files"
-  existing=$(sudo find "$files" -mindepth 1 -print -quit)
+  sudo install -d -o dockerapps -g dockerapps -m 700 "$data"
+  existing=$(sudo find "$data" -mindepth 1 -print -quit)
   [[ -z "$existing" ]]
-  sudo rsync -rtog --chown=dockerapps:dockerapps files/ "$files/"
+  sudo rsync -rtog --chown=dockerapps:dockerapps files/ "$data/"
+  sudo test -d "$files"
   sudo install -o dockerapps -g dockerapps -m 600 flowra.dump "$home/flowra-restore.dump"
 )
 ```
